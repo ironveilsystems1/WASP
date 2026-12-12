@@ -122,7 +122,9 @@
     $resp = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $err  = curl_error($ch);
-    curl_close($ch);
+    // No curl_close(): it has done nothing since PHP 8.0 (the handle is freed
+    // when $ch goes out of scope) and PHP 8.5 deprecates it (10.36).
+    unset($ch);
 
     if ($code === 200) {
         return;

@@ -167,11 +167,27 @@ install -m 0755 "${PAYLOAD_DIR}/bin/wasp-verify-integrity.sh" /usr/local/bin/was
   install -m 0755 "${PAYLOAD_DIR}/bin/wasp-testreport.sh" /usr/local/bin/wasp-testreport.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-offsite-backup.sh" /usr/local/bin/wasp-offsite-backup.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wp-forensics.sh" /usr/local/bin/wp-forensics.sh
+# 10.33: helping someone back in (passwords, lockouts, two-factor), and the
+# guest-agent hook that lets the VM see each Proxmox backup of itself.
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-users.sh" /usr/local/bin/wasp-users.sh
+# 10.37: files the site hands out through a form (05-wasp-contact.php 1.1).
+install -m 0755 "${PAYLOAD_DIR}/bin/wp-downloads.sh" /usr/local/bin/wp-downloads.sh
+# 10.38: comments, WebP, the maintenance page and Umami (10-wasp-site.php).
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-site.sh" /usr/local/bin/wasp-site.sh
+# 10.39: search engines: the check, business details, redirects (11-wasp-seo.php).
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-seo.sh" /usr/local/bin/wasp-seo.sh
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-fsfreeze-hook.sh" /usr/local/bin/wasp-fsfreeze-hook.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wp-import.sh" /usr/local/bin/wp-import.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-threats.sh" /usr/local/bin/wasp-threats.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-hive-report.sh" /usr/local/bin/wasp-hive-report.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-appsec.sh" /usr/local/bin/wasp-appsec.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-fw-rule.sh" /usr/local/bin/wasp-fw-rule.sh
+# 10.31: the SIEM event log (docs/SIEM.md). Created now, 33:33, so the
+# WordPress side can append from its first request; the first line records the
+# build.
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-event.sh" /usr/local/bin/wasp-event.sh
+WASP_EVENT_SOURCE=install /usr/local/bin/wasp-event.sh system.install info \
+  "WASP built on this VM" >/dev/null 2>&1 || true
 # Not executable and not on PATH: wp-import.sh mounts it read-only into a
 # throwaway container. It never runs on this VM.
 mkdir -p /usr/local/lib/wasp

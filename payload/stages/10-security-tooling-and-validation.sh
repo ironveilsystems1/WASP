@@ -22,12 +22,15 @@ ts "Installing Trivy vulnerability scanner"
 # v0.71.2 named in stage 09, both behind current — two numbers in one tree, and
 # an operator reading either would believe it was the pinned version. The
 # duplication was the real defect; being stale was the symptom.
-TRIVY_VER="v0.74.0"
+TRIVY_VER="v0.77.0"
 # SHA-256 of trivy_0.72.0_checksums.txt from the GitHub release. The binary is
 # then verified against that file, so this single hash anchors the whole
 # download. Re-record it by hand when bumping TRIVY_VER; a stale value fails
 # closed, which is the correct direction to fail.
-# SHA-256 of trivy_0.74.0_checksums.txt, FETCHED AND HASHED rather than copied
+# SHA-256 of trivy_0.77.0_checksums.txt, FETCHED AND HASHED rather than copied
+# (10.36: fetched from the v0.77.0 release, the Linux-64bit tarball verified
+# against it, and every flag WASP passes checked in that binary's --help;
+# contrib/install.sh is byte-identical at v0.77.0 and TRIVY_INSTALL_COMMIT)
 # from a page. This anchor is the whole verification chain -- the checksums file
 # is verified against it, then the binary against the checksums file -- so a
 # transcription error here fails every install closed, which is the right
@@ -39,7 +42,7 @@ TRIVY_VER="v0.74.0"
 #   sha256sum /tmp/cs.txt
 # The install refuses on mismatch and says so, so a forgotten bump is loud
 # rather than silent -- but it does mean no Trivy until it is corrected.
-TRIVY_CHECKSUMS_SHA256="bc701c3c3ee8b9acbea2c23257e41381e3854888f51281616a6ba5dc96963821"
+TRIVY_CHECKSUMS_SHA256="8bae635124385ea8e63dfbf5308ea30df8de6326a01be38368360b67de65977a"
 # Versions known to have shipped attacker-controlled code. Refused no matter
 # how they arrived -- including via apk, since a distro package built from a
 # poisoned upstream would be just as compromised.
@@ -171,7 +174,7 @@ fi
 
 # ════════════════════════════════════════════════════════════════════════════
 # LYNIS — Security auditing for MSP compliance evidence
-# lynis is only in Alpine edge/testing, NOT in stable repos (3.21-3.24).
+# lynis is only in Alpine edge/testing, NOT in stable repos (3.21-3.25).
 # Try stable first (may land in community someday), then edge/testing,
 # then direct GitHub install as a final fallback — so Lynis is never
 # silently absent even if Alpine packaging changes.
@@ -317,6 +320,20 @@ ok "wp-hardening.sh installed"
 ok "  Usage: wp-hardening.sh status"
 ok "  Proxmox: qm guest exec <VMID> -- /usr/local/bin/wp-hardening.sh status"
 ok "  Commands: enable|disable [8g|xmlrpc|uploads-php|debug]  |  trivy-scan  |  lynis"
+
+# Visitor statistics (10.38), when the installer was given an Umami site: the
+# tag setting, and the security header opened for that one server. Here, not
+# in stage 06, because opening the header needs wp-hardening.sh, installed
+# just above, and restarts WordPress once.
+if [ -n "${UMAMI_SCRIPT_URL:-}" ] && [ -n "${UMAMI_WEBSITE_ID:-}" ]; then
+  ts "Umami visitor statistics"
+  if /usr/local/bin/wasp-site.sh analytics umami "$UMAMI_SCRIPT_URL" "$UMAMI_WEBSITE_ID" \
+       ${UMAMI_HOST_URL:+--host-url "$UMAMI_HOST_URL"}; then
+    ok "Umami statistics on: ${UMAMI_SCRIPT_URL}"
+  else
+    warn "Umami not set up. Later: doas wasp-site.sh analytics umami <script-url> <website-id>"
+  fi
+fi
 
 # ════════════════════════════════════════════════════════════════════════════
 # POST-INSTALL VALIDATION SUITE

@@ -412,6 +412,27 @@ chown 33:33 "${SMTP_MU_DIR}/07-wasp-alerts.php" 2>/dev/null || true
 install -m 0644 "${PAYLOAD_DIR}/mu-plugins/08-wasp-csp-report.php" \
   "${SMTP_MU_DIR}/08-wasp-csp-report.php" 2>/dev/null || true
 chown 33:33 "${SMTP_MU_DIR}/08-wasp-csp-report.php" 2>/dev/null || true
+# Security events (10.31): the WordPress half of wasp-events.log, the JSON
+# lines a SIEM reads (docs/SIEM.md). Writes nothing until something happens.
+install -m 0644 "${PAYLOAD_DIR}/mu-plugins/09-wasp-events.php" \
+  "${SMTP_MU_DIR}/09-wasp-events.php" 2>/dev/null || true
+chown 33:33 "${SMTP_MU_DIR}/09-wasp-events.php" 2>/dev/null || true
+# Site options (10.38): comments off, WebP, the maintenance page and Umami,
+# all read from secrets/site.ini (read-only in WordPress, written only by
+# wasp-site.sh). The site starts with what the installer asked: comments off
+# unless the operator said otherwise, WebP on.
+install -m 0644 "${PAYLOAD_DIR}/mu-plugins/10-wasp-site.php" \
+  "${SMTP_MU_DIR}/10-wasp-site.php" 2>/dev/null || true
+chown 33:33 "${SMTP_MU_DIR}/10-wasp-site.php" 2>/dev/null || true
+# Search engines (10.39): titles, descriptions, sharing tags, business details,
+# carried over from an SEO plugin an imported site had. Settings in
+# secrets/seo.ini, written by wasp-seo.sh; none are needed to start.
+install -m 0644 "${PAYLOAD_DIR}/mu-plugins/11-wasp-seo.php" \
+  "${SMTP_MU_DIR}/11-wasp-seo.php" 2>/dev/null || true
+chown 33:33 "${SMTP_MU_DIR}/11-wasp-seo.php" 2>/dev/null || true
+WASP_SECRETS_DIR=/home/wpuser/wp/secrets WASP_WP_HTML=/home/wpuser/wp/html \
+  sh "${PAYLOAD_DIR}/bin/wasp-site.sh" defaults --comments "${SITE_COMMENTS:-off}" --webp "${SITE_WEBP:-on}" \
+  || warn "  Site options not written; later: doas wasp-site.sh defaults"
 chown 33:33 "${SMTP_MU_DIR}/06-wasp-username-privacy.php" 2>/dev/null || true
 chown 33:33 "${SMTP_MU_DIR}/05-wasp-contact.php" 2>/dev/null || true
 # Login rate-limiting. Unconditional and in the same block as the SMTP
@@ -778,7 +799,7 @@ fi
 # Relying on a later tool to repair this is not a design, it is a coincidence
 # that happened to work. Re-install here, idempotently, at the first moment the
 # docroot is settled.
-for _mu in 01-wpvm-smtp.php 03-wpvm-mfa-enforce.php 05-wasp-contact.php 06-wasp-username-privacy.php; do
+for _mu in 01-wpvm-smtp.php 03-wpvm-mfa-enforce.php 05-wasp-contact.php 06-wasp-username-privacy.php 10-wasp-site.php 11-wasp-seo.php; do
   [ -f "${PAYLOAD_DIR}/mu-plugins/${_mu}" ] || continue
   if [ ! -f "${SMTP_MU_DIR}/${_mu}" ]; then
     install -m 0644 "${PAYLOAD_DIR}/mu-plugins/${_mu}" "${SMTP_MU_DIR}/${_mu}"

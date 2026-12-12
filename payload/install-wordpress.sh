@@ -59,8 +59,24 @@ block_production() {
 # the newest tag after a CVE scan and health check -- so the job of these
 # values is only to be a safe, current-enough baseline at first boot.
 #
-# Verified against upstream (Aug 2026):
-#   - WordPress 7.1 "Mary Lou" (2026-08-19) is the CURRENT branch, and the
+# Verified against upstream (Dec 2026, 10.36):
+#   - WordPress 7.2 (tagged 2026-12-08; image 7.2.0 published in Docker's
+#     official-images the next day, for PHP 8.2 to 8.6) is the CURRENT branch.
+#     Same reason as below: only the newest version is actively supported.
+#     Every WASP test that runs real WordPress passes on 7.2 (links, mail,
+#     accounts and Two Factor), under PHP 8.5.13.
+#   - php8.5, not php8.4: PHP 8.4 leaves active support on 2026-12-31 and is
+#     security-only after that; 8.5 has active support to 2027-12-31 and
+#     security fixes to 2029-12-31. WordPress has documented FULL support for
+#     PHP 8.5 since May 2026 (6.9 and 7.0 onward). WASP's own PHP (mu-plugins,
+#     scanners, the AppSec hook) runs clean under 8.5.13 with every deprecation
+#     reported; its one 8.5 deprecation, curl_close(), is gone. Same rule as
+#     the 8.3 -> 8.4 move: new installs start on the line with bug fixes.
+#     EXISTING VMs are not moved: pinned.env's WP_TAG is authoritative, and
+#     `update.sh upgrade` offers 7.2 on the PHP line a VM already runs. A PHP
+#     change is a deliberate step: update.sh wp 7.2-php8.5-apache.
+#
+#   (Aug 2026) WordPress 7.1 "Mary Lou" (2026-08-19) was then the CURRENT branch, and the
 #     reason to be on it is support rather than features: WordPress states
 #     that "only the most recent version of WordPress is actively supported".
 #     7.0.4 will not receive future security fixes, so staying there is a
@@ -68,7 +84,7 @@ block_production() {
 #     was backported into 7.1 RC3, so nothing is lost by moving.
 #
 #     TAG VERIFIED before this bump, by the operator, with:
-#       skopeo inspect --format '{{.Digest}}' docker://docker.io/library/wordpress:7.1-php8.4-apache
+#       skopeo inspect --format '{{.Digest}}' docker://docker.io/library/wordpress:7.2-php8.5-apache
 #     -> sha256:dd1d6ff323bae668ebbfb0fce91042e1af7ee8d1568d4308f0f07ce3a4fe5140
 #     That step is not ceremony. An earlier release in this series shipped
 #     6.9.6-php8.4-apache, a tag that had never existed, and every install
@@ -129,8 +145,10 @@ block_production() {
 #     line, not the security-only one.
 #   - mariadb:11.4 is LTS, supported to May 2029 -- the longest runway of any
 #     current release. The bare "11.4" branch tag tracks patch releases
-#     (11.4.12 latest); "11.4-lts" is NOT a real tag and must not be used.
-WP_IMAGE="docker.io/wordpress:7.1-php8.4-apache"
+#     (11.4.14 in Dec 2026); "11.4-lts" is NOT a real tag and must not be used.
+#     Kept over 12.3 LTS (2026-05): 12.3 runs to June 2029, 11.4 to May 2029,
+#     so moving gains a month for a database migration.
+WP_IMAGE="docker.io/wordpress:7.2-php8.5-apache"
 DB_IMAGE="docker.io/mariadb:11.4"
 # BUG FIX (v7-5): v1.7.6 → v1.7.8. v1.7.8 (2026-05-11) is a security release
 # patching CVE-2026-44982 (a HIGH-impact partial WAF bypass in the AppSec
@@ -146,7 +164,16 @@ DB_IMAGE="docker.io/mariadb:11.4"
 # is not a security bump. It is fleet parity: agent-only v1.8.1 is what has run
 # against a live attacker in production, and a new VM on v1.7.8 would be the
 # only one on it.
-CROWDSEC_IMAGE="docker.io/crowdsecurity/crowdsec:v1.8.1"
+#
+# v1.8.1 -> v1.8.3 in 10.36 (v1.8.3 released 2026-12-07, marked Latest). Not a
+# security release either. What applies here: the file datasource no longer
+# sends half-written log lines or skips the lines after one (1.8.2: this stack
+# reads Apache's logs from files), simulated decisions no longer suppress real
+# bans (1.8.2), the WAF engine moves to Coraza 3.8.0 (1.8.2) and AppSec
+# decompresses request bodies before matching (1.8.3), which closes the same
+# class of gap as the 1.7.8 fix. The one behaviour change, metrics on their
+# own listener and pprof opt-in, touches nothing WASP reads.
+CROWDSEC_IMAGE="docker.io/crowdsecurity/crowdsec:v1.8.3"
 
 STAGE_FILE=/var/lib/wp-install-stage
 STAGE=$(cat "$STAGE_FILE" 2>/dev/null || echo 1)

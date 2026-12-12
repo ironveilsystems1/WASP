@@ -228,6 +228,52 @@ function wcs_post_is_spam($title, $slug, $content, $edata, array $site_hosts) {
     return '';
 }
 
+/**
+ * Where each other site is linked from (10.34), for `wp-links.sh destinations`:
+ * the first place a domain is linked, the link and its words, and the oldest
+ * date the link is known to have been there (the place's last edit). A link a
+ * page has carried since 2019 to a domain registered again in 2025 was not put
+ * there for whoever owns the domain now. Recorded only inside wcs_analyze(),
+ * where wcs_ctx() says which place is being read.
+ */
+function wcs_ctx($set = false) {
+    static $c = null;
+    if ($set !== false) { $c = $set; }
+    return $c;
+}
+function wcs_outlinks($reset = false) {
+    $o = &wcs_outlinks_ref();
+    if ($reset) { $o = array(); }
+    return $o;
+}
+function wcs_note($host, $url, $text) {
+    $c = wcs_ctx();
+    if (!$c) { return; }
+    $h = wcs_bare($host);
+    if ($h === '' || !preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $h)) { return; }   // an address, or not a name
+    $o = &wcs_outlinks_ref();
+    $t = (int) ($c['t'] ?? 0);
+    if (!isset($o[$h])) {
+        $u = trim(html_entity_decode((string) $url, ENT_QUOTES, 'UTF-8'));
+        $o[$h] = array('domain' => $h, 'url' => mb_substr($u, 0, 400, 'UTF-8'), 'text' => wcs_clip($text, 80),
+                       'where' => wcs_clip($c['where'], 120), 'id' => (int) ($c['id'] ?? 0), 'linked_by' => $t, 'count' => 0);
+    }
+    $o[$h]['count']++;
+    if ($t && (!$o[$h]['linked_by'] || $t < $o[$h]['linked_by'])) { $o[$h]['linked_by'] = $t; }
+}
+function &wcs_outlinks_ref() {
+    static $o = array();
+    return $o;
+}
+/** Link URLs in builder settings, block JSON and shortcodes: the ones no <a href> holds. */
+function wcs_setting_urls($s) {
+    $out = array();
+    if (preg_match_all('#(?:href|url|link|_url|target_url)["\']?\s*(?:[:=]|;s:\d+:)\s*["\']?(?:url:)?(https?://[^\s"\'<>|\]\[\\\\]+)#i', (string) $s, $m)) {
+        foreach ($m[1] as $u) { $out[] = $u; }
+    }
+    return $out;
+}
+
 function wcs_html(string $html, array $site_hosts, array &$outbound) {
     $found = array();
     if ($html === '' || stripos($html, '<a') === false && stripos($html, 'http') === false
@@ -250,6 +296,7 @@ function wcs_html(string $html, array $site_hosts, array &$outbound) {
         }
     }
     $spam_link_seen = false;
+    $anchor_urls = array();
     if (preg_match_all('/<a\b[^>]*\bhref\s*=\s*(["\'])(.*?)\1[^>]*>(.*?)<\/a>/is', $html, $am, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
         foreach ($am as $a) {
             $href = $a[2][0];
@@ -260,6 +307,8 @@ function wcs_html(string $html, array $site_hosts, array &$outbound) {
             $internal = in_array(wcs_bare($host), $site_hosts, true);
             if (!$internal) {
                 $outbound[wcs_bare($host)] = ($outbound[wcs_bare($host)] ?? 0) + 1;
+                wcs_note($host, $href, $a[3][0]);
+                $anchor_urls[html_entity_decode($href, ENT_QUOTES, 'UTF-8')] = true;
             }
             $text = wcs_clip($a[3][0], 50);
             $hidden = false;
@@ -277,6 +326,15 @@ function wcs_html(string $html, array $site_hosts, array &$outbound) {
     // A spam URL outside any <a>: a button or menu setting in block JSON, a
     // shortcode attribute (Divi's button_url, WPBakery's link="url:..."), a
     // builder's own link field, or bare in the text. Once per domain.
+    if (wcs_ctx()) {
+        foreach (wcs_setting_urls($html) as $u) {
+            $h = wcs_host($u);
+            if ($h !== '' && !in_array(wcs_bare($h), $site_hosts, true)
+                    && !isset($anchor_urls[html_entity_decode($u, ENT_QUOTES, 'UTF-8')])) {
+                wcs_note($h, $u, '(a link in a block, shortcode or builder setting)');
+            }
+        }
+    }
     $linked = array();
     foreach ($found as $x) { if ($x[0] === 'spam_link') { $linked[$x[1]] = true; } }
     foreach (wcs_url_hosts($html) as $h) {
@@ -378,8 +436,12 @@ function wcs_analyze(array $d) {
     $site_hosts = array_values(array_filter(array($site_host)));
     $outbound = array();
     $items = array();
+    wcs_outlinks(true);
     foreach ($d['posts'] ?? array() as $p) {
         list($id, $type, $status, $title, $slug, $content, $author, $modified) = array_pad(array_values($p), 8, '');
+        $mt = $modified !== '' && $modified !== '0000-00-00 00:00:00' ? strtotime($modified . ' UTC') : 0;
+        wcs_ctx(array('where' => wcs_type_label($type) . ' "' . wcs_clip($title !== '' ? $title : '(no title)', 60) . '"',
+                      'id' => (int) $id, 't' => $mt ?: 0));
         $f = array();
         if ($title !== '' && preg_match(wcs_spam_text_re(), $title)) {
             $f[] = array('where' => 'title', 'what' => array('spam_title', wcs_clip($title, 80)));
@@ -416,6 +478,8 @@ function wcs_analyze(array $d) {
         $h = wcs_host($url);
         if ($h === '' || in_array(wcs_bare($h), $site_hosts, true)) { continue; }
         $outbound[wcs_bare($h)] = ($outbound[wcs_bare($h)] ?? 0) + 1;
+        wcs_ctx(array('where' => 'menu item "' . wcs_clip($mt, 60) . '"', 'id' => (int) $mid, 't' => 0));
+        wcs_note($h, $url, $mt);
         if (preg_match(wcs_spam_host_re(), $h) || preg_match(wcs_spam_text_re(), (string) $mt)) {
             $items[] = array('id' => (int) $mid, 'type' => 'menu item', 'status' => 'publish', 'title' => wcs_clip($mt, 60),
                 'author' => '', 'modified' => '',
@@ -430,6 +494,7 @@ function wcs_analyze(array $d) {
             $html = $val;
         }
         $f = array();
+        wcs_ctx(array('where' => 'sidebar widget ' . $name, 'id' => 0, 't' => 0));
         foreach (wcs_html($html, $site_hosts, $outbound) as $x) {
             $f[] = array('where' => 'sidebar widget', 'what' => $x);
         }
@@ -442,6 +507,7 @@ function wcs_analyze(array $d) {
     foreach ($d['options'] ?? array() as $name => $val) {
         if (wcs_option_skip((string) $name)) { continue; }
         $f = array();
+        wcs_ctx(array('where' => wcs_option_label((string) $name), 'id' => 0, 't' => 0));
         foreach (wcs_html(wcs_blob($val), $site_hosts, $outbound) as $x) {
             if ($x[0] === 'spam_text') { continue; }     // settings hold words of every kind; links only
             $f[] = array('where' => wcs_option_label((string) $name), 'what' => $x);
@@ -451,6 +517,9 @@ function wcs_analyze(array $d) {
                 'author' => '', 'modified' => '', 'findings' => $f);
         }
     }
+    wcs_ctx(null);
+    $links = array_values(wcs_outlinks());
+    usort($links, function ($a, $b) { return $b['count'] <=> $a['count'] ?: strcmp($a['domain'], $b['domain']); });
     $announced = array();
     if (is_array($d['indexnow'] ?? null)) {
         foreach ($d['indexnow'] as $e) {
@@ -477,6 +546,7 @@ function wcs_analyze(array $d) {
         'items' => $items,
         'announced' => $announced,
         'outbound' => $outbound,
+        'outlinks' => array_slice($links, 0, 500),
         'revisions_with_spam' => (int) ($d['revisions_with_spam'] ?? 0),
         'counts' => array('places' => count($items), 'links' => $nlinks, 'domains' => count($nhost),
                           'sheets' => $sheets, 'hidden' => $hidden, 'announced' => count($announced)),
@@ -584,6 +654,10 @@ if (defined('WCS_LIBRARY_ONLY')) {
 $args = array_slice($argv ?? array(), 1);
 $json = in_array('--json', $args, true);
 $all  = in_array('--all-domains', $args, true);
+// --outbound: every other site the content links to, where, and since when
+// (for wp-links.sh destinations). Reads every post field holding a link, not
+// only the ones that look like spam.
+$outb = in_array('--outbound', $args, true);
 mysqli_report(MYSQLI_REPORT_OFF);
 $db = @mysqli_connect(getenv('WORDPRESS_DB_HOST'), getenv('WORDPRESS_DB_USER'),
                       getenv('WORDPRESS_DB_PASSWORD'), getenv('WORDPRESS_DB_NAME'));
@@ -625,7 +699,8 @@ foreach ($q("SELECT m.post_id, m.meta_key, m.meta_value FROM {$p}postmeta m JOIN
               WHERE x.post_type NOT IN ('revision','nav_menu_item','attachment','oembed_cache','customize_changeset','user_request')
                 AND x.post_status NOT IN ('auto-draft','trash')
                 AND m.meta_key NOT IN ('_elementor_data','_menu_item_url','_wp_attachment_metadata','_elementor_css','_elementor_element_cache')
-                AND (" . implode(' OR ', $like) . " OR m.meta_value REGEXP '[A-Za-z0-9+/]{300}')") as $r) {
+                AND (" . implode(' OR ', $like) . " OR m.meta_value REGEXP '[A-Za-z0-9+/]{300}'"
+                . ($outb ? " OR m.meta_value LIKE '%http%'" : '') . ")") as $r) {
     $v = @unserialize($r[2], array('allowed_classes' => false));
     $meta[(int) $r[0]][] = array($r[1], ($v === false && $r[2] !== 'b:0;') ? $r[2] : $v);
 }
@@ -670,6 +745,11 @@ $report = wcs_analyze(array(
     'indexnow' => is_array($ix) ? $ix : null,
     'revisions_with_spam' => (int) ($rev[0][0] ?? 0),
 ));
+if ($outb) {
+    echo json_encode(array('site' => $report['site'], 'at' => time(), 'domains' => $report['outlinks']),
+                     JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+    exit(0);
+}
 echo $json ? json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n"
            : wcs_render_text($report, $all);
 exit(($report['items'] || $report['announced']) ? 1 : 0);

@@ -27,7 +27,9 @@
  * scan and the clean-up cannot disagree about what spam is.
  *
  * LINKS, ANY BUILDER (links=). A domain is accepted only when it reads as spam
- * by the scanner's own test and is not the site itself. Every link to it is
+ * by the scanner's own test, or `wp-links.sh destinations` flagged it (flagged=,
+ * 10.34: a lapsed church domain bought by a casino has an innocent name), and
+ * is not the site itself. Every link to it is
  * then removed wherever it is stored: the content (classic HTML, the block
  * editor and block plugins, Divi/WPBakery/Avada shortcodes, URL-encoded or
  * not), every builder's page data in post meta (Beaver Builder, Bricks, Oxygen,
@@ -110,9 +112,25 @@ function wcc_spam_only($html) {
     return $t === '' || (bool) preg_match(wcs_spam_text_re(), $t);
 }
 
+/**
+ * Hosts whose links keep their words (10.34): a domain `destinations` flagged
+ * whose name is not spam -- the church that lapsed and became a casino. Its
+ * link was written by the site, so "St Mary's Church" stays as plain text and
+ * only the link goes. A spam domain's link takes its (spam) text with it.
+ */
+function wcc_keep_words($hre = false) {
+    static $k = null;
+    if ($hre !== false) { $k = $hre; }
+    return $k;
+}
+
 /** The links themselves: an <a> to the host (with its text), then any URL left. */
 function wcc_scrub_links($s, $hre, &$n) {
-    $s = preg_replace('#<a\b[^>]*\bhref\s*=\s*\\\\?["\']?\s*' . $hre . '[^>]*>.*?<\\\\?/a>#is', '', (string) $s, -1, $c);
+    $keep = wcc_keep_words();
+    $s = preg_replace_callback('#<a\b([^>]*\bhref\s*=\s*\\\\?["\']?\s*' . $hre . '[^>]*)>(.*?)<\\\\?/a>#is', function ($m) use ($keep) {
+        if ($keep !== null && preg_match('#' . $keep . '#i', $m[1]) && !wcc_spam_only($m[2])) { return $m[2]; }
+        return '';
+    }, (string) $s, -1, $c);
     $n += $c;
     $s = preg_replace('#' . $hre . '[^\s"\'<>\[\]|,)\\\\]*#i', '', $s, -1, $c);
     $n += $c;
@@ -241,7 +259,7 @@ function wcc_option_skip($name) {
 /** The words this tool takes. */
 function wcc_args(array $args) {
     $o = array('apply' => false, 'report' => false, 'revisions' => false, 'indexnow' => false, 'export' => false,
-               'widgets' => array(), 'titles' => array(), 'trash' => array(), 'links' => array(), 'bad' => array());
+               'widgets' => array(), 'titles' => array(), 'trash' => array(), 'links' => array(), 'flagged' => array(), 'bad' => array());
     foreach ($args as $a) {
         if ($a === 'apply') { $o['apply'] = true; }
         elseif ($a === 'report') { $o['report'] = true; }
@@ -254,6 +272,8 @@ function wcc_args(array $args) {
             $o['trash'] = array_map('intval', array_unique(explode(',', substr($a, 6))));
         } elseif (strpos($a, 'links=') === 0 && preg_match('/^[a-z0-9.-]+(,[a-z0-9.-]+)*$/i', substr($a, 6))) {
             $o['links'] = array_values(array_unique(array_map(function ($h) { return wcs_bare($h); }, explode(',', substr($a, 6)))));
+        } elseif (strpos($a, 'flagged=') === 0 && preg_match('/^[a-z0-9.-]+(,[a-z0-9.-]+)*$/i', substr($a, 8))) {
+            $o['flagged'] = array_values(array_unique(array_map(function ($h) { return wcs_bare($h); }, explode(',', substr($a, 8)))));
         } elseif (preg_match('/^title=(\d+)=(.+)$/s', $a, $m)) {
             $o['titles'][(int) $m[1]] = trim($m[2]);
         } else { $o['bad'][] = $a; }
@@ -472,11 +492,17 @@ if ($o['links']) {
     $hosts = array();
     foreach ($o['links'] as $h) {
         if (in_array($h, $site_hosts, true)) { $say("  ✗ {$h} is this site — refused"); $problems++; continue; }
-        if (!preg_match(wcs_spam_host_re(), $h)) { $say("  ✗ {$h} does not read as a spam domain by the scanner's test — refused"); $problems++; continue; }
+        if (!preg_match(wcs_spam_host_re(), $h) && !in_array($h, $o['flagged'], true)) {
+            $say("  ✗ {$h} does not read as a spam domain by the scanner's test, and `wp-links.sh destinations` has not flagged it — refused");
+            $say("    If you know it must go:  doas wp-links.sh destinations --flag {$h}");
+            $problems++; continue;
+        }
         $hosts[] = $h;
     }
     if ($hosts) {
         $hre = wcc_host_re($hosts);
+        $kw = array_values(array_filter($hosts, function ($h) { return !preg_match(wcs_spam_host_re(), $h); }));
+        wcc_keep_words($kw ? wcc_host_re($kw) : null);
         $places = 0; $tot = 0; $tunits = 0;
         $tell = function ($where, $n, $units, $extra = '') use (&$places, &$tot, &$tunits, $apply, $say) {
             $places++; $tot += $n; $tunits += $units;
