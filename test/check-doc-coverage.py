@@ -20,7 +20,9 @@ tools = sorted(os.path.basename(f) for f in glob.glob('payload/bin/*.sh'))
 
 # Internal helpers invoked by cron or other scripts, not operator-facing.
 INTERNAL = {'wp-cron-run.sh', 'wp-health-check.sh', 'mariadb-health-check.sh',
-            'wp-vuln-cron.sh', 'wp-geoip-setup.sh'}
+            'wp-vuln-cron.sh', 'wp-geoip-setup.sh',
+            # Run by the QEMU guest agent at each Proxmox backup, never by hand.
+            'wasp-fsfreeze-hook.sh'}
 
 def strength(text, name):
     stem = name[:-3]

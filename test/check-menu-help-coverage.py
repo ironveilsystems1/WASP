@@ -18,7 +18,8 @@ MENU = 'payload/bin/wasp-menu.sh'
 PREFIX = {
     'menu_health': 'health', 'menu_backup': 'backup', 'menu_security': 'security',
     'menu_updates': 'updates', 'menu_import': 'import', 'menu_diagnostics': 'diag',
-    'menu_testing': 'testing',
+    'menu_testing': 'testing', 'menu_users': 'users',
+    'menu_site': 'site', 'menu_seo': 'seo',
 }
 
 src = open(MENU).read()

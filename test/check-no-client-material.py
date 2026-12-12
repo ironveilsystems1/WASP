@@ -110,6 +110,7 @@ _PUBLIC_INFRA = {
     "9.9.9.9", "149.112.112.112",                  # Quad9
     "149.112.121.10", "149.112.122.10",            # CIRA Canadian Shield
     "1.1.1.1", "1.0.0.1",                          # Cloudflare
+    "1.1.1.2", "1.0.0.2", "1.1.1.3", "1.0.0.3",    # Cloudflare for Families (malware; malware and adult)
     "8.8.8.8", "8.8.4.4",                          # Google
     "94.140.14.14", "94.140.15.15",                # AdGuard
     "76.76.2.0", "76.76.10.0",                     # Control D
