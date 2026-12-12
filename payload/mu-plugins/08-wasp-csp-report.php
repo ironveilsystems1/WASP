@@ -117,6 +117,13 @@ add_action('init', function () {
             break;
         }
         error_log(sprintf('[wasp-csp] %s blocked %s on %s', $row[0], $row[1], $row[2]));
+        // 10.31: the SIEM copy, inside the same hourly budget. Low: almost
+        // every report is an embed the site has not allowed yet. A script
+        // origin nobody recognises is the one worth a look (docs/SIEM.md).
+        if (function_exists('wasp_event')) {
+            wasp_event('csp.blocked', 'low', $row[0] . ' blocked ' . $row[1],
+                array('source' => 'wp-csp-report', 'directive' => $row[0], 'blocked' => $row[1], 'page' => $row[2]));
+        }
     }
     status_header(204);
     exit;

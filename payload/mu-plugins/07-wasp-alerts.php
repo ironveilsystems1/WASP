@@ -152,10 +152,11 @@ function wasp_alerts_context() {
  * event for de-duplication; $ttl is how long an identical event stays quiet.
  */
 function wasp_alerts_add($event, $title, array $lines, $key = '', $ttl = 600) {
+    $key = $key !== '' ? $key : $event . ':' . md5($title . "\n" . implode("\n", $lines));
+    wasp_alerts_siem($event, $title, $lines, $key);
     if (!wasp_alerts_enabled($event)) {
         return;
     }
-    $key = $key !== '' ? $key : $event . ':' . md5($title . "\n" . implode("\n", $lines));
     if (!isset($GLOBALS['wasp_alerts_queue'])) {
         $GLOBALS['wasp_alerts_queue'] = array();
     }
@@ -169,6 +170,46 @@ function wasp_alerts_add($event, $title, array $lines, $key = '', $ttl = 600) {
         'ttl'   => (int) $ttl,
         'ctx'   => wasp_alerts_context(),
     );
+}
+
+/**
+ * 10.31: the SIEM copy (09-wasp-events.php, docs/SIEM.md). Every event, whether
+ * or not alerts.ini turns its email on and whether or not the hourly mail
+ * ceiling has been reached: the SIEM decides what to keep. Once per key per
+ * request, like the email.
+ */
+function wasp_alerts_siem($event, $title, array $lines, $key) {
+    if (!function_exists('wasp_event')) {
+        return;
+    }
+    if (!isset($GLOBALS['wasp_alerts_siem_seen'])) {
+        $GLOBALS['wasp_alerts_siem_seen'] = array();
+    }
+    if (isset($GLOBALS['wasp_alerts_siem_seen'][$key])) {
+        return;
+    }
+    $GLOBALS['wasp_alerts_siem_seen'][$key] = 1;
+    $sev = array(
+        'admin_role' => 'high', 'admin_credentials' => 'high', 'app_password' => 'high',
+        'mfa_change' => 'high', 'settings_change' => 'high', 'content_spam' => 'high',
+        'admin_login' => 'medium', 'code_change' => 'medium',
+    );
+    if (defined('WP_CLI') && WP_CLI) {
+        $by = 'wp-cli';
+    } elseif (function_exists('wp_doing_cron') && wp_doing_cron()) {
+        $by = 'wp-cron';
+    } else {
+        $u = function_exists('wp_get_current_user') ? wp_get_current_user() : null;
+        $by = ($u instanceof WP_User && $u->exists()) ? $u->user_login : '-';
+    }
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    wasp_event('wp.' . $event, $sev[$event] ?? 'medium', wasp_alerts_clean($title, 300), array(
+        'source' => 'wp-alerts',
+        'event'  => $event,
+        'detail' => wasp_alerts_clean(implode(' | ', $lines), 800),
+        'by'     => wasp_alerts_clean($by, 64),
+        'agent'  => wasp_alerts_clean($_SERVER['HTTP_USER_AGENT'] ?? '', 160),
+    ), filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '');
 }
 
 function wasp_alerts_site() {

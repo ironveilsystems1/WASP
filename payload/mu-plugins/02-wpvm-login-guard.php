@@ -191,6 +191,31 @@ function wpvm_login_log($event, $username, $extra = '') {
             . 'reverse proxy. Rate limiting, CrowdSec and GeoIP are all keyed to '
             . 'this address and are therefore not distinguishing clients. '
             . 'Run: wp-hardening.sh proxy-check');
+        // 10.31: once an hour to the SIEM (09-wasp-events.php), not on every
+        // sign-in attempt: it is a standing fault, not a stream of events.
+        if (function_exists('wasp_event') && !get_transient('wpvm_ev_remoteip')) {
+            set_transient('wpvm_ev_remoteip', 1, HOUR_IN_SECONDS);
+            wasp_event('proxy.remoteip_broken', 'high',
+                'Every visitor appears to be the reverse proxy: rate limiting, CrowdSec and GeoIP cannot tell clients apart',
+                array('source' => 'wp-login-guard', 'proxy_ip' => wpvm_login_client_ip(),
+                      'fix' => 'wp-hardening.sh proxy-check'));
+        }
+    }
+    // 10.31: lockouts to the SIEM as structured fields. The error_log line
+    // below stays exactly as it is: CrowdSec's parser reads it. Failed and
+    // blocked attempts are not copied -- every one is already in that line,
+    // and a SIEM wants the decision (locked out), not each guess.
+    if ($event === 'lockout' && function_exists('wasp_event')) {
+        $f = array('source' => 'wp-login-guard', 'user' => $u === '' ? '-' : $u,
+                   'attempts' => (string) wpvm_login_attempts($username));
+        foreach (explode(' ', (string) $extra) as $kv) {
+            if (preg_match('/^([a-z_]{1,24})=([A-Za-z0-9._-]{0,64})$/', $kv, $m)) {
+                $f[$m[1]] = $m[2];
+            }
+        }
+        wasp_event('login.lockout', 'high',
+            'Sign-in locked out after repeated failures' . ($u === '' ? '' : ' for ' . $u),
+            $f, wpvm_login_client_ip());
     }
     error_log(sprintf(
         '[wpvm-login] event=%s ip=%s user=%s attempts=%d%s',
