@@ -60,7 +60,7 @@ _wasp_hive_notes() {
     -e "s|@@IP@@|${VM_IP:-vm-ip}|g"
 WASP Hive — fleet console
 **Build** @@BUILD@@
-**Alpine** @@ALPINE@@
+**Alpine** @@ALPINE@@ (built from Alpine's packages; record in /etc/wp-install/base-image.txt)
 **Installed** @@DATE@@
 ---
 **Dashboard**
@@ -111,7 +111,7 @@ _wasp_vm_notes() {
 WordPress Alpine Security Platform
 
 **Build** @@BUILD@@
-**Alpine** @@ALPINE@@
+**Alpine** @@ALPINE@@ (built from Alpine's packages; record in /etc/wp-install/base-image.txt)
 **Installed** @@DATE@@
 
 ---
@@ -330,7 +330,7 @@ printf "  ║  L2 wp-admin   cidr=%-11s  extra-ip=%-16s║\n" "${ADMIN_CIDR:-ope
 printf "  ║  mod_remoteip  proxy=%-40s║\n"  "${PROXY_IP:-not configured (direct)}"
 echo   "  ╠══════════════════════════════════════════════════════════════╣"
   # Pre-compute summary values (avoids quote-in-subshell issues)
-  _WP_PORT_DESC="7.1-php8.4-apache → port 80"
+  _WP_PORT_DESC="7.2-php8.5-apache → port 80"
   if [[ -n "${VM_STATIC_IP}" ]]; then
     _NET_DESC="${NET_MODE:-dhcp} → ${VM_STATIC_IP}/${VM_PREFIX} via ${VM_GATEWAY}"
   else

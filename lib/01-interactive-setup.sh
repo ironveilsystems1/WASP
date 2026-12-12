@@ -2983,6 +2983,55 @@ if [[ "${GEOIP_ENABLE:-N}" =~ ^[Yy] ]]; then
   fi
 fi
 
+# ── Site options (10.38): comments, WebP, visitor statistics ─────────────────
+# All three are settings on the VM afterwards (wasp-site.sh, or wasp-menu ->
+# Site options), so these only choose how the site starts. WebP is not asked:
+# it saves new JPEG and PNG uploads as WebP, keeps the file as uploaded, and
+# falls back to JPEG/PNG on its own if PHP cannot write WebP.
+echo ""
+echo -e "  ${YW}Comments: most business sites never use them, and the comment form is${CL}"
+echo -e "  ${YW}how most spam reaches a WordPress site. Off closes them on every page${CL}"
+echo -e "  ${YW}and hides any that exist (kept, not deleted). Reopen them at any time${CL}"
+echo -e "  ${YW}on the VM: wasp-site.sh comments on${CL}"
+read -rp "  Turn comments off? [Y/n] : " _SITE_C
+SITE_COMMENTS=off
+[[ "${_SITE_C:-Y}" =~ ^[Nn] ]] && SITE_COMMENTS=on
+SITE_WEBP=on
+echo ""
+echo -e "  ${YW}Visitor statistics with Umami: no cookies and no personal data, from your${CL}"
+echo -e "  ${YW}own Umami server or Umami Cloud. Visitors' browsers report to it directly,${CL}"
+echo -e "  ${YW}so WASP allows that one server in the site's security header; the VM's${CL}"
+echo -e "  ${YW}outbound proxy is not involved. You need the tracker script URL and the${CL}"
+echo -e "  ${YW}website ID from Umami (Settings > Websites > Edit > Tracking code).${CL}"
+read -rp "  Send visitor statistics to Umami? [y/N] : " _SITE_U
+UMAMI_SCRIPT_URL="" UMAMI_WEBSITE_ID="" UMAMI_HOST_URL=""
+if [[ "${_SITE_U:-N}" =~ ^[Yy] ]]; then
+  # The same rules wasp-site.sh applies, so the install cannot fail on them later.
+  _re_js='^https://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$'
+  _re_id='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+  while :; do
+    read -rp "  Tracker script URL (e.g. https://stats.example.com/script.js) : " UMAMI_SCRIPT_URL
+    read -rp "  Website ID : " UMAMI_WEBSITE_ID
+    if [[ $UMAMI_SCRIPT_URL =~ $_re_js && $UMAMI_WEBSITE_ID =~ $_re_id ]]; then
+      read -rp "  Does Umami collect at a different address than the script's? URL, or blank : " UMAMI_HOST_URL
+      if [[ -n "$UMAMI_HOST_URL" && ! $UMAMI_HOST_URL =~ $_re_js ]]; then
+        msg_warn "  Not an https URL: the data goes to the script's server."
+        UMAMI_HOST_URL=""
+      fi
+      msg_ok "Umami: ${UMAMI_SCRIPT_URL} (website ${UMAMI_WEBSITE_ID})"
+      break
+    fi
+    msg_warn "  That needs an https script URL and a website ID like 94db1cb1-74f4-4a40-ad6c-962362670409."
+    read -rp "  Try again? [Y/n] (n = no statistics now; wasp-menu -> Site options later) : " _SITE_R
+    if [[ "${_SITE_R:-Y}" =~ ^[Nn] ]]; then
+      UMAMI_SCRIPT_URL="" UMAMI_WEBSITE_ID=""
+      break
+    fi
+  done
+  unset _re_js _re_id
+fi
+unset _SITE_C _SITE_U _SITE_R
+
 
 echo -e "  ${YW}When enabled, WordPress/MariaDB/CrowdSec are pinned to the exact SHA256${CL}"
 echo -e "  ${YW}digest resolved at install time, not just the floating tag. This${CL}"
@@ -3191,6 +3240,8 @@ printf  "  %-18s %s\n"  "Network:"     "${NET_MODE}${VM_STATIC_IP:+ ($VM_STATIC_
 printf  "  %-18s %s\n"  "AppSec (WAF):" "$([[ "$APPSEC_MODE" == light ]] && echo 'light ruleset, on at install' || echo 'off (wasp-appsec.sh on, later)')"
 printf  "  %-18s %s\n"  "WASP Hive:"   "$([[ -n "$HIVE_ENROLL" ]] && echo "joins ${HIVE_ENROLL%% *}" || echo 'not reporting')"
 printf  "  %-18s %s\n"  "GeoIP:"       "$([[ $GEOIP_ENABLED -eq 1 ]] && echo "${GEOIP_MODE} (${GEOIP_WHITELIST:-$GEOIP_BLOCKLIST})" || echo 'disabled')"
+printf  "  %-18s %s\n"  "Comments:"    "$([[ $SITE_COMMENTS == off ]] && echo 'off (wasp-site.sh comments on)' || echo 'on')"
+printf  "  %-18s %s\n"  "Statistics:"  "$([[ -n "$UMAMI_SCRIPT_URL" ]] && echo "Umami (${UMAMI_SCRIPT_URL})" || echo 'none')"
 printf  "  %-18s %s\n"  "Digest pinning:" "$([[ $USE_DIGEST_PINNING -eq 1 ]] && echo 'enabled (SHA256-pinned images)' || echo 'disabled (tag-only)')"
 [[ -n "$WEB_CIDR" && -n "$PROXY_IP" ]] && msg_warn "WEB_CIDR set + PROXY_IP set → ${PROXY_IP} auto-added to nftables so NPM can reach port 80/443"
 [[ -n "$WEB_CIDR" && -z "$PROXY_IP" ]] && msg_warn "WEB_CIDR restricts port 80/443 to ${WEB_CIDR}. If NPM is on a different subnet, add its IP as PROXY_IP or re-run the script."

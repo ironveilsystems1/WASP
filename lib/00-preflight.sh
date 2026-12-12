@@ -373,37 +373,34 @@ CORES=2
 RAM=4096
 DISK="20G"
 
-# ── Alpine BIOS cloud image — auto-detect newest from CDN ────────────────────
-_find_alpine_image() {
-  local base="https://dl-cdn.alpinelinux.org/alpine"
-  for minor in 3.24 3.23 3.22 3.21; do
-    local idx="${base}/v${minor}/releases/cloud/"
-    local fname
-    fname=$(curl -fsSL --max-time 10 "$idx" 2>/dev/null \
-      | grep -oE "generic_alpine-${minor//./\\.}\\.[0-9]+-x86_64-bios-cloudinit-r[0-9]+\\.qcow2" \
-      | sort -V | tail -1)
-    if [[ -n "$fname" ]]; then
-      ALPINE_VER=$(echo "$fname" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-      ALPINE_MINOR="$minor"
-      ALPINE_URL="${idx}${fname}"
-      return 0
-    fi
-  done
-  ALPINE_VER="3.23.4"; ALPINE_MINOR="3.23"
-  ALPINE_URL="${base}/v3.23/releases/cloud/generic_alpine-3.23.4-x86_64-bios-cloudinit-r0.qcow2"
-}
-ALPINE_VER="" ALPINE_MINOR="" ALPINE_URL=""
-_find_alpine_image
-IMG_CACHE="/var/lib/vz/template/iso"
-IMG_FILE="${IMG_CACHE}/$(basename "$ALPINE_URL")"
+# ── Alpine release: the VM's image is built from Alpine's packages (10.43) ──
+# Until 10.42 this found the newest Alpine BIOS cloud image on the CDN. Alpine
+# published none for x86_64 after 3.24.1, so every new VM started on 3.24.
+# lib/alpine-image.sh now builds the image (lib/02); here we only choose the
+# branch. ALPINE_VER is the branch until lib/04 reads the exact point release
+# from the built image.
+# shellcheck source=lib/alpine-image.sh
+. "${REPO_DIR}/lib/alpine-image.sh"
+ALPINE_BRANCH="${WASP_ALPINE_BRANCH:-$WASP_ALPINE_BRANCH_DEFAULT}"
+wasp_alpine_branch_ok "$ALPINE_BRANCH" \
+  || msg_error "WASP_ALPINE_BRANCH='${ALPINE_BRANCH}' is not an Alpine release WASP has been tested on (${WASP_ALPINE_BRANCHES_TESTED})."
+wasp_alpine_mirror_ok "$WASP_ALPINE_MIRROR" \
+  || msg_error "WASP_ALPINE_MIRROR='${WASP_ALPINE_MIRROR}' must be an https:// URL."
+ALPINE_MINOR="${ALPINE_BRANCH#v}"
+ALPINE_VER="$ALPINE_MINOR"
 
 # ── Cleanup on error ──────────────────────────────────────────────────────────
-_NBD="" _MNT="" _DESTROY_VM=1
+_NBD="" _MNT="" _DESTROY_VM=1 WORK_IMG=""
 cleanup() {
   set +e
   [[ -n "$_MNT" ]] && { umount "$_MNT/dev" 2>/dev/null; umount "$_MNT/proc" 2>/dev/null
                          umount "$_MNT"      2>/dev/null; }
   [[ -n "$_NBD" ]] && qemu-nbd --disconnect "$_NBD" 2>/dev/null
+  # The work image (10.44): lib/07 removes it once imported, so one still here
+  # is from a build or an install that stopped (an error, Ctrl-C). It is the
+  # VM's whole disk in /tmp, so it goes too. The builder unmounts and
+  # disconnects its own nbd device when it is interrupted.
+  [[ -n "${WORK_IMG:-}" ]] && rm -f "$WORK_IMG"
   if (( _DESTROY_VM )) && [[ -n "$VMID" ]] && qm status "$VMID" &>/dev/null 2>&1; then
     qm stop "$VMID" --skiplock 2>/dev/null; qm destroy "$VMID" --purge 2>/dev/null
   fi
@@ -423,6 +420,14 @@ command -v qm        &>/dev/null || msg_error "'qm' not found."
 command -v qemu-nbd  &>/dev/null || msg_error "'qemu-nbd' not found — apt install qemu-utils"
 command -v qemu-img  &>/dev/null || msg_error "'qemu-img' not found — apt install qemu-utils"
 command -v openssl   &>/dev/null || msg_error "'openssl' not found."
+# The image builder (lib/vendor/alpine-make-vm-image) also needs these. All
+# are on a stock Proxmox host; a missing one is named here rather than ten
+# lines into a half-built image.
+command -v rsync     &>/dev/null || msg_error "'rsync' not found — apt install rsync"
+command -v sfdisk    &>/dev/null || msg_error "'sfdisk' not found — apt install fdisk"
+command -v mkfs.ext4 &>/dev/null || msg_error "'mkfs.ext4' not found — apt install e2fsprogs"
+wasp_alpine_branch_on_mirror "$ALPINE_BRANCH" \
+  || msg_error "Alpine ${ALPINE_BRANCH} is not reachable at ${WASP_ALPINE_MIRROR} (no ${ALPINE_BRANCH}/main index). Check this host's internet access, or set WASP_ALPINE_BRANCH to a branch the mirror has."
 
 # ── Container tags must actually exist ───────────────────────────────────────
 # LEARNED FROM A REAL FAILED INSTALL. The WordPress tag was set to

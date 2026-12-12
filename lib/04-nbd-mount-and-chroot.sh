@@ -58,6 +58,15 @@ msg_ok "Root partition: $ROOT_PART"
 MNT="${TMPDIR}/mnt"; mkdir -p "$MNT"
 mount "$ROOT_PART" "$MNT" || msg_error "Could not mount $ROOT_PART"
 _MNT="$MNT"
+# The exact point release the image was built with (lib/00 knew only the branch).
+if [[ -r "$MNT/etc/alpine-release" ]]; then
+  ALPINE_VER=$(tr -cd '0-9.' < "$MNT/etc/alpine-release")
+  msg_ok "Alpine ${ALPINE_VER} in the image"
+fi
+# What the image was built from (10.44): release, every package and version,
+# repositories, builder, options, keys, the image checksum.
+_REC_PKGS=$(wasp_alpine_build_record "$MNT" "$ALPINE_BRANCH" "${IMG_SHA256:-}" "${WASP_VERSION:-unknown}")
+msg_ok "Build record: ${_REC_PKGS} packages listed in /etc/wp-install/base-image.txt"
 
 # ─ Root password ──────────────────────────────────────────────────────────────
 # Kept unconditionally — root SSH login is disabled below regardless of what
