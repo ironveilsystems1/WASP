@@ -6,6 +6,273 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.44 — The built image, reviewed
+
+From a review of 10.43, which asked eight questions. Each was checked against the code; five led to changes.
+
+- **Verified is not reproducible (the review's main point).** Alpine's signatures prove a package is Alpine's; they do not make a rebuild match. The same branch built later has newer point releases, and each build has its own filesystem UUID and timestamps. So each VM now carries `/etc/wp-install/base-image.txt`, written by `lib/04` into the disk before first boot: the exact release and branch, the mirror and `/etc/apk/repositories`, every package with its version (from apk's own database in the image), the builder's version, commit and sha256, its options, each signing key's sha256, and the sha256 of the image as it left the builder (taken by `lib/02` before WASP adds anything). The Proxmox notes point to it. It is written once; first boot's upgrade moves packages on, and `apk info -v` shows what runs now.
+- **The trust anchor no longer depends on the host.** The builder uses `/etc/apk/keys` on the build host when that directory exists, and only otherwise the keys embedded in it. It is now always given `--keys-dir lib/vendor/alpine-keys`: Alpine's five public keys, written out of the script's own block and checked against it by the test, covered by the signed manifest.
+- **Overrides are narrowed.** `WASP_ALPINE_BRANCH` was any `v3.N`, which includes branches the mirror still serves long after support ended. It must now be a release WASP has been tested on (v3.25, v3.24). `WASP_ALPINE_MIRROR` must be an `https://` URL with nothing but URL characters: packages are signature-checked either way, but plain HTTP would let someone on the path serve an older, still validly signed index. Both are checked in preflight and again in the build function, which runs nothing when either is refused.
+- **Interrupted builds.** The builder already unmounts and disconnects its nbd device on failure or Ctrl-C. The work image in `/tmp`, the VM's whole disk, was left behind by an interrupted build or an install that stopped later; the installer's exit handler now deletes it whenever it is still there (`lib/07` removes it after import on success).
+- **CI boots the image the way Proxmox would.** The `base-image` job now uses an i440fx machine with SeaBIOS, the disk on a virtio-scsi controller (as WASP's `scsihw virtio-scsi-single`), and a virtio NIC; 10.43 booted it from a virtio-blk disk with no network. It writes a DHCP interface and a test key into the image from outside, as `lib/05` writes WASP's, then checks the serial login, the network, sshd accepting the key, the release and kernel over SSH, the build record's contents, that the image trusts only WASP's keys, and that the record lists exactly the packages apk has installed. WASP's own network and SSH settings still need a Proxmox install to test.
+- **No change needed.**
+  - *Supply chain*: the static apk is checked against a pinned SHA-256, every package and index against Alpine's keys, and the builder itself is in the signed manifest; nothing else is downloaded.
+  - *The extra upstream fix*: one line (`dda7771`). 0.13.4's exit handler ended in `exit 0`, so a failed build reported success; the fix lets the failure through, which `lib/02` relies on. `lib/vendor/README.md` now explains it.
+  - *Disk layout*: ext4 is created at the VM's full size, so there is nothing to grow on first boot, and with no partition table a disk enlarged later in Proxmox needs only `resize2fs`.
+- **Tests.** `test-alpine-image.sh` grows to 51 cases (the keys, the branch and mirror checks, the record from a stand-in image root, the exit handler).
+- **Still to do**: CI's first run of `base-image`, and `install.sh` on a Proxmox host.
+
+## 10.43 — New VMs run Alpine 3.25, built from Alpine's packages
+
+Alpine 3.25 came out on 3 December 2026, and Alpine supports a release's community repository only until the next one, about six months. WASP's container stack lives there: Podman, crun, skopeo and the CrowdSec firewall bouncer. Every WASP VM was on 3.24, and new ones could not start on anything newer, because WASP built from Alpine's x86_64 BIOS cloud image and Alpine published none after 3.24.1 (3.24.4 and 3.25 boot with Limine only).
+
+- **The image is built, not downloaded.** `lib/02` now builds each VM's disk from Alpine's package repositories with `alpine-make-vm-image`, Alpine's own tool, vendored unchanged in `lib/vendor/` at commit `f6af120` (0.13.4 plus one fix), with its MIT licence and a README recording its sha256. Nothing is fetched and run as a script at install time; the file is in the signed manifest like WASP's own code.
+- **One set of options.** `lib/alpine-image.sh` holds them, for install.sh and CI alike: Alpine 3.25, qcow2 at the VM's full disk size, the `linux-lts` kernel, extlinux for BIOS boot (Proxmox's SeaBIOS), a serial console on ttyS0, ext4 with no partition table, plus openssh, chrony, qemu-guest-agent, doas, e2fsprogs, busybox-openrc and ca-certificates. No cloud-init, which WASP only ever switched off.
+- **Verified package by package.** apk checks every package against Alpine's signing keys, embedded in the vendored script, as it installs it; on a Proxmox host the static apk it uses is checked against a pinned SHA-256 first. Before, the whole image was checked against a SHA-512 downloaded from the same server as the image. A refused package, or a mirror that does not answer, stops the build before any VM exists, and the installer prints the end of the build log.
+- **One reboot fewer.** The image boots `linux-lts`, so Stage 1 finds the kernel already right instead of installing it and rebooting.
+- **Preflight.** The host must have `rsync`, `sfdisk` and `mkfs.ext4` (all on a stock Proxmox host) and reach the branch on Alpine's mirror; each is checked before the first prompt is answered. `lib/04` reads the exact point release from the built image for the VM's notes and summary.
+- **Another release for one install.** `WASP_ALPINE_BRANCH=v3.24 ./install.sh` builds what earlier releases built, if 3.25 ever needs to be stepped back from. Only a release branch name is accepted.
+- **Existing VMs** stay on 3.24. Moving them in place is the next step (`TODO.md`).
+- **Tests.** `test-alpine-image.sh` (33 cases) checks the options, lib/02's success and failure paths against a stand-in tool, the branch check, lib/04's release read and the vendored file's checksum. A new CI job, `base-image`, builds the real image with the same function and boots it under QEMU's SeaBIOS to a login prompt on the serial console, checking for Alpine 3.25 and linux-lts. Upstream's own CI built x86_64 BIOS and UEFI images of 3.25 with this commit.
+- **Still to do on hardware**: `install.sh` on a Proxmox host through both install stages on 3.25's new versions: Podman 6.2 (which drops iptables and BoltDB; WASP already uses nftables, cgroup v2 and SQLite, and 10.42 keeps netavark's tables across firewall reloads), netavark and aardvark-dns 2.1, kernel 7.3, BusyBox 1.38.
+
+## 10.42 — A firewall reload replaces WASP's table only
+
+From the 10.39 review, which called it release-blocking. Checked against the code and reproduced in a network namespace first.
+
+- **The defect.** `/etc/nftables.nft` began with `flush ruleset`. That removes every table in the kernel, not just WASP's `inet filter`: Podman's (netavark's NAT and forwarding for the containers, or iptables-nft's tables) and the CrowdSec bouncer's (its ban set). Each reload of the file therefore took them too: `wp-hardening.sh web-allow`/`web-deny`, `smtp-repin`, or `nft -f` by hand. Container traffic could stop and every active ban vanished until each component happened to re-add its own.
+- **The fix.** The file now opens with `table inet filter` then `delete table inet filter`, then defines the table. `table` creates it if missing, so the delete always has one to remove, and `nft -f` applies the whole file as one transaction: there is no moment without WASP's table, and no other table is touched. The Hive's file (written by `install.sh` and `install-hive.sh`) does the same for `table inet hive`.
+- **VMs built before 10.42.** The `10.42` upgrade step rewrites the file a VM already has the same way, keeps the old one as `nftables.nft.pre-10.42`, keeps its mode, and checks the result with `nft -c` (a result nft refuses puts the old file back and says so). It does not reload: the rules in the kernel are already right. A file with no WASP table is left alone.
+- **No more restart advice.** Stopping Alpine's `nftables` service flushes the whole ruleset, so `rc-service nftables restart` has the same effect as the old file. `validate-wordpress.sh` suggested it in two places; it now suggests `nft -c -f /etc/nftables.nft && nft -f /etc/nftables.nft`. The README says why.
+- **Tests.** `test-firewall-reload.sh` loads the ruleset `lib/03` really generates (WordPress and Hive) into a private network namespace that already holds stand-ins for netavark, iptables-nft's `ip nat` and the CrowdSec bouncer's table with a banned address, loads it again, and checks those tables and the ban survive and WASP's rules are replaced, not doubled. It shows the old file removing them, so the test can see the defect, and runs the upgrade step on old WordPress and Hive files under the host shell and BusyBox. 34 cases, about a second. Putting `flush ruleset` back, in the generator or in the upgrade step, fails it.
+- **Still to do on a VM**: the upgrade on a field VM, then `nft list tables` before and after `doas wp-hardening.sh web-allow`, with the site still answering and `cscli decisions list` matching the bouncer's set.
+
+## 10.41 — The candidate's database account, checked end to end
+
+From a second review asking six things of 10.40. Each was checked against the code first; four were not yet true.
+
+- **Production's login through another path.** The env file was clean, but the candidate mounts the live docroot. A `wp-config.php` that sets its own `DB_USER`/`DB_PASSWORD`, or the production password left in any file there (a config backup, a migration note), would have handed it over. Both are looked for before the candidate starts (text-sized files; the password goes to grep from a 0600 file, never on a command line); either stops the update and names the files, never the password.
+- **Off every command line.** The candidate's own password was passed as `podman run -e`, and the `CREATE USER` statement carrying it as an argument to `podman exec`: both on the host's process list while they ran. Its login now goes in its 0600 env file, and every root statement goes to MariaDB on stdin.
+- **Bound to the candidate, shown.** After the candidate proves its account reads and is refused a write, production's container (a different address on `wp-db`) tries the same login, password on stdin, and must be refused (MariaDB's 1045). If it is let in, the update stops.
+- **Killed outright.** `kill -9`, the OOM killer or a power cut runs no handler. The next run, holding the lock, now removes any `wp_cand_*` account and leftover env file before it makes its own, and `update.sh candidate-sweep` does the same daily from cron (skipping while an update holds the lock). Accounts it removes are reported and sent as an event.
+- **Earlier updates left an account every time.** Before 10.40, every `update.sh wp` that reached its candidate left a `wp_cand_<pid>@'%'` account (SELECT-only, a random password nobody saw). The `10.41` upgrade step runs the sweep once, so they go at the upgrade rather than the next morning.
+- **A failed drop is reported.** The drop is confirmed by asking MariaDB, not assumed. If the account cannot be confirmed gone: a ✗ on stderr, an `update.candidate_account` event (`result=left`), and exit 5 even though the update itself finished; the sweep retries it. A failing `DROP` under `set -e` no longer aborts the cleanup.
+- **The override cannot stick.** `CANDIDATE_DB_READONLY` was an environment variable, so a root profile, `vars.sh` or `pinned.env` could have set it for every run. It is no longer read (a warning says so). Production's login is only `update.sh wp <tag> --candidate-production-login`: that run's own argument, confirmed at a terminal (refused with no one to answer), announced, and an event (`result=override`). `update.sh all` never passes it.
+- **`wp-health-check.sh` on PHP 8.** Since PHP 8.1 a refused login makes `new mysqli()` throw; the probe ended with no output and the check said "PHP/mysqli unavailable" instead of "connection failed". It now turns mysqli's exceptions off and reports the refused login. (Found by the new test.)
+- **Tests: the real script.** `test-update-wp-e2e.sh` replaces 10.40's `test-update-candidate.sh`, which re-created `do_wp_update`'s order in a driver. It runs `payload/bin/update.sh` itself, `update.sh wp <tag>` from its own dispatcher through the candidate, `wp-health-check.sh`, the cutover and `pinned.env`. It runs inside a private mount namespace, so the system paths are scratch copies, against a real MariaDB, under the host shell and BusyBox. 43 cases:
+  - the good path, with the account bound to the candidate during the check and nothing left after;
+  - the candidate's env and podman's command lines;
+  - a broken root login, a `wp-config.php` login, a stray password, a wrong address, an account production can use, a refused grant, an account that can write;
+  - a failed candidate; TERM; Ctrl-C;
+  - `kill -9` of the update and of its parent wrapper; the sweep;
+  - a drop that fails; the override refused and confirmed; persistence attempts.
+
+  Breaking the address binding, the sweep or the exit 5 on purpose each fails it. About 80 seconds.
+- **Still to do on a VM**: one real `update.sh wp` (the account bound to the candidate's wp-db address during the check, gone after; production's container refused), and the upgrade's sweep on a VM that has run updates before 10.40.
+
+## 10.40 — The update candidate's read-only database account fails closed
+
+From an outside review of the candidate's database account; every finding checked against the code and reproduced under BusyBox before it was fixed.
+
+- **Fails closed.** With `CANDIDATE_DB_READONLY=1`, the default, the candidate reaches the live database only through its temporary SELECT-only account. Before, a MariaDB root login that did not work skipped the account without a word and the candidate ran on production's login; a refused grant did the same with a warning. Now either stops the update before the candidate starts, production untouched, and says how to choose otherwise. Production's login only with `CANDIDATE_DB_READONLY=0`, announced.
+- **Proven before use.** Once the candidate is on `wp-db`, its own PHP, with its own login, must read the database and be refused a write (`DELETE … WHERE 1 = 0` on one of its tables), or the update stops. A login that can write is caught.
+- **Bound to the candidate.** The account was `'wp_cand_<pid>'@'%'`; it is now made for the candidate's own address on `wp-db`, after it joins, so nothing else on the network can use it. A candidate that cannot join `wp-db` stops the update instead of running on.
+- **Production's login never enters the candidate.** It gets its own 0600 env file with the `WORDPRESS_*` values minus the database user and password (and so never the root password from a pre-10.10 single env file).
+- **The right database.** The grant named `${WORDPRESS_DB_NAME:-wordpress}`, a variable `update.sh` never set, so it relied on the database being called `wordpress`, as every install so far makes it. It reads the name from the env file now, so a renamed database would not leave the candidate unable to read.
+- **One exit handler.** The lock and the account had two traps on the same signals, and the account's replaced the lock's: the lock was never removed (the next run cleared it as stale), and the handler ran after `do_wp_update` returned, when its `local` account name no longer existed, so **the account was left in MariaDB after every successful update and every failed validation**. An INT handler that did not exit also meant **Ctrl-C did not stop an update**. Now one idempotent handler removes both, INT and TERM exit (130, 143), the state it needs is global, and every way out of `do_wp_update` once the account exists drops it explicitly.
+- **Said plainly.** A healthy candidate's message adds that a schema upgrade is not tested. The README's opening note, `update.sh wp`, Known Limitations (write isolation yes, data isolation no, migrations no) and the Self-Test section say what the account does and does not do; the update diagram has the new stops. An opt-in mode with a restored copy, for data separation and migration testing, is an open item.
+- **Tests.** `test-update-candidate.sh`: update.sh's own functions, as written, against a real MariaDB that resolves no names, as the official image does, under the host shell and BusyBox: the account bound and proven, the env file, root login refused, an account bound elsewhere really refused, the grant refused, a login that can write, the opt-out, an exit that forgot to drop, TERM, Ctrl-C; and do_wp_update's every way out. Breaking Ctrl-C or the success path's drop on purpose fails it. CI installs mariadb-server.
+- **Still to do on a VM**: one real `update.sh wp`, and one with MariaDB's root login broken on purpose (`TODO.md`).
+
+## 10.39 — Search engines without an SEO plugin
+
+- **Per page** (`11-wasp-seo.php`): a "Search & sharing" box in the editor for the title and description in search results and the "keep out of search results" choice. Stored only where it differs from what an old plugin said; nonce and capability checked; tags stripped.
+- **Carried over** from Yoast, Rank Math, All in One SEO (its table and its older post fields) and SEOPress: titles, descriptions, noindex, the front page's, categories', and the separator. Their placeholders are expanded (`%%title%% %%sep%% %%sitename%%`, `%title%`, `#post_title #separator_sa #site_title`...); unknown ones are dropped. Nothing is copied. WASP's own field wins. While any of them is active, WASP outputs nothing.
+- **In `<head>`**: the description; Open Graph and X card tags with the featured image (its size), a share image, or the site icon; JSON-LD for the business and the site on the front page, and BlogPosting on posts, encoded so no field can close the script tag.
+- **Hygiene**: noindex from any source also leaves the sitemap; date archives noindex; attachment pages 301 to the file; `sitemap_index.xml`, `post-sitemap.xml` and the like 301 to `/wp-sitemap.xml`.
+- **`wasp-seo.sh`**: `check` (daily, emailed when the site is hidden from search engines, state for the Hive), `indexing on|off`, `business set|show|clear` (every field checked first; asks at a terminal), `share-image`, `home`, `separator`, `attachment-pages`, `redirect add|gone|remove|list|import|apply`, `switch` (redirects over, SEO and redirect plugins deactivated, never deleted).
+- **Redirects in Apache**: a block of `wp-security.conf` the tool owns, written in place, `apache2ctl -t` before use and the old file back on refusal, graceful reload. Any case, trailing slash optional, query string carried on; WordPress's own addresses, the login slug and unsafe characters refused; loops refused, chains warned.
+- **Import**: `wp-import.sh` runs the check at the end.
+- **Upgrade**: the `10.39` step prints the choices; a site with an SEO plugin is unchanged until `switch`. The daily cron line arrives with the upgrade.
+- **Hive**: the report carries the check; "discourage search engines" makes a VM a warning, shown on its tile and in a Search engines panel.
+- **SIEM**: `seo.indexing`, `seo.redirects`, `seo.switch`; the `wasp-seo` alert is `high`.
+- **Menu 10, Search engines**, ten entries with help cards.
+- **Tests.**
+  - `test-seo-wordpress.sh`: 29 cases on real WordPress, with each plugin's data stored the way it stores it and the real tool. Passes on 7.2 and 6.9.12, and on 7.2 under PHP 8.5.13.
+  - `test-seo-tool.sh`: 25 cases under the host shell and BusyBox, plus the generated block served by a real Apache 2.4. CI installs apache2.
+  - Hive: the report's `seo` section and the warning.
+  - `test-busybox-run.sh`: a rotated password that began with "-" was read by grep as an option, failing one check and passing another without looking; both now pass it with `-e`.
+  - `test-downloads-wordpress.sh`: the "broken signature" case set the last character to 0, which left one signature in sixteen unbroken; it now always changes it.
+
+## 10.38 — Site options without four plugins
+
+- **Comments off** (`10-wasp-site.php`, `wasp-site.sh comments off|on`). Closed and pingbacks refused on every page, whatever its own Discussion setting; existing comments hidden and counted 0, kept in the database for `comments on`. The form, the comment feed (404), XML-RPC's pingback methods, `X-Pingback`, the Comments menu, the admin-bar bubble, the editor's Discussion box and the Recent Comments widget go. `wp-comments-post.php` refuses with 403.
+- **WebP** (`webp on|off`). New JPEG and PNG uploads are saved as WebP with every resized copy, by the image library in the WordPress image; WordPress keeps the file as uploaded as the original. A PHP without WebP keeps JPEG/PNG. Existing images are not converted.
+- **A maintenance page** (`maintenance on [--message] [--until 2h|"YYYY-MM-DD HH:MM"]`, `off`, `preview`, `status`).
+  - Animated and self-contained: no fonts, scripts or images from anywhere, still for reduced motion. The site name, the operator's message (escaped, up to 300 characters) and the time back.
+  - 503 with `Retry-After`, `noindex`, not cached. Login, wp-admin, admin-post, admin-ajax, cron and REST keep working. Signed-in editors see the real site with an admin-bar reminder; `?wasp-maintenance=preview` shows them the page.
+  - It never switches itself off; `off` checks the site answers again.
+- **Umami visitor statistics** (`analytics umami <script-url> <website-id> [--host-url] [--track-editors]`, `off`, `status`). The tracker on public pages, not counting signed-in editors. Browsers report to Umami directly, so the Umami server is added to the security header (`script-src`, `connect-src`, through `wp-hardening.sh embeds`, one restart), recorded, and taken back out on `off` or a move to another server. Umami Cloud's collection host is allowed with it. An https URL of plain characters and a UUID only, checked by the tool and again by the plugin.
+- **Settings outside WordPress.** `secrets/site.ini`, read-only to WordPress, written only by `wasp-site.sh`: an administrator session cannot reopen comments, take the site down or swap the tracker. A message is stored base64, so any punctuation is safe.
+- **How a site starts.**
+  - Install: comments off (the installer asks, default off), WebP on, Umami if given (the installer asks for the script URL and website ID and applies them at the end, once the security header tool is in place).
+  - Import: `wp-import.sh` sets comments off and WebP on where nothing is set yet, and says how many approved comments are now hidden.
+  - Upgrade: nothing changes. The `10.38` step prints the choices; the main menu shows **New: 9) Site options** until one is set; from now on the menu offers Umami after an upgrade (Updates 24) when a site has none.
+- **Menu 9, Site options**, ten entries with help cards.
+- **Tests.**
+  - `test-site-wordpress.sh`: 26 cases on real WordPress with the settings written by the real tool. Passes on 7.2 and 6.9.12, and on 7.2 under PHP 8.5.13 with no warning or deprecation. In CI (which now installs php-gd).
+  - `test-site-tool.sh`: 22, under the host shell and BusyBox.
+
+## 10.37 — Downloads behind a form
+
+- **The job Gravity Forms is often installed for, without it.** A visitor leaves their name and email and gets a file in return. One hidden field in a WASP contact form, `<input type="hidden" name="download" value="brochure.pdf">`:
+  - The lead is emailed to the site's contact address (`Download: brochure.pdf by <name>`), with every field. A message is optional on such a form.
+  - The visitor goes straight to a link that serves the file as an attachment, not cached, with `nosniff`. The link is signed (HMAC-SHA256, the site's auth salt) over the file name and expiry, and stops working after an hour (`WASP_DOWNLOAD_TTL`).
+  - Nothing is mailed to the visitor's address: that would let anyone make the site mail anybody. The link is given on screen.
+- **The files have no public address.** They live in `wp-content/wasp-downloads/`, whose `.htaccess` refuses every direct request. The handler refuses to hand anything out while that file is missing.
+  - Only a plain name of a document, archive, media or image type, a regular file in that folder: no path, no symlink, no `.php`, whatever the signature says.
+- **Limits.** Ten downloads an hour per address, counted apart from the five-minute enquiry limit. `WASP_DOWNLOAD_NOTIFY` false stops the lead email. A relay failure still gives the visitor the file and logs `lead=FAILED`.
+- **`return`, for every form.** `<input type="hidden" name="return" value="/thank-you/">` comes back to a path on this site. Another host, `//host`, a URL, a backslash or a line break goes to the home page.
+- **`wp-downloads.sh`** (`list`, `add <file> [--as name]`, `form`, `remove`, `check`):
+  - `add` copies a file in (0640, the web server's), closes the folder (`.htaccess`) and prints the form. It warns when the file came from the Media Library, where it stays public until deleted.
+  - `check` asks Apache for a file directly and expects 403, restores a missing `.htaccess`, and names a contact handler too old to hand files out.
+  - Menu: Diagnostics 16 to 18.
+- **The contact handler (`05-wasp-contact.php` 1.1)** redirects with 303 and builds its query strings properly; an enquiry behaves as before. It had no test until now.
+- **Tests.**
+  - `test-downloads-wordpress.sh`: 20 cases on real WordPress, served by PHP's web server. Passes on 7.2 and 6.9.12, and under PHP 8.5.13 with no warning or deprecation. In CI.
+  - `test-downloads-tool.sh`: 26, under the host shell and BusyBox.
+
+## 10.36 — Components brought up to date
+
+Checked against upstream on 2026-12-09.
+
+- **WordPress 7.2 on PHP 8.5 for new VMs** (`wordpress:7.2-php8.5-apache`, was `7.1-php8.4-apache`).
+  - WordPress 7.2 was tagged on 2026-12-08; image 7.2.0 is in Docker's official images for PHP 8.2 to 8.6.
+  - PHP 8.4 leaves active support on 2026-12-31 (security fixes to 2028-12-31). 8.5 has active support to 2027-12-31. WordPress has documented full support for 8.5 since May 2026.
+  - WASP's PHP (mu-plugins, content scanner and cleaner, AppSec hook, `.wpress` reader) and every real-WordPress test (links, mail, accounts with Two Factor) pass on WordPress 7.2 under PHP 8.5.13 with every deprecation reported.
+  - The one 8.5 deprecation in WASP, `curl_close()` in the AppSec hook, is removed; it has done nothing since PHP 8.0.
+  - `validate-wordpress.sh` already knows 8.5's fixed release for CVE-2026-109618/109619 (8.5.12).
+- **CrowdSec v1.8.3** (was v1.8.1; released 2026-12-07). Not a security release. From 1.8.2: the file datasource no longer sends half-written log lines, simulated decisions no longer suppress real bans, Coraza 3.8.0. From 1.8.3: AppSec decompresses request bodies before matching. Metrics moved to their own listener and pprof is opt-in; WASP reads neither.
+- **Trivy v0.77.0** (was v0.74.0). Checksums file fetched and hashed for the anchor, the binary verified against it, and every flag WASP passes checked in its `--help`. Trivy's install script is unchanged at the pinned commit.
+- **Alpine:** the fallback image is 3.24.1 (was 3.23.4). Alpine's x86_64 cloud images are Limine-only from 3.24.2 and in 3.25.0. So 3.24.1 is the newest BIOS image, which is what the finder picks; the first boot's `apk upgrade` brings it current, including November's OpenSSH fix.
+  - 3.25 is not used yet: no BIOS image, and Podman 6.2, netavark 2.1 and kernel 7.3 are untested here (TODO).
+- **MariaDB stays 11.4** (11.4.14). 12.3 LTS (May 2026) is supported to June 2029 and 11.4 to May 2029, so moving gains a month for a migration.
+- **Existing VMs are not moved.** `pinned.env` is authoritative. The 10.36 upgrade hook prints the commands for what the VM is behind on, and moves only the Trivy version and its anchor, together.
+- **Fixed: Trivy never updated on an existing VM.** `setup_trivy` returned as soon as any `trivy` existed. Now one WASP installed that is older than the pin is replaced through the verified chain, and a refresh that cannot finish keeps the working copy.
+- **Fixed: `update.sh` could never install Trivy itself.** It saved the download as `t.tgz` and then asked `sha256sum -c` to check `trivy_<ver>_Linux-64bit.tar.gz`, so verification always failed and only the apk route worked. Found by the new test.
+- **Fixed: `wasp-triage.sh` called WordPress 7.2 CRITICAL "serving KNOWN VULNERABILITIES".** It passed a list (7.0.4, 7.0.5, 7.1.x), which also failed 7.0.6 onwards. It is a version comparison against 7.0.4 now, and its fix line points at `update.sh upgrade`.
+- **CI:** WordPress 6.9.12 (was 6.8.3) and 7.2 (was 7.1.5), WP-CLI 3.0.1 by checksum (was 2.12.0), `actions/checkout@v7` (was v5; it refuses fork code in `pull_request_target`, which this workflow does not use).
+- **Tests:** new `test-triage-core.sh` (36: 18 cases under the host shell and BusyBox) and `test-trivy-refresh.sh` (17, including the upgrade hook under both shells).
+
+## 10.35 — Domains sold by their registrar (GoDaddy)
+
+- **The gap in 10.34.** A registrar that auctions a lapsed domain before it is deleted (GoDaddy does, through its own auctions) hands it to the buyer without a new registration. The registry's creation date never changes, so the "registered again after the page linked to it" rule could not fire on what is probably the most common route for a lapsed church or club domain.
+- **Caught while it lapses** (Hive): the registry's `client hold`, `server hold`, `redemption period`, `pending delete` or `pending restore` status, or an expiry date passed in the registrar's own RDAP record (followed from the registry's `related` link; the registry auto-renews `.com` at expiry). `auto renew period` alone is shown to look at.
+- **Caught after the sale:**
+  - **On the VM, without a Hive:** each linked domain's nameservers over plain DNS (`nslookup -type=ns`, asked of the parent when a `www.` name has none). A parking or domain-sale service's (`namefind.com` and `afternic.com`, both GoDaddy's, and Sedo, Bodis, ParkingCrew, Above, Dan, HugeDomains and others; more with `WASP_PARKING_NS_EXTRA`), or a registrar's expired-domain service, is a finding.
+  - **On the Hive:** the same nameserver test from the registry record; a different registrar or different nameservers than at the first look (to look at). The baseline now keeps the registrar and nameservers; a 10.34 baseline gains them on its next check.
+  - **The page:** GoDaddy's "this domain has expired" and for-sale wording, and a redirect to GoDaddy's for-sale, search or auction pages. A link to a seller's own site is not "parked".
+- **Wording:** a domain that does not resolve "no longer resolves: it lapsed, is on hold or was deleted" (it may still be registered, on hold, waiting to be sold).
+- **Works wherever DNS is hosted.** Cloudflare's resolvers are only used to look names up; any domain's DNS can be at GoDaddy or anywhere else.
+- **Tests:** `test-linkcheck.py` 23 cases (6 new: on hold, the registrar's expiry over the registry's, auto renew, parking and expired nameservers, sold without a new registration, GoDaddy's pages, and the baseline kept and upgraded). `test-link-destinations.sh` 46 (nameserver cases under the host shell and BusyBox). The DNS parsing was also run against a real DNS server with both BusyBox's and bind's `nslookup`.
+
+## 10.34 — Where links to other sites lead now
+
+- **The problem.** A school's page links to the church down the road. The church lets its domain lapse; a casino or an adult site buys it. The link still reads "St Mary's Church", nothing on the site changed, and no scan of the site could see it: the spam check judges a link by the domain's name. Studies of school sites put this at one in four.
+- **`wp-links.sh destinations`** lists every other site the content links to and asks where each one leads now.
+  - **Cloudflare's family filter** (`1.1.1.3`) for adult and malware domains, told apart by asking `1.1.1.2`. Plain DNS on port 53, which a VM may already send: nothing is opened. Believed only when it blocks its own test name, so a firewall answering DNS itself gives "not usable", never "clean".
+  - **A domain that no longer exists**, from the public resolver, believed only when it resolves a name that certainly exists.
+  - **The Hive's verdicts** (below), merged in.
+  - **Each finding names** the page and its ID, the words linked, since when the page has carried it, why, what the page there is now, and the fix. `--json`; `--export` for a workstation; `--flag`/`--unflag` for a domain found by hand. Exit 1 when something must go.
+  - **Daily** from cron with `--notify`: email (`link_destinations` alert, on by default), the same list at most weekly and a new domain at once; a `links.destination` SIEM event per newly flagged domain. Menu: Security 45.
+- **The content scanner's `--outbound`**: for each other domain, the first place it is linked, the link and its words, how many links, and the oldest last-edit of a page carrying it. It reads link settings that are not `<a href>` (buttons, builder link fields, serialized and JSON data), and in this mode every post field holding a URL, not only the ones that look like spam.
+- **`clean --links` takes a flagged domain** although its name is not spam (`flagged=`, vouched for by the VM's own list). For such a domain the link goes and its words stay as plain text; a spam domain's link still takes its spam text with it. A domain neither spam by name nor flagged is refused, with the `--flag` command.
+- **WASP Hive: `LINKCHECK=1`** (`docs/HIVE.md`, *Where links lead*).
+  - The VM sends its list once a day; the Hive keeps it per VM, apart from the reports, and checks one domain at a time (`LINKCHECK_PER_HOUR`, 60), each again after `LINKCHECK_DAYS` (7), one check per domain however many VMs link to it.
+  - Per domain: Cloudflare's family and security resolvers over DNS-over-HTTPS, the registry's RDAP record (when last registered, or not at all), and the page itself, redirects and meta refreshes followed, read for gambling, adult and pharmacy titles, the RTA label, parking services and "for sale" pages. The first look is kept; a domain that later leads elsewhere is shown to look at.
+  - **A domain registered again after the page linked to it has a new owner**, flagged even when its page looks ordinary. The verdict is worked out per VM, because only the VM knows since when the link has been there.
+  - Ingest answers `200` with the VM's verdicts (it was `204`), which `wasp-hive-report.sh` keeps for `wp-links.sh`. A Hive that has lost a VM's list gets it again with the next report.
+  - Fleet page: a VM with a link to remove is **warning**. Node page: a "Links to other sites" panel.
+  - **Public addresses and ports 80/443 only**, each address checked and connected to directly, redirects checked again, 512 KB and ten seconds at most, nothing run. A link in a WordPress database cannot make the Hive fetch an internal address.
+  - New installs get `LINKCHECK=1`; an existing `hive.conf` is kept, and the installer says how to turn it on.
+  - **`hive/linkcheck.py`** is also a workstation command (`--export` from the VM, then `python3 hive/linkcheck.py links.json`), Python's standard library only.
+- **CI: the account test runs on WordPress 7.1.5.** Two Factor 0.17.0 requires WordPress 7.0 and does not activate on 6.8.3, so the 10.33 step could not pass. `test-users-wordpress.sh` now says so when given an older WordPress instead of failing every Two Factor case without a reason.
+- **Tests.**
+  - New: `test-linkcheck.py` (17 cases: the church that became a casino, a poker night that is not a casino, a lapsed domain, parking and adult pages, redirects into the network refused, the Hive round trip).
+  - New: `test-link-destinations.sh` (22 cases, host shell and BusyBox: DNS as BusyBox prints it, an intercepted resolver, the Hive's verdicts, events, mail, `--flag` and `clean`).
+  - Added: outbound inventory cases in `test-links.php` (16), flagged-domain cases in `test-links-clean.php` (3), the links round trip in `test-hive-report.sh` (5).
+
+## 10.33 — Getting people back in; Proxmox backups checked
+
+- **`wasp-users.sh`: "I can't get in", handled from the account.** Before, the answer was a page of wp-cli in `SUPPORT-RUNBOOK.md`: a wrapper to paste, user meta keys to delete by name (one wrong and nothing happens, silently), a different set for each case, and no way to see which case it was.
+  - **`show` says which case it is.** The password, a lockout (from which address, for how long), a two-factor setup time that ended, a lost device, or the Two Factor plugin having reset the password itself after too many wrong codes. `list` gives every administrator's two-factor state and who is blocked.
+  - **`password`, three ways.** WordPress's own reset email; a reset link shown to you to send them, for when mail is not arriving; or a temporary password shown once, with no `0`, `O`, `1` or `l` so it reads over the phone, which signs every session out. Then it checks for a lockout or an ended setup time that would still keep them out, and offers to fix it.
+  - **`unlock`** clears the login guard's lockout for every address it came from (found from its own log lines; `--ip` for one that is not there yet) and the Two Factor plugin's wrong-code delay, and says if CrowdSec is also banning the address.
+  - **`mfa-grace <who> [days]`** gives time from now, the usual window or up to 30 days, with the deadline to tell them. **`mfa-reset`** removes the authenticator and its secret (the lost phone holds it), the backup codes and the plugin's counters, signs them out, and starts a fresh window.
+  - **Safer than the runbook.** The account can be named by login, email address or ID; left out, it is picked from a list; part of a name lists the matches. For an administrator, it shows the account and asks for the login to be typed back, after confirming who is asking. Nothing typed is ever placed into PHP. The password and link appear only on the operator's screen, never in syslog or the event log. Menu: 8, Users.
+- **`wasp-offsite-backup.sh proxmox`: backed up by Proxmox, and checked.** `hypervisor "<where>"` (10.28) recorded the operator's word, which nothing could check. So `verify`, `doctor`, `list` and the restore drill all said "not configured", and the Hive counted the off-VM backup as missing.
+  - **The VM now sees each backup.** A Proxmox backup with the QEMU guest agent freezes the guest's filesystems, and the agent runs a hook just before and just after. `proxmox` points the agent at `wasp-fsfreeze-hook.sh`, which writes the time down. `proxmox` asks where the backups go, whether the copy is kept off the Proxmox host, and how often the job runs.
+  - **Every check tests the last backup seen.** `verify` and `status` pass when it is within the job's interval and fail when it is late or never seen. `doctor` checks the agent, its channel, the hook and the backups seen. `list` says where to see the copies. `validate-wordpress.sh` (`--check` and the full run), the self-test, the triage, the weekly report and the Hive report the same. The Hive's off-VM checks pass for a copy recorded as off the host.
+  - **The local dumps are covered too.** They are on the disk Proxmox copies, so each backup carries them, and the nightly dump and its verification carry on as before.
+  - **Restore drills happen at Proxmox.** `remote-restore-drill` gives the steps, and `proxmox drill "<what you did>"` records the result for 90 days.
+  - **Your own freeze hook is kept.** If the agent already runs one, `proxmox` leaves it in place and says how to call WASP's from it.
+  - Menu: Backup 11 and 12. The 10.33 upgrade step points VMs already recorded with `hypervisor` at this command.
+- **The first-run walkthrough** (`g`) adds "Who has set it up, and who not" to step 3.
+- **Tests.**
+  - New: `test-users-wordpress.sh`, against a real WordPress, the real login guard and MFA enforcement mu-plugins, and the real Two Factor plugin (32 cases, host shell and BusyBox).
+  - 20 Proxmox cases added to `test-offsite-hypervisor.sh`, run in both shells.
+  - Hive report cases for a Proxmox copy kept off the host, and one kept on it.
+
+## 10.32 — The first-run walkthrough runs the checks
+
+- **`g` in `wasp-menu.sh` did nothing useful.** It showed one card listing menu and option numbers, then went back to the main menu. To an operator it looked like nothing had happened, and on a small console the top of the card scrolled away.
+- **Now it is six short screens, one per step:** know what you have, make recovery real, close the admin door, prove the perimeter, a site you did not build, and when it all passes. Each screen says why the step matters and lists its checks.
+  - **A letter runs the check** there and then, through the same `run` as every menu entry: the command shown first, and `yes` required for one marked `[!]`. Enter goes to the next step, `p` back, `1`-`6` jumps, `q` returns to the main menu.
+  - **Results are kept** (`/var/lib/wasp-menu/guided`) and shown against each check: `✔` with the date, or `✗` with the exit code. Coming back with `g` shows where the VM stands. A check declined at its `yes` prompt, or not installed, records nothing.
+  - **The last screen counts** what passed and failed, and says what is still owed: the commission check, then the off-site restore drill.
+- **Tests.** New: `test-menu-guided.py` drives the real menu on a terminal against stand-in tools, under the host shell and BusyBox (18 cases). It fails 16 of 18 against the 10.31 menu. `check-menu-entries.py` covers the walkthrough's checks like every other entry.
+
+## 10.31 — Security events for a SIEM
+
+- **One JSON line per security event**, in `/home/wpuser/wp/logs/wasp-events.log`, for a SIEM to read. Everything WASP reported was in prose: email for a person, syslog lines whose wording changes between releases. A SIEM rule that matches a sentence breaks without a sound when the sentence is reworded. The new file is the machine-readable copy, and its field names are an interface: within schema v1 they are only ever added to. `docs/SIEM.md` lists every type and field.
+  - **No decoder needed.** Wazuh reads it with `log_format json` and matches `wasp.type` and `wasp.severity`. The client address, where there is one, is top-level `srcip`, the name Wazuh's GeoIP and active response read.
+  - **Where.** Beside the Apache logs, which a SIEM agent already mounts, rotated with them. WordPress sees the same file as `/var/log/apache2/wasp-events.log`, so events from inside the site and from the VM's tools land in one place, in one shape.
+  - **What.**
+    - Malware findings (CRITICAL and HIGH, at most 50 a scan) and each scan's counts, with accepting and revoking a file.
+    - Vulnerability findings (HIGH, CRITICAL, and every one on CISA's exploited list, which is critical) and each scan's result.
+    - Integrity results, backups local and off-VM (an `ok` every night, so a SIEM can notice one that stops), and certificate problems.
+    - Every change to the VM's protection through `wp-hardening.sh`, with its real result. A key or password in the command is never recorded.
+    - Sign-in lockouts, a broken reverse-proxy setup, and administrator, credential, two-factor, code and settings changes inside WordPress, whether or not they are emailed.
+    - Blocked embeds, and Hive reports that failed or met an unexpected certificate.
+    - Every alert email. `wp-notify.sh` writes it before it checks the relay and before it de-duplicates, so a VM with no relay still reports.
+  - **Update windows.** `wp-plugins.sh update-plugins`, `update-themes` and `update-core`, `wasp-upgrade.sh apply`, `wp-import.sh apply` and `update.sh` write an `update` event when they start and when they end, however they end.
+    - The end event of a plugin, theme or core update lists each change (`elementor:3.20.0>3.21.1 newone:new>1.0`), so a file-integrity alert can be matched to the update that explains it rather than muted by habit.
+    - `update.sh` runs the update as a child of itself for this, so its own traps, exits and `set -e` behave exactly as before.
+  - **Never fails its caller.** A missing folder or a full disk drops the event and the backup or scan carries on. Lines are cut to a fixed size without breaking UTF-8, and written with one append so two writers cannot interleave. `WASP_EVENTS=0` in `vars.sh` turns it off.
+  - **Checking it.** `wasp-event.sh test` writes a `siem.test` event with a unique id. `status` and `show` read the file on the VM.
+  - New: `payload/bin/wasp-event.sh`, and the `09-wasp-events.php` mu-plugin for the WordPress half. The login guard's `[wpvm-login]` lines are unchanged, because CrowdSec parses them.
+- **`wp-hardening.sh siem-allow <manager IP>`.** A Wazuh agent reaches its manager on tcp/1514-1515. That is not HTTP, so the Squid proxy does not carry it, and under `RESTRICT_EGRESS=1` it was dropped.
+  - `egress-allow 1514` opened the port to every address on the internet. `siem-allow` opens it to one, the manager's, as a single named rule (`wasp:siem`, through `wasp-fw-rule.sh`) that is live at once and kept across reboots. Running it again replaces the rule.
+  - It refuses a network, a name, loopback and the VM's own container network.
+  - `siem-status` shows the rule, whether the manager answers on 1514 and 1515, the agent container and the newest event. `siem-deny` removes the rule.
+  - Menu: Security, 42 to 44.
+- **`docs/SIEM.md`**: the files a VM writes and their formats, every event type and field, and what a Wazuh integration should and should not rely on. It covers:
+  - `/var/log/messages` is not under the logs folder, so it needs its own mount.
+  - `mod_remoteip`'s AH01569 never appears at the default log level.
+  - There is no CrowdSec log file on the VM.
+  - `admin-ajax.php` is public by design.
+  - File-integrity alerts are correlated with update windows.
+- **Tests.** New: `test-siem-events.sh` (54 cases, host shell and BusyBox) and `test-siem-events.php` (12). Event checks were added to `test-login-guard.php`, `test-malware-accept.sh`, `test-vuln-scan.sh` and `test-import-separate-db.sh`.
+
+### Bringing a VM to 10.31
+
+`doas wasp-upgrade.sh apply`. The 10.31 step creates the event log, owned by WordPress and unreadable to other local accounts, and records the upgrade as its first line. Then, for a SIEM:
+
+```sh
+doas wp-hardening.sh siem-allow <manager IP>
+doas wasp-event.sh test
+```
+
 ## 10.30 — Imports from two files; no redundant security plugins
 
 - **The files and the database in two files.** Many hosts and control panels export a site as `site.tar.gz` (or `.zip`) and `site.sql.gz` (or `.sql`). The import only took one file, so the dump had to be copied into the staging set by hand.

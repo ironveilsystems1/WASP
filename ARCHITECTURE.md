@@ -19,11 +19,11 @@ no row below, or in two.
 
 | Subsystem | Responsibility | Components |
 |---|---|---|
-| **WASP Core** | Provisioning and lifecycle: build the VM, run it, update it, upgrade its tooling, check it is healthy | `install.sh`, `lib/00-preflight.sh`, `lib/01-interactive-setup.sh`, `lib/02-image-and-disk.sh`, `lib/03-dynamic-configs.sh`, `lib/04-nbd-mount-and-chroot.sh`, `lib/05-ssh-and-network-inject.sh`, `lib/06-vars-and-payload-inject.sh`, `lib/07-vm-create-and-start.sh`, `payload/install-wordpress.sh`, `stages/01-health-checks.sh`, `stages/02-kernel-and-runtime.sh`, `stages/03-wordpress-user-and-secrets.sh`, `stages/05-logging.sh`, `stages/06-containers-mariadb-wordpress.sh`, `stages/07-openrc-services.sh`, `stages/08-update-tooling.sh`, `update.sh`, `wasp-upgrade.sh`, `wasp-menu.sh`, `wp-cron-run.sh`, `wp-health-check.sh`, `mariadb-health-check.sh`, `validate-wordpress.sh`, `wasp-testreport.sh`, `wasp-capture.sh`, `wasp-triage.sh`, `wp-mail.sh`, `wp-notify.sh`, `01-wpvm-smtp.php`, `05-wasp-contact.php` |
-| **WASP Security** | Hardening, detection and remediation: keep attackers out, contain a compromised site, notice change, clean up | `stages/04-apache-hardening.sh`, `stages/09-crowdsec-and-backup.sh`, `stages/10-security-tooling-and-validation.sh`, `wp-hardening.sh`, `wasp-egress.sh`, `wasp-fw-rule.sh`, `wasp-appsec.sh`, `wp-geoip-setup.sh`, `wp-plugins.sh`, `wp-vuln-cron.sh`, `wp-malware-scan.sh`, `wasp-threats.sh`, `wasp-alerts.sh`, `wasp-temp-access.sh`, `wasp-mfa-deferred.sh`, `wp-rotate-secrets.sh`, `wp-links.sh`, `wp-forensics.sh`, `00-wpvm-login-slug.php`, `02-wpvm-login-guard.php`, `03-wpvm-mfa-enforce.php`, `06-wasp-username-privacy.php`, `07-wasp-alerts.php`, `08-wasp-csp-report.php`, `wasp-content-scan.php`, `wasp-content-clean.php` |
-| **WASP Recovery** | Backup, restore and integrity: copies that restore, proven by drills, and tooling that is what was signed | `wp-db-backup.sh`, `wasp-offsite-backup.sh`, `wasp-selftest.sh`, `wasp-verify-integrity.sh` |
+| **WASP Core** | Provisioning and lifecycle: build the VM, run it, update it, upgrade its tooling, check it is healthy | `install.sh`, `lib/00-preflight.sh`, `lib/01-interactive-setup.sh`, `lib/02-image-and-disk.sh`, `lib/03-dynamic-configs.sh`, `lib/04-nbd-mount-and-chroot.sh`, `lib/05-ssh-and-network-inject.sh`, `lib/06-vars-and-payload-inject.sh`, `lib/07-vm-create-and-start.sh`, `lib/alpine-image.sh`, `payload/install-wordpress.sh`, `stages/01-health-checks.sh`, `stages/02-kernel-and-runtime.sh`, `stages/03-wordpress-user-and-secrets.sh`, `stages/05-logging.sh`, `stages/06-containers-mariadb-wordpress.sh`, `stages/07-openrc-services.sh`, `stages/08-update-tooling.sh`, `update.sh`, `wasp-upgrade.sh`, `wasp-menu.sh`, `wp-cron-run.sh`, `wp-health-check.sh`, `mariadb-health-check.sh`, `validate-wordpress.sh`, `wasp-testreport.sh`, `wasp-capture.sh`, `wasp-triage.sh`, `wp-mail.sh`, `wp-notify.sh`, `01-wpvm-smtp.php`, `05-wasp-contact.php`, `wp-downloads.sh`, `10-wasp-site.php`, `wasp-site.sh`, `11-wasp-seo.php`, `wasp-seo.sh` |
+| **WASP Security** | Hardening, detection and remediation: keep attackers out, contain a compromised site, notice change, clean up | `stages/04-apache-hardening.sh`, `stages/09-crowdsec-and-backup.sh`, `stages/10-security-tooling-and-validation.sh`, `wp-hardening.sh`, `wasp-egress.sh`, `wasp-fw-rule.sh`, `wasp-appsec.sh`, `wp-geoip-setup.sh`, `wp-plugins.sh`, `wp-vuln-cron.sh`, `wp-malware-scan.sh`, `wasp-threats.sh`, `wasp-alerts.sh`, `wasp-temp-access.sh`, `wasp-mfa-deferred.sh`, `wasp-users.sh`, `wp-rotate-secrets.sh`, `wp-links.sh`, `wp-forensics.sh`, `00-wpvm-login-slug.php`, `02-wpvm-login-guard.php`, `03-wpvm-mfa-enforce.php`, `06-wasp-username-privacy.php`, `07-wasp-alerts.php`, `08-wasp-csp-report.php`, `09-wasp-events.php`, `wasp-event.sh`, `wasp-content-scan.php`, `wasp-content-clean.php` |
+| **WASP Recovery** | Backup, restore and integrity: copies that restore, proven by drills, and tooling that is what was signed | `wp-db-backup.sh`, `wasp-offsite-backup.sh`, `wasp-fsfreeze-hook.sh`, `wasp-selftest.sh`, `wasp-verify-integrity.sh` |
 | **WASP Import** | Site migration and inspection: get another site's backup in, and say what is in it before it goes live | `wp-import.sh`, `wasp-wpress-reader.php` |
-| **WASP Hive** | Fleet monitoring and reporting: one read-only view of every VM | `hive/install-hive.sh`, `hive/hive_server.py`, `hive/hive_admin.py`, `wasp-hive-report.sh` |
+| **WASP Hive** | Fleet monitoring and reporting: one read-only view of every VM | `hive/install-hive.sh`, `hive/hive_server.py`, `hive/hive_admin.py`, `hive/linkcheck.py`, `wasp-hive-report.sh` |
 
 Two edges cross subsystems on purpose. Stage 09 installs CrowdSec
 (Security) and the backup schedule (Recovery) in one pass, because both need
@@ -309,15 +309,21 @@ destroyed until the new one has proven itself — it *is* the rollback artifact.
 
 ```mermaid
 flowchart TD
-    START(["update.sh wp 7.1-php8.4-apache"]) --> CHK{"tag exists?<br/>Skopeo"}
+    START(["update.sh wp 7.2-php8.5-apache"]) --> CHK{"tag exists?<br/>Skopeo"}
     CHK -->|"no"| STOP1["stop — nothing pulled"]
     CHK --> SCAN{"Trivy scan<br/>HIGH/CRITICAL"}
     SCAN -->|"scan incomplete<br/>+ profile=production"| STOP2["refuse<br/>unknown security state"]
-    SCAN --> RO["create temporary SELECT-only DB account<br/>dropped on every exit path"]
-    RO --> CAND["start candidate<br/>127.0.0.1:18080, read-only DB<br/>production still on :80"]
+    SCAN --> RO{"root login works?<br/>temporary SELECT-only account"}
+    RO -->|"no"| STOP4["stop — production never touched<br/>(--candidate-production-login, confirmed, to choose otherwise)"]
+    RO --> SWEEP["remove accounts a killed run left<br/>check the docroot holds no production login"]
+    SWEEP -->|"a login found"| STOP6["stop — production never touched"]
+    SWEEP --> CAND["start candidate<br/>127.0.0.1:18080, own env file: its own login only<br/>production still on :80"]
+    CAND --> BIND{"account bound to the candidate's address:<br/>a read works, a write refused,<br/>production's container refused?"}
+    BIND -->|"no"| STOP5["remove candidate, drop account<br/>production never touched"]
+    BIND --> VAL
 
-    CAND --> VAL{"candidate healthy?<br/>HTTP + PHP + DNS + DB"}
-    VAL -->|"no"| STOP3["remove candidate<br/>production never touched"]
+    VAL{"candidate healthy?<br/>HTTP + PHP + DNS + DB"}
+    VAL -->|"no"| STOP3["drop account, leave candidate to inspect<br/>production never touched"]
 
     VAL -->|"yes"| REN["rename wordpress to wordpress-old<br/>start new as wordpress"]
     REN --> VAL2{"production healthy?"}

@@ -3,10 +3,12 @@
 WASP Hive — a read-only fleet console for WASP VMs.
 
 WATCH ONLY. WASP VMs push signed-in reports here (wasp-hive-report.sh); this
-server never connects to them and holds no credential that could. Its only
-outbound connection is optional and read-only: a Wazuh manager's API, to show
-agent status, file-integrity events and SCA (CIS benchmark) results beside
-WASP's own data.
+server never connects to them and holds no credential that could. Its outbound
+connections are optional and read-only: a Wazuh manager's API, to show agent
+status, file-integrity events and SCA (CIS benchmark) results beside WASP's own
+data; and, with LINKCHECK=1 (10.34), the public sites the fleet's pages link
+to, to see where those links lead now (linkcheck.py says how, and what it will
+not fetch).
 
 Python standard library only. A console that sees the whole fleet's weak spots
 should not also pull a dependency tree from a package registry at install time.
@@ -37,6 +39,8 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import linkcheck  # noqa: E402 -- beside this file, standard library only
 DEFAULTS = {
     "LISTEN_ADDR": "0.0.0.0",
     "LISTEN_PORT": "8443",
@@ -56,6 +60,12 @@ DEFAULTS = {
     "WAZUH_PASSWORD_FILE": "",
     "WAZUH_CERT_SHA256": "",       # pin the manager's certificate
     "WAZUH_POLL_MINUTES": "10",
+    # 10.34: check where the fleet's links to other sites lead (linkcheck.py).
+    # Off unless set: it is this server's first connection to the internet at
+    # large, and that is the operator's decision. docs/HIVE.md.
+    "LINKCHECK": "0",
+    "LINKCHECK_DAYS": "7",          # each domain looked at again after this long
+    "LINKCHECK_PER_HOUR": "60",     # at most this many domains an hour, fleet-wide
 }
 
 NODE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -97,6 +107,11 @@ CREATE TABLE IF NOT EXISTS audit (
   at INTEGER NOT NULL, actor TEXT, action TEXT, detail TEXT, ip TEXT);
 CREATE TABLE IF NOT EXISTS wazuh (
   node TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS links_inventory (
+  node TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS linkcheck (
+  domain TEXT PRIMARY KEY, checked_at INTEGER NOT NULL, first_at INTEGER NOT NULL,
+  baseline TEXT, last TEXT NOT NULL);
 """
 
 
@@ -290,6 +305,7 @@ def summarise(report, received_at, now, stale_minutes):
     integ = report.get("integrity") or {}
     cs = report.get("crowdsec") or {}
     asx = cs.get("appsec") or {}
+    seo = report.get("seo") or {}
     age_min = (now - received_at) / 60.0
     # One overall state, worst first. Stale beats everything: an old report
     # describes a VM that may no longer exist in that state.
@@ -298,8 +314,10 @@ def summarise(report, received_at, now, stale_minutes):
     elif health == 2 or mc["CRITICAL"] or integ.get("tooling") == "fail" or vc["CRITICAL"]:
         state = "critical"
     elif health == 1 or vc["HIGH"] or mc["HIGH"] or v.get("result") == "incomplete" \
+            or (report.get("_hive") or {}).get("links_bad") \
             or integ.get("checksums") == "fail" or not cs.get("lapi_ok", True) \
-            or (asx.get("enabled") and not asx.get("listening")):
+            or (asx.get("enabled") and not asx.get("listening")) \
+            or seo.get("indexing") == "discouraged":
         state = "warning"
     else:
         state = "ok"
@@ -310,12 +328,14 @@ def summarise(report, received_at, now, stale_minutes):
                          "mode": cs.get("mode", "?"), "lapi_ok": cs.get("lapi_ok"),
                          "appsec": bool(asx.get("enabled")), "appsec_listening": bool(asx.get("listening"))},
             "health": (report.get("health") or {}).get("check", ""),
+            "links_bad": (report.get("_hive") or {}).get("links_bad", 0),
+            "seo_indexing": seo.get("indexing", "unknown"),
             "release": report.get("wasp_release", "?"),
             "domain": report.get("domain", ""),
             "versions": report.get("versions", {})}
 
 
-def with_hive_facts(rep, wazuh_row, now, poll_minutes):
+def with_hive_facts(rep, wazuh_row, now, poll_minutes, links=None):
     """Evidence the Hive holds and the VM does not, under the reserved "_hive"
     key. A VM cannot assert these: ingest drops any "_hive" a report carries.
     Central logging counts only when the Wazuh manager itself says the agent
@@ -330,6 +350,9 @@ def with_hive_facts(rep, wazuh_row, now, poll_minutes):
         fresh = now - wazuh_row["at"] <= max(3 * poll_minutes * 60, 1800)
         active = fresh and agent.get("status") == "active"
     rep["_hive"] = {"wazuh_active": active}
+    if links is not None:
+        rep["_hive"]["links_bad"] = len(links.get("bad", []))
+        rep["_hive"]["links_look"] = len(links.get("look", []))
     return rep
 
 
@@ -340,14 +363,161 @@ def validate_report(rep):
     itself, and the console says so."""
     if not isinstance(rep, dict) or rep.get("schema") != 1:
         return "schema must be 1"
-    for k in ("health", "vulns", "malware", "integrity", "crowdsec", "backups", "controls"):
+    for k in ("health", "vulns", "malware", "integrity", "crowdsec", "backups", "controls", "seo"):
         if k in rep and not isinstance(rep[k], dict):
             return "%s must be an object" % k
     for k in ("findings",):
         for sec in ("vulns", "malware"):
             if k in rep.get(sec, {}) and not isinstance(rep[sec][k], list):
                 return "%s.%s must be a list" % (sec, k)
+    if "links" in rep:
+        if not isinstance(rep["links"], dict):
+            return "links must be an object"
+        if "domains" in rep["links"] and not isinstance(rep["links"]["domains"], list):
+            return "links.domains must be a list"
     return None
+
+
+# ── Links to other sites (10.34) ─────────────────────────────────────────────
+DOMAIN_RE = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+$")
+
+
+def clean_inventory(domains):
+    """A VM's list of the sites its pages link to, as kept here: valid domain
+    names only, at most 500, every field a short string or a number. The list
+    is a database's contents and the console shows it, escaped."""
+    out, seen = [], set()
+    for d in domains[:500]:
+        if not isinstance(d, dict):
+            continue
+        dom = str(d.get("domain", "")).lower().strip(".")
+        if not DOMAIN_RE.match(dom) or dom.rsplit(".", 1)[-1].isdigit() or dom in seen:
+            continue
+        seen.add(dom)
+        url = str(d.get("url", ""))[:400]
+        if not url.startswith(("http://", "https://")):
+            url = ""
+        try:
+            lb = int(d.get("linked_by") or 0)
+        except (TypeError, ValueError):
+            lb = 0
+        try:
+            cnt = int(d.get("count") or 1)
+        except (TypeError, ValueError):
+            cnt = 1
+        out.append({"domain": dom, "url": url, "text": str(d.get("text", ""))[:80],
+                    "where": str(d.get("where", ""))[:120], "linked_by": max(0, lb), "count": max(1, cnt)})
+    return out
+
+
+def node_links(c, node, cfg, now, checks=None):
+    """What the Hive knows about where one VM's outbound links lead:
+    the domains it has checked, those to act on, and those still waiting.
+    checks: every linkcheck row by domain, read once for a whole fleet page."""
+    on = cfg["LINKCHECK"] == "1"
+    inv = c.execute("SELECT * FROM links_inventory WHERE node=?", (node,)).fetchone()
+    res = {"enabled": on, "inventory_at": inv["at"] if inv else 0, "domains": 0, "checked": 0,
+           "pending": 0, "bad": [], "look": [], "unknown": 0}
+    if not inv:
+        return res
+    try:
+        doms = json.loads(inv["body"])
+    except ValueError:
+        doms = []
+    res["domains"] = len(doms)
+    for d in doms:
+        row = checks.get(d["domain"]) if checks is not None else \
+            c.execute("SELECT * FROM linkcheck WHERE domain=?", (d["domain"],)).fetchone()
+        if not row:
+            res["pending"] += 1
+            continue
+        res["checked"] += 1
+        try:
+            last = json.loads(row["last"])
+            base = json.loads(row["baseline"]) if row["baseline"] else None
+        except ValueError:
+            continue
+        lvl, why = linkcheck.verdict(last, d.get("linked_by", 0), base)
+        if lvl in ("bad", "look"):
+            res[lvl].append({"domain": d["domain"], "text": d.get("text", ""), "where": d.get("where", ""),
+                             "url": d.get("url", ""), "reasons": why, "title": last.get("title", ""),
+                             "final_url": last.get("final_url", ""), "checked_at": row["checked_at"]})
+        elif lvl == "unknown":
+            res["unknown"] += 1
+    return res
+
+
+class LinkWorker:
+    """Checks the fleet's outbound domains one at a time, oldest first, each at
+    most once per LINKCHECK_DAYS, spread over the hour so that neither this
+    server nor the sites it looks at see a burst."""
+
+    def __init__(self, cfg, store, net=None):
+        self.lc = linkcheck
+        self.cfg, self.store = cfg, store
+        self.net = net or linkcheck.Net()
+        self.status = {"enabled": cfg["LINKCHECK"] == "1", "at": 0, "last_domain": "", "error": "",
+                       "family_filter": None}
+
+    def due(self, now):
+        """(domain, sample url) of the domain checked longest ago, or None."""
+        days = max(1, int(self.cfg["LINKCHECK_DAYS"]))
+        with self.store.conn() as c:
+            wanted = {}
+            for inv in c.execute("SELECT l.body FROM links_inventory l JOIN nodes n ON n.name=l.node WHERE n.revoked=0"):
+                try:
+                    for d in json.loads(inv["body"]):
+                        wanted.setdefault(d["domain"], d.get("url", ""))
+                except ValueError:
+                    continue
+            if not wanted:
+                return None
+            have = {r["domain"]: r["checked_at"] for r in c.execute("SELECT domain, checked_at FROM linkcheck")}
+        never = sorted(d for d in wanted if d not in have)
+        if never:
+            return never[0], wanted[never[0]]
+        oldest = min(wanted, key=lambda d: have[d])
+        if now - have[oldest] >= days * 86400:
+            return oldest, wanted[oldest]
+        return None
+
+    def check_one(self, now=None):
+        now = now or time.time()
+        nxt = self.due(now)
+        if not nxt:
+            return None
+        dom, url = nxt
+        res = self.lc.check_domain(self.net, dom, url)
+        self.status.update(at=int(now), last_domain=dom, error=res.get("error", ""),
+                           family_filter=res.get("family") != "unavailable")
+        with self.store.lock, self.store.conn() as c:
+            row = c.execute("SELECT * FROM linkcheck WHERE domain=?", (dom,)).fetchone()
+            first = row["first_at"] if row else int(now)
+            base = json.loads(row["baseline"]) if row and row["baseline"] else {}
+            # The first time the page could be read is what later answers are
+            # compared with ("it led to X when first checked"); likewise the
+            # first registry record (who held it, where its DNS was), which is
+            # what shows a domain sold without being registered again (10.35).
+            # A 10.34 baseline gains the registry part on its next check.
+            if "final_domain" not in base and res.get("final_domain") and not res.get("error"):
+                base.update({k: res.get(k) for k in ("final_domain", "title", "category", "at")})
+            if "rdap_at" not in base and res.get("rdap") == "ok" and (res.get("registrar") or res.get("nameservers")):
+                base.update(registrar=res.get("registrar", ""), nameservers=res.get("nameservers", []),
+                            rdap_at=res.get("at"))
+            base = json.dumps(base) if base else None
+            c.execute("INSERT OR REPLACE INTO linkcheck VALUES (?,?,?,?,?)",
+                      (dom, int(now), first, base, json.dumps(res)))
+        return res
+
+    def run(self):
+        gap = 3600.0 / max(1, int(self.cfg["LINKCHECK_PER_HOUR"]))
+        while True:
+            try:
+                did = self.check_one()
+            except Exception as e:  # noqa: BLE001 -- shown on the dashboard, carried on
+                self.status.update(error=str(e)[:300], at=int(time.time()))
+                did = None
+            time.sleep(gap if did else 300)
 
 
 # ── Wazuh (optional, read-only) ──────────────────────────────────────────────
@@ -456,6 +626,7 @@ class Hive:
         with open(cfg["COMPLIANCE"], encoding="utf-8") as fh:
             self.compliance = json.load(fh)
         self.wazuh = Wazuh(cfg, self.store)
+        self.links = LinkWorker(cfg, self.store)
         self.fails = {}   # ip -> [count, first_at]
         self.fails_lock = threading.Lock()
 
@@ -614,12 +785,14 @@ def make_handler(hive):
             stale = int(cfg["STALE_MINUTES"])
             out = []
             with hive.store.conn() as c:
-                for n in c.execute("SELECT * FROM nodes WHERE revoked=0 ORDER BY client, name"):
+                checks = {r["domain"]: r for r in c.execute("SELECT * FROM linkcheck")}
+                for n in c.execute("SELECT * FROM nodes WHERE revoked=0 ORDER BY client, name").fetchall():
                     r = hive.latest(c, n["name"])
                     item = {"node": n["name"], "client": n["client"]}
                     if r:
                         wz = c.execute("SELECT * FROM wazuh WHERE node=?", (n["name"],)).fetchone()
-                        rep = with_hive_facts(json.loads(r["body"]), wz, now, int(cfg["WAZUH_POLL_MINUTES"]))
+                        rep = with_hive_facts(json.loads(r["body"]), wz, now, int(cfg["WAZUH_POLL_MINUTES"]),
+                                              node_links(c, n["name"], cfg, now, checks))
                         item.update(summarise(rep, r["received_at"], now, stale))
                         ev = evaluate(hive.compliance, rep, now)
                         item["compliance"] = {k: v["score"] for k, v in ev.items()}
@@ -627,7 +800,7 @@ def make_handler(hive):
                         item.update({"state": "never", "compliance": {}})
                     out.append(item)
             return {"generated_at": int(now), "nodes": out, "wazuh": hive.wazuh.status,
-                    "stale_minutes": stale}
+                    "linkcheck": hive.links.status, "stale_minutes": stale}
 
         def matrix(self, fwid, now):
             """One framework across the fleet: controls down, nodes across."""
@@ -666,9 +839,10 @@ def make_handler(hive):
                     "SELECT received_at, body FROM reports WHERE node=? AND received_at>? ORDER BY received_at",
                     (name, int(now) - 30 * 86400)).fetchall()
                 wz = c.execute("SELECT * FROM wazuh WHERE node=?", (name,)).fetchone()
+                links = node_links(c, name, cfg, now)
             if not r:
                 return self._send(200, {"node": name, "client": n["client"], "state": "never"})
-            rep = with_hive_facts(json.loads(r["body"]), wz, now, int(cfg["WAZUH_POLL_MINUTES"]))
+            rep = with_hive_facts(json.loads(r["body"]), wz, now, int(cfg["WAZUH_POLL_MINUTES"]), links)
             # History thinned to at most one point per hour: 30 days of
             # 15-minute reports is 2,880 rows, and a sparkline needs 720.
             series, last_hour = [], None
@@ -691,7 +865,8 @@ def make_handler(hive):
                 "history": series,
                 "wazuh": json.loads(wz["body"]) if wz else None,
                 "wazuh_at": wz["at"] if wz else None,
-                "wazuh_status": hive.wazuh.status})
+                "wazuh_status": hive.wazuh.status,
+                "links": links, "linkcheck_status": hive.links.status})
 
         # ── POST ─────────────────────────────────────────────────────────
         def do_POST(self):
@@ -742,10 +917,26 @@ def make_handler(hive):
             # write another VM's report by naming it.
             rep["node"] = node
             rep.pop("_hive", None)
+            # 10.34: the list of sites this VM's pages link to arrives about
+            # once a day. It is kept once, per VM, not in every stored report.
+            inv = None
+            if isinstance(rep.get("links"), dict) and isinstance(rep["links"].get("domains"), list):
+                inv = clean_inventory(rep["links"].pop("domains"))
+            now = int(time.time())
             with hive.store.lock, hive.store.conn() as c:
                 c.execute("INSERT INTO reports VALUES (?,?,?,?,?)",
-                          (node, int(time.time()), rep.get("sent_at"), ip, json.dumps(rep)))
-            return self._send(204)
+                          (node, now, rep.get("sent_at"), ip, json.dumps(rep)))
+                if inv is not None:
+                    c.execute("INSERT OR REPLACE INTO links_inventory VALUES (?,?,?)", (node, now, json.dumps(inv)))
+            # The answer carries what the Hive has found about this VM's links,
+            # so the VM's own report and alert can name them. An older VM
+            # ignores it.
+            with hive.store.conn() as c:
+                lk = node_links(c, node, cfg, now)
+            return self._send(200, {"ok": True, "links": {
+                "enabled": lk["enabled"], "inventory_at": lk["inventory_at"], "domains": lk["domains"],
+                "checked": lk["checked"], "pending": lk["pending"], "bad": lk["bad"], "look": lk["look"],
+                "family_filter": hive.links.status.get("family_filter")}})
 
         def login(self):
             ip = self._ip()
@@ -835,6 +1026,8 @@ def main(argv):
     srv.tls = ctx
     if hive.wazuh.url:
         threading.Thread(target=hive.wazuh.run, daemon=True).start()
+    if cfg["LINKCHECK"] == "1":
+        threading.Thread(target=hive.links.run, daemon=True).start()
 
     def pruner():
         while True:

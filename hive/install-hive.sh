@@ -105,7 +105,7 @@ fi
 getent group hive >/dev/null 2>&1 || addgroup -S hive
 getent passwd hive >/dev/null 2>&1 || adduser -S -D -H -h "$DATA" -s /sbin/nologin -G hive hive
 install -d -m 0755 "$OPT" "$OPT/static"
-install -m 0644 "$HERE/hive_server.py" "$HERE/hive_admin.py" "$HERE/compliance.json" "$OPT/"
+install -m 0644 "$HERE/hive_server.py" "$HERE/hive_admin.py" "$HERE/linkcheck.py" "$HERE/compliance.json" "$OPT/"
 install -m 0644 "$HERE"/static/* "$OPT/static/"
 install -d -m 0750 -o root -g hive "$ETC"
 install -d -m 0700 -o hive -g hive "$DATA"
@@ -138,8 +138,22 @@ WAZUH_USER=
 WAZUH_PASSWORD_FILE=$ETC/wazuh.password
 WAZUH_CERT_SHA256=
 WAZUH_POLL_MINUTES=10
+# Where the fleet's links to other sites lead now (linkcheck.py, docs/HIVE.md):
+# a domain that lapsed and was bought by a gambling or adult site, or a page
+# that is now parked. This server then fetches the front page of each linked
+# site about once a week, from public addresses only. 0 turns it off.
+LINKCHECK=1
+LINKCHECK_DAYS=7
+LINKCHECK_PER_HOUR=60
 EOF
   chown root:hive "$ETC/hive.conf"; chmod 0640 "$ETC/hive.conf"
+elif ! grep -q '^LINKCHECK=' "$ETC/hive.conf"; then
+  # An existing Hive keeps its settings. The link check is new in 10.34 and
+  # makes connections this server did not make before, so it stays off until
+  # the operator turns it on.
+  echo "  Link check (10.34) is off on this Hive. To see where the fleet's links to"
+  echo "  other sites lead now, add LINKCHECK=1 to ${ETC}/hive.conf and restart:"
+  echo "    doas rc-service wasp-hive restart"
 fi
 
 # ── 4. TLS key ───────────────────────────────────────────────────────────────
@@ -170,7 +184,10 @@ fi
 cat > /etc/nftables.nft <<EOF
 #!/usr/sbin/nft -f
 # WASP Hive. Written by install-hive.sh; the previous file is nftables.nft.pre-hive.
-flush ruleset
+# Replaces this table only (10.42): 'flush ruleset' also removed every table
+# another component keeps in the kernel. In one nft -f this is one transaction.
+table inet hive
+delete table inet hive
 
 table inet hive {
   chain prerouting {

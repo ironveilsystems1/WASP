@@ -341,7 +341,21 @@ fine. Do not wait for a maintenance window.
 
 `candidate-isolation` failing means the read-only account is not refusing
 writes, so an update candidate could modify production data. Do not run
-`update.sh` until it passes.
+`update.sh` until it passes. (Since 10.40 `update.sh wp` also proves its own
+candidate's account before using it, and stops if a write is allowed.)
+
+`update.sh wp` stopping before its candidate means the read-only account
+could not be made or proven (MariaDB's root login, the grant, the address
+binding), or the docroot holds production's database login (a wp-config.php
+with its own login, or the password left in a file it names). Production was
+never touched. Fix the cause. `update.sh wp <tag> --candidate-production-login`
+gives the candidate production's own login for that one run, confirmed at a
+terminal: a choice to make on purpose, not a way round the error.
+
+`update.sh wp` exiting 5 means the update finished but its temporary account
+could not be confirmed removed. It can only read, from an address the
+candidate no longer has; `doas update.sh candidate-sweep` removes it, and runs
+daily anyway.
 
 ---
 

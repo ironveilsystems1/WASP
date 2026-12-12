@@ -65,8 +65,12 @@ changing. Your job here is to check three things and report clearly.
   code, and — this part matters — **print or save the backup codes it gives
   you.** Those codes are how you get back in from any device if you lose your
   phone. If you are blocked because a grace period ended before you set it up,
-  ask an engineer. They reopen the window from the console, and you can then log
-  in and enrol.
+  ask an engineer. They give you more time from the console, and you can then
+  log in and enrol.
+- **Forgotten password, or "too many failed attempts"?** Ask for help rather than
+  trying again. The engineer can email you a reset link, send you one directly
+  if the email is not arriving, or clear the lock once they have confirmed it is
+  you.
 
 ### You received an alert email from the system
 
@@ -119,8 +123,10 @@ If SSH itself does not connect, go straight to **[the console](#when-nothing-res
 | **Whole site down, 503** | `validate-wordpress.sh --check` | Overload or a rate limiter. Check `podman logs --tail 40 wordpress`. If disk is full (`--check` says so), that is the cause |
 | **Site down, "database connection"** | `podman ps` | MariaDB not ready. `mariadb-health-check.sh`. After a reboot this self-clears in ~1 minute |
 | **403 on the admin area** | `wp-hardening.sh proxy-check` | Your IP is not allowed, or the proxy is not passing it. See *The 403 tree* below |
-| **"Two-factor authentication is required" at login** | — | The grace window ended before they enrolled. Nothing is broken. See *An admin hit the two-factor wall* |
-| **Admin login rejects a good password** | — | Ordinary reset. Not an outage. `wp-rotate-secrets.sh` is **not** for this — that rotates system creds, not user passwords |
+| **"I can't get in" (any account)** | `wasp-users.sh show <login>` | Says which case it is: the password, a lockout, a two-factor setup time that ended, or a lost device. Menu: 8, Users. See *Getting someone back in* |
+| **"Two-factor authentication is required" at login** | `wasp-users.sh show <login>` | The setup time ended before they enrolled. Nothing is broken. `wasp-users.sh mfa-grace <login>` |
+| **Admin login rejects a good password** | `wasp-users.sh show <login>` | Ordinary reset: `wasp-users.sh password <login>`. Not an outage. `wp-rotate-secrets.sh` is **not** for this — that rotates system creds, not user passwords |
+| **"Too many failed attempts"** | `wasp-users.sh show <login>` | The site's sign-in limit. `wasp-users.sh unlock <login>` once you know it was them |
 | **A plugin or update fails silently** | `wasp-egress status` | If egress filtering is on, the plugin may be calling a blocked destination. A file host (Dropbox, Drive…) opens for an hour at most with `wasp-egress fileshare open <name>`; anything else with `wasp-egress allow <domain>` (an hour) or, for a theme vendor, `--permanent`. `wasp-egress discovery` shows what was denied — check *before* blaming the plugin. A commercial plugin's licence server: `wasp-egress reconcile` adds it if the plugin is one WASP knows |
 | **Contact form / site email not arriving** | `wp-mail.sh status` | `wp-mail.sh test you@example.com`. A wrong SMTP password fails silently — that is the usual cause |
 | **"I'm locked out by SSH too"** | — | CrowdSec may have banned the address. See *Un-banning* below |
@@ -272,9 +278,14 @@ decision, not a key-rotation one.
 ### Restore from backup
 
 ```sh
-wasp-offsite-backup.sh verify             # a good copy exists off the VM
+wasp-offsite-backup.sh verify             # a good copy exists off the VM (or: when Proxmox last backed it up)
 wasp-selftest.sh restore-test             # prove it restores into a throwaway DB first
 ```
+
+A VM backed up by Proxmox (`wasp-offsite-backup.sh proxmox`) is restored at
+Proxmox: the whole VM from PBS, or just its database from the dumps in
+`/root/wp-db-backups` that every backup carries. `wasp-offsite-backup.sh
+remote-restore-drill` lists the steps.
 
 Only after the restore-test passes do you restore for real. Restoring a backup
 that itself contains the compromise is the expensive, common mistake — establish
@@ -304,7 +315,37 @@ wasp-verify-integrity.sh                  # scripts vs the signed manifest
 If this fails, treat the VM as compromised at the system level, not just the
 application — and rebuild rather than clean.
 
+### Getting someone back in
+
+`wasp-users.sh` does everything in this section and the two after it, on the VM
+console or over SSH, as root. Start with `show`: it says which case it is.
+
+```sh
+wasp-users.sh show bob          # role, two-factor, open sessions, any lockout
+wasp-users.sh list              # every administrator and their two-factor state
+```
+
+| They say | Run | What happens |
+|---|---|---|
+| Forgot the password | `wasp-users.sh password bob` | Pick: WordPress emails its reset link; or you get a link to send them (mail not arriving); or a temporary password shown to you once, readable over the phone, which signs every session out |
+| "Too many failed attempts" | `wasp-users.sh unlock bob` | Clears the site's lockout for each address it came from, and the Two Factor plugin's wrong-code delay. Says if CrowdSec is also banning the address |
+| "Two-factor authentication is required" | `wasp-users.sh mfa-grace bob` | Gives them the usual number of days from now (or `mfa-grace bob 3`, up to 30), with the exact deadline to tell them |
+| Lost or wiped phone, no backup codes | `wasp-users.sh mfa-reset bob` | Removes the authenticator, its secret and the backup codes, signs them out, and starts a fresh setup window |
+
+`<who>` can be a login, an email address or a user ID. Leave it out and you pick
+from a list; part of a name lists the matches. For an administrator each command
+shows the account and asks you to type their login back: **confirm who is asking
+first** (a call back on a number you already had). Every change is written to
+syslog (`wasp-users`) and the security event log, never with the password or the
+link. A password reset also checks for a lockout or an ended setup time that would
+still keep them out, and offers to fix it.
+
+The two sections below are the same procedures by hand, for when the tool cannot
+run (an older VM, or wp-cli itself broken).
+
 ### An admin has lost their second factor and is locked out
+
+On 10.33 and later: `wasp-users.sh mfa-reset <login>`. By hand:
 
 This is the recovery path that makes it safe to *require* 2FA at all. It needs
 the VM console, which is deliberately the one entry point that keeps working
@@ -373,6 +414,8 @@ If `wp-cli` itself cannot reach the site, the site has a bigger problem than
 
 ### An admin hit the two-factor wall
 
+On 10.33 and later: `wasp-users.sh mfa-grace <login>`. By hand:
+
 The symptom is specific: the right password, then "Two-factor authentication is
 required". A wrong password never shows this message. The admin's grace window
 ended before they enrolled, so from the network the account has no session, no
@@ -423,6 +466,8 @@ gap in the runbook; it is the line the runbook deliberately draws.
 | Test outbound mail | `wp-mail.sh test <addr>` |
 | Backups: where, encrypted, off-VM | `wasp-offsite-backup.sh status` |
 | Prove a backup restores | `wasp-selftest.sh restore-test` |
+| Someone cannot sign in | `wasp-users.sh show <login>`, then `password`, `unlock`, `mfa-grace` or `mfa-reset` |
+| Backed up by Proxmox: last backup seen | `wasp-offsite-backup.sh verify` |
 | Malware scan (live site) | `wp-malware-scan.sh full` |
 | Incident timeline | `wp-forensics.sh timeline --around <file>` |
 | Rotate credentials | `wp-rotate-secrets.sh all` |

@@ -234,6 +234,10 @@
       h("div", { class: "stat" }, h("div", { class: "l", text: "Bans / 24h" }),
         h("div", { class: "v" }, h("span", { class: cs.lapi_ok === false ? "bad" : "", title: cs.lapi_ok === false ? "LAPI unreachable" : "",
           text: (cs.decisions || 0) + " / " + (cs.alerts_24h || 0) })))));
+    // 10.34: links on this site's pages that now lead somewhere they should not.
+    if (n.links_bad) add(t, h("div", { class: "tile-sub bad", text: n.links_bad + " link(s) to other sites need removing" }));
+    // 10.39: "discourage search engines" left on hides the site from Google.
+    if (n.seo_indexing === "discouraged") add(t, h("div", { class: "tile-sub bad", text: "Hidden from search engines (Settings › Reading)" }));
     var cb = h("div", { class: "cbars" });
     Object.keys(FW_SHORT).forEach(function (k) {
       var sc = n.compliance ? n.compliance[k] : null;
@@ -270,6 +274,8 @@
         panel("Malware", "span-6", malwarePanel(r.malware || {})),
         panel("Integrity", "span-3", integrityPanel(r.integrity || {})),
         panel("Egress open now", "span-3", egressPanel((r.egress || {}).temporary || [])),
+        panel("Links to other sites", "span-12", linksPanel(d.links || {}, d.linkcheck_status || {})),
+        panel("Search engines", "span-12", seoPanel(r.seo || {})),
         panel("Wazuh", "span-12", wazuhPanel(d)),
         panel("Compliance evidence", "span-12", compliancePanel(d.compliance || {})),
         panel("Controls reported", "span-12", controlsPanel(r.controls || {}))
@@ -301,7 +307,8 @@
     var now = Date.now() / 1000;
     function fresh(t) { return h("span", { class: t && now - t < 36 * 3600 ? "good" : "bad", text: ago(t) }); }
     return kv([["Local DB dump", fresh(b.local_at)],
-      ["Off-VM", b.offsite_configured ? fresh(b.offsite_at) : h("span", { class: "meh", text: "not configured" })],
+      ["Off-VM", b.offsite_configured ? fresh(b.offsite_at) : h("span", { class: "meh", text: b.offsite_via === "proxmox" ? "Proxmox, not off-site" : "not configured" })],
+      ["Made by", b.offsite_via === "proxmox" ? "Proxmox backup, seen by the VM" : b.offsite_hypervisor ? "the hypervisor (recorded)" : "this VM"],
       ["Off-VM error", b.offsite_error ? h("span", { class: "bad", text: "last run failed" }) : "none"]]);
   }
   function vulnPanel(v) {
@@ -390,6 +397,35 @@
     return wrap;
   }
 
+  // 10.34: where the links on this site's pages lead now (linkcheck.py).
+  function seoPanel(s) {
+    if (!s.at) return h("p", { class: "muted", text: "Not checked yet. On the VM: doas wasp-seo.sh check" });
+    var idx = s.indexing === "public" ? h("span", { class: "good", text: "allowed" }) :
+      s.indexing === "discouraged" ? h("span", { class: "bad", text: "DISCOURAGED: hidden from Google (doas wasp-seo.sh indexing on)" }) :
+      h("span", { class: "meh", text: s.indexing || "?" });
+    return kv([["Indexing", idx], ["Checked", ago(s.at)],
+      ["SEO plugin", s.plugin === "none" ? "none (WASP)" : (s.plugin || "?")],
+      ["Pages", s.pages || 0], ["Without a description", s.missing_desc || 0],
+      ["Titles shared", s.dup_titles || 0], ["Kept out on purpose", s.noindex || 0],
+      ["Business details", s.business || "?"], ["Redirects (Apache)", s.redirects || 0],
+      ["Left in an old plugin", s.old_redirects ? h("span", { class: "meh", text: s.old_redirects + " (wasp-seo.sh switch)" }) : 0]]);
+  }
+  function linksPanel(l, st) {
+    if (!l.enabled) return h("p", { class: "muted", text: "Not checked: add LINKCHECK=1 to /etc/wasp-hive/hive.conf and restart the Hive to see where this site's links to other sites lead now." });
+    if (!l.inventory_at) return h("p", { class: "muted", text: "No list of this site's links yet. The VM sends it once a day (WASP 10.34 and later); on the VM: doas wp-links.sh destinations" });
+    var top = kv([["Sites linked to", l.domains], ["Checked", l.checked + (l.pending ? " (" + l.pending + " waiting)" : "")],
+      ["Family filter", st.family_filter === false ? h("span", { class: "meh", text: "not reachable from the Hive" }) : st.family_filter ? h("span", { class: "good", text: "in use" }) : "–"],
+      ["List from the VM", ago(l.inventory_at)]]);
+    var rows = (l.bad || []).map(function (x) { return [h("span", { class: "bad", text: "remove" }), x]; })
+      .concat((l.look || []).map(function (x) { return [h("span", { class: "meh", text: "look" }), x]; }));
+    return [top, h("div", { class: "spacer" }), table(["", "Site", "Linked as", "Why", "On the VM"],
+      rows.map(function (r) {
+        var x = r[1];
+        return [r[0], x.domain, (x.text ? "\u201c" + x.text + "\u201d" : "") + (x.where ? " on " + x.where : ""),
+          (x.reasons || []).join("; ") + (x.title ? " — its page now: \u201c" + x.title + "\u201d" : ""),
+          "wp-links.sh clean --links " + x.domain];
+      }), "Every checked link leads where it should.")];
+  }
   function wazuhPanel(d) {
     var st = d.wazuh_status || {};
     if (!st.configured) return h("p", { class: "muted", text: "No Wazuh manager configured on this Hive. WASP's own file-integrity and malware checks are shown above; set WAZUH_URL in hive.conf to add the manager's view." });

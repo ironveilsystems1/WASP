@@ -239,6 +239,7 @@ report costs a few file reads and three `podman exec` calls.
 | `backups` | newest local dump, last off-VM upload, whether off-VM is configured, last error |
 | `egress.temporary` | what `wasp-egress` has open temporarily, and when it closes |
 | `controls` | MFA, admin IP restriction, login slug, egress proxy, VM egress restriction, profile, release signature, alert mail, heartbeat, vulnerability sources |
+| `links` | 10.34: how many other sites the content links to, how many the VM's own check flagged, and whether Cloudflare's family filter was usable; once a day also `domains`, the list itself (see *Where links lead*) |
 
 `wasp-hive-report.sh show` prints it. The schema is `1`. A field an older VM
 does not send makes a compliance control **unknown**, never **fail**.
@@ -248,9 +249,100 @@ does not send makes a compliance control **unknown**, never **fail**.
 | State | Means |
 |---|---|
 | **critical** | validate says CRITICAL, or a CRITICAL malware finding, a CRITICAL known vulnerability, or installed tooling that does not match the signed manifest |
-| **warning** | validate says WARN, a HIGH vulnerability or malware finding, an incomplete vulnerability scan, a core/plugin file that fails its checksum, CrowdSec unable to reach its LAPI, or AppSec switched on but not listening (requests passing uninspected) |
+| **warning** | validate says WARN, a HIGH vulnerability or malware finding, an incomplete vulnerability scan, a core/plugin file that fails its checksum, CrowdSec unable to reach its LAPI, AppSec switched on but not listening (requests passing uninspected), or a link the Hive found leading somewhere it should not (10.34) |
 | **stale** | no report for 45 minutes (`STALE_MINUTES`). Stale outranks everything: an old report describes a VM that may not exist in that state any more |
 | **never** | enrolled, but no report has arrived |
+
+---
+
+## Where links lead (10.34, `LINKCHECK=1`)
+
+A site links to a church, a club, a supplier. One of them lets its domain
+lapse, and whoever buys it serves gambling or pornography at the old address.
+Nothing on the site changed. The VM can ask Cloudflare's family filter about
+each domain over plain DNS, but it may not open web pages: its egress is
+limited by design. The Hive can, so it does the rest.
+
+**Off by default on an existing Hive.** A new Hive's `hive.conf` has
+`LINKCHECK=1`. On a Hive installed before 10.34, add it and restart:
+
+```sh
+echo 'LINKCHECK=1' >> /etc/wasp-hive/hive.conf
+rc-service wasp-hive restart
+```
+
+**How it works.**
+
+- Each VM runs `wp-links.sh destinations` daily and sends the list of other
+  sites its content links to (at most 500) with its next report. The Hive keeps
+  the latest list per VM, apart from the reports.
+- A background worker checks one domain at a time, `LINKCHECK_PER_HOUR` an hour
+  (60), and each domain again after `LINKCHECK_DAYS` (7). A domain linked from
+  several VMs is checked once. Never-checked domains go first.
+- For each domain:
+  - **Cloudflare's family and security resolvers**, over DNS-over-HTTPS:
+    adult and malware. Only believed when the family resolver blocks its own
+    test name.
+  - **The registry (RDAP)**: when the domain was last registered, or that it no
+    longer is; its status, expiry, registrar and nameservers; and the
+    registrar's own record where the registry points to it (a registry
+    auto-renews `.com` at expiry, the registrar has the real date). The
+    registry for each top-level domain comes from IANA's list.
+  - **The page**: fetched as a browser would, redirects and meta refreshes
+    followed (at most five), and read for gambling, adult and pharmacy words in
+    its title and description, the adult-content (RTA) label, domain-parking
+    services and "this domain is for sale" pages.
+  - **The first look is kept** as a baseline: where the page led, and who
+    held the domain and ran its DNS. A domain that later leads to a different
+    site, has another registrar or other nameservers is shown to look at. A
+    10.34 baseline gains the registry part on its next check.
+- The verdict is worked out per VM, because only the VM knows since when its
+  page has carried the link. A domain registered again after that has a new
+  owner, and is flagged even if its page looks ordinary.
+- **A registrar's own auction keeps the registration date** (10.35). GoDaddy
+  sells lapsed domains before they are deleted, so the buyer never registers
+  again. Caught on the way: hold, redemption period or pending delete, or an
+  expiry date passed in the registrar's record (flagged; "auto renew period"
+  alone is shown to look at). Caught after: nameservers of a parking or
+  domain-sale service (GoDaddy's NameFind and Afternic among them) or of a
+  registrar's expired-domain service (flagged), a change of registrar or
+  nameservers since the first look (to look at), and GoDaddy's expired and
+  for-sale pages.
+- The answer to every report carries the verdicts for that VM.
+  `wp-links.sh destinations` shows them on the VM with the page, the words
+  linked and the fix, and `clean --links` will remove them.
+- On the fleet page a VM with a link to remove turns **warning**. The node page
+  has a "Links to other sites" panel: what is to remove, what to look at, and
+  how far the checking has got.
+
+**What this changes about the Hive.** It is the first thing on the Hive that
+connects out to addresses that come from the VMs, so:
+
+- **Public addresses only, ports 80 and 443 only.** A name is resolved once,
+  every address it gives is checked, and the connection goes to that checked
+  address (the name still goes in the TLS SNI and Host header). A redirect is
+  checked the same way before it is followed. A link in a WordPress database
+  therefore cannot make the Hive fetch `http://10.0.0.1/` or a cloud metadata
+  address.
+- **Read, never run.** At most 512 KB of a page, ten seconds, no cookies, no
+  scripts. The dashboard shows what it found as text, never as a link or HTML.
+- **A compromised VM** could make the Hive visit up to 500 public sites of its
+  choosing, at the worker's pace. That is the whole of what it gains.
+- **Sites see the Hive's address.** A site's owner can tell that the Hive
+  looked at it, and a parked domain may log it. If that matters, give the Hive
+  its own way out.
+- The Hive needs outbound 443 (and 80, for sites without HTTPS) to the
+  internet. It already had it: only inbound is filtered.
+
+**Checking without a Hive.** `hive/linkcheck.py` runs the same checks on any
+machine with Python 3: `wp-links.sh destinations --export > links.json` on the
+VM, then `python3 hive/linkcheck.py links.json` (or `--domain <name>`).
+
+| `hive.conf` | Default | |
+|---|---|---|
+| `LINKCHECK` | `0` (`1` in a new install) | check where the fleet's links lead |
+| `LINKCHECK_DAYS` | `7` | how often each domain is looked at again |
+| `LINKCHECK_PER_HOUR` | `60` | domains checked an hour, across the fleet |
 
 ---
 
@@ -422,13 +514,15 @@ covered by the signed manifest like the rest of `hive/`.
 | `hive/hive_server.py` | the service (Python standard library) |
 | `hive/hive_admin.py` | `hive-admin`: enroll, rotate, revoke, users, audit, pin |
 | `hive/compliance.json` | checks and framework mappings |
+| `hive/linkcheck.py` | where a domain leads now: family filter, registry, the page (10.34); also a workstation command |
 | `hive/static/` | the dashboard: one HTML page, one script, one stylesheet, no third-party code |
 | `hive/install-hive.sh`, `hive/hive.initd` | Alpine installer and OpenRC service |
 | `payload/bin/wasp-hive-report.sh` | the VM side, installed on every WASP VM |
 | `wasp-egress.sh hive` | the path from a VM to its Hive: one firewall rule when needed, a name pinned to its address |
 | `lib/01`, `lib/03`, `lib/06`, `lib/07` | install.sh's "WASP Hive" role |
 | `test/test-hive.py` | server: TOTP (RFC 6238 vector), replay, throttle, sessions, CSRF, ingest limits, the compliance engine, a stalled handshake, the Wazuh connector against a stand-in manager |
-| `test/test-hive-report.sh` | VM side end to end against a real server: pinning, a re-keyed Hive, token rotation, cross-node writes, token never in argv, the egress path and `--resolve` |
+| `test/test-hive-report.sh` | VM side end to end against a real server: pinning, a re-keyed Hive, token rotation, cross-node writes, token never in argv, the egress path and `--resolve`, the links list sent once and the verdicts kept |
+| `test/test-linkcheck.py` | the link check: the church that became a casino, a lapsed domain, parking and adult pages, redirects, an unreachable filter never called clean, the refusals of private addresses and other ports, and the round trip through ingest |
 | `test/test-hive-role.sh` | install.sh's Hive role, host side: the ruleset, what is staged, the first-boot launcher's arguments, unsigned releases |
 
 On the Hive: `/opt/wasp-hive/`, `/etc/wasp-hive/{hive.conf,hive.key,hive.crt}`,
@@ -443,6 +537,10 @@ On the Hive: `/opt/wasp-hive/`, `/etc/wasp-hive/{hive.conf,hive.key,hive.crt}`,
   `test/test-hive-role.sh`. The role's prompts in lib/01 are syntax-checked
   only.
 - **The Wazuh connector**, against a real manager (see above).
+- **The link check against the real services.** Cloudflare's DNS-over-HTTPS
+  and the registries' RDAP answers were stood in with their documented JSON
+  shapes; the page fetching ran against a real local web server. A Hive with
+  internet access, checking a real fleet's links, is still to be seen.
 
 Everything else ran for real: the server, the dashboard in a headless browser,
 and the reporter against the server over pinned TLS.
