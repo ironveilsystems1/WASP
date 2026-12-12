@@ -164,6 +164,16 @@ if [ "$CHECK_MODE" = "1" ]; then
       _msg="${_msg}offsite-stale-${_oa}d "
     fi
   fi
+  # 10.33: backed up by Proxmox, and this VM sees each backup through the
+  # guest agent. A backup that stops is the silent failure here too.
+  _hvr=0; _hvc=$(/usr/local/bin/wasp-offsite-backup.sh hv-check 2>/dev/null) || _hvr=$?
+  case "$_hvr" in
+    1) [ "$_p" -lt 1 ] && _p=1; _msg="${_msg}proxmox-backup-$(printf '%s' "$_hvc" | sed -n 's/.*age_h=\([0-9]*\).*/\1/p')h-old " ;;
+    2) _hvs=$(sed -n 's/^since=//p' /etc/wp-install/offsite-hypervisor 2>/dev/null)
+       # Not on the day it was set up: the first backup may not have run yet.
+       [ -n "$_hvs" ] && [ "$_hvs" != "$(date -u +%Y-%m-%d)" ] \
+         && { [ "$_p" -lt 1 ] && _p=1; _msg="${_msg}no-proxmox-backup-seen "; } ;;
+  esac
 
   # --check --prom : same signal as Prometheus text for a textfile collector or
   # scrape endpoint (docs/FLEET.md Layer C). Stable metric names so a Grafana
@@ -851,7 +861,7 @@ if nft list tables 2>/dev/null | grep -q filter; then
 else
   fail "nftables has no filter table" \
        "The host firewall is not active — all ports are exposed." \
-       "rc-service nftables restart ; nft list ruleset | head -40"
+       "nft -c -f /etc/nftables.nft && nft -f /etc/nftables.nft ; nft list ruleset | head -40   (not rc-service nftables restart: stopping the service flushes every table, Podman's and CrowdSec's too)"
 fi
 
 # Judged against what this VM was BUILT to do. Stage 09 installs this bouncer
@@ -1248,7 +1258,7 @@ if [ -r "$SMTP_FILE" ]; then
   else
     warn "Outbound SMTP rate limit is not in the live ruleset" \
          "A compromised site could send unbounded mail through your relay, harming the sending domain's reputation." \
-         "rc-service nftables restart"
+         "nft -c -f /etc/nftables.nft && nft -f /etc/nftables.nft"
   fi
 
   if [ "$SEND_TEST_MAIL" != "" ]; then
@@ -1392,6 +1402,27 @@ else
        "Expected on a fresh VM — it's created by the first scheduled backup (daily 02:00)." \
        "/usr/local/bin/wp-db-backup.sh    # run one now to create it and verify"
 fi
+  # 10.33: the copy off this VM, when Proxmox makes it and this VM sees it.
+  _hvr=0; _hvc=$(/usr/local/bin/wasp-offsite-backup.sh hv-check 2>/dev/null) || _hvr=$?
+  _hvl=$(/usr/local/bin/wasp-offsite-backup.sh status 2>/dev/null | sed -n 's/^  Last seen   : //p' | head -1)
+  case "$_hvr" in
+    0) pass "${_hvl}"
+       if printf '%s' "$_hvc" | grep -q 'offsite=yes'; then
+         pass "The Proxmox copy is kept away from the Proxmox host (as recorded)"
+       else
+         warn "The Proxmox copy is on or beside this Proxmox host" \
+              "It survives losing this VM, not losing the host." \
+              "doas wasp-offsite-backup.sh proxmox \"<where>\" --offsite yes    # if a PBS sync or remote does copy it away"
+       fi
+       # Reported, not warned: the same as a VM's own copies, whose drill is
+       # also the operator's to run (wasp-offsite-backup.sh remote-restore-drill).
+       if printf '%s' "$_hvc" | grep -q 'drill=yes'; then pass "A restore test of the Proxmox copy is recorded"
+       else info "No restore test of the Proxmox copy recorded in 90 days: wasp-offsite-backup.sh remote-restore-drill"; fi ;;
+    1) fail "${_hvl}" "Proxmox has not backed this VM up when it should have." "doas wasp-offsite-backup.sh doctor" ;;
+    2) warn "No Proxmox backup of this VM seen yet" \
+            "Expected until the job first runs. After that, the guest agent or the job is not set up." \
+            "doas wasp-offsite-backup.sh doctor" ;;
+  esac
 fi
 
 # ── SUMMARY ────────────────────────────────────────────────────────────────

@@ -357,6 +357,22 @@ _staged_special() {
 }
 
 _ok()   { printf '  \033[32m✔\033[0m  %s\n' "$1"; }
+# 10.31: an import replaces plugins, themes, uploads and the database: the
+# largest file change a site ever has. update phase=start|end brackets it for
+# a SIEM (docs/SIEM.md); the end is written on every way out of apply, by trap.
+_ev() { _e="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+        [ -x "$_e" ] && WASP_EVENT_SOURCE=wp-import "$_e" "$@" >/dev/null 2>&1; return 0; }
+_IMP_EV=""
+_imp_ev_end() {
+  _r=$?
+  [ -n "$_IMP_EV" ] || return 0
+  if [ "$_IMP_EV" = ok ]; then
+    _ev update info "Site import finished: ${_id}" phase=end component=import result=ok id="$_id"
+  else
+    _ev update high "Site import did NOT finish (exit ${_r}): ${_id}" phase=end component=import result=fail rc="$_r" id="$_id"
+  fi
+  _IMP_EV=""
+}
 _bad()  { printf '  \033[31m✗\033[0m  %s\n' "$1" >&2; }
 _warn() { printf '  \033[33m⚠\033[0m  %s\n' "$1"; }
 _note() { printf '     %s\n' "$1"; }
@@ -1809,6 +1825,11 @@ apply)
   fi
   _cf=$(printf '%s' "$_cf" | tr -d ' \t\r')   # a pasted space is not part of the word
   [ "$_cf" = "IMPORT" ] || { echo "  Cancelled — nothing changed."; exit 0; }
+  _ev update info "Site import started: ${_id}" phase=start component=import id="$_id" \
+    critical="${_c:-0}" high="${_h:-0}" force="$_force" window_secs=3600
+  _IMP_EV=open
+  trap '_imp_ev_end' EXIT
+  trap 'exit 130' INT TERM
 
   # ── Normalise ────────────────────────────────────────────────────────────
   _hdr "Normalising"
@@ -2256,13 +2277,41 @@ SELECT CONCAT('stranded-remaining:', (SELECT COUNT(*) FROM ${_ourpfx}options WHE
     _cleanup_set "$_id"
   fi
 
+  # ── Site options (10.38) ─────────────────────────────────────────────────
+  # An imported site starts as a new one does: comments off, WebP on. A choice
+  # already recorded on this VM (an earlier import, or the operator) stays.
+  _site="${WASP_SITE_TOOL:-/usr/local/bin/wasp-site.sh}"
+  if [ -x "$_site" ]; then
+    _hdr "Site options"
+    "$_site" defaults
+    case "$("$_site" comments status 2>/dev/null)" in
+      *off*)
+        _ncm=$(_wp comment list --status=approve --format=count 2>/dev/null | tr -dc '0-9')
+        [ "${_ncm:-0}" -gt 0 ] 2>/dev/null \
+          && _note "The site had ${_ncm} approved comment(s): hidden now, not deleted. Show them: wasp-site.sh comments on" ;;
+    esac
+    _note "Change any of it, or add Umami statistics:  wasp-site.sh status   (wasp-menu -> Site options)"
+  fi
+
+  # ── Search engines (10.39) ───────────────────────────────────────────────
+  # The usual losses in a move: "discourage search engines" carried over from
+  # a staging copy, and an SEO plugin's titles and redirects. The check says
+  # which, and how to hand an SEO plugin over (wasp-seo.sh switch).
+  _seo="${WASP_SEO_TOOL:-/usr/local/bin/wasp-seo.sh}"
+  if [ -x "$_seo" ]; then
+    "$_seo" check --after-import || true
+  fi
+
   _hdr "Verify"
   _note "  validate-wordpress.sh"
   _note "  wp-malware-scan.sh full        the live site, not the staging copy"
   _note "  wp-plugins.sh vulns            you have just installed someone else's plugins"
   echo ""
   [ "${_qp:-0}" -gt 0 ] && _note "Quarantined files kept at ${_q} — evidence, not rubbish."
+  # The site was replaced either way; a missing MFA is reported on its own.
+  _IMP_EV=ok
   if [ "${_mfa_gap:-0}" = 1 ]; then
+    _ev import.mfa_gap high "Imported site has two-factor NOT active" id="$_id"
     _bad "Import finished with MFA NOT ACTIVE. Fix that before this site is public."
     exit 1
   fi

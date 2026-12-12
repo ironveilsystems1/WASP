@@ -50,6 +50,8 @@ SMTP_INI=${SMTP_INI:-/home/wpuser/wp/secrets/smtp.ini}
 HIVE_EGRESS=${HIVE_EGRESS:-$ETC/hive-egress}
 APPSEC_STATE=${APPSEC_STATE:-/var/lib/wasp-appsec}
 APPSEC_INI=${APPSEC_INI:-/home/wpuser/wp/secrets/appsec.ini}
+LINKS_STATE=${WASP_LINKS_STATE:-/var/lib/wasp-links}
+SEO_STATE=${WASP_SEO_STATE:-/var/lib/wasp-seo}
 
 _ok()  { printf '  \033[32m✔\033[0m  %s\n' "$1"; }
 _bad() { printf '  \033[31m✗\033[0m  %s\n' "$1"; }
@@ -175,12 +177,46 @@ collect() {
   _boerr=false; [ -e "$ETC/offsite-last-error" ] && _boerr=true
   _bocfg=false; [ -r "$ETC/offsite.conf" ] && _bocfg=true
   _bohv=false; [ -r "$ETC/offsite-hypervisor" ] && _bohv=true
+  # 10.33: backed up by Proxmox and seen here. A copy recorded as kept off the
+  # Proxmox host counts as the off-VM backup, dated by the last backup seen.
+  _bovia=""
+  if [ "$_bohv" = true ] && [ "$_bocfg" = false ] \
+     && [ "$(sed -n 's/^kind=//p' "$ETC/offsite-hypervisor" 2>/dev/null | tail -1)" = proxmox ]; then
+    _bovia=proxmox
+    if [ "$(sed -n 's/^offsite=//p' "$ETC/offsite-hypervisor" 2>/dev/null | tail -1)" = yes ]; then
+      _bocfg=true
+      _boat=$(_num "$(sed -n 's/^thaw=//p' "${WASP_HV_SEEN:-/var/lib/wasp-backup/hypervisor-seen}" 2>/dev/null | tail -1)")
+    fi
+  fi
 
   # Egress open temporarily.
   _tmp="[]"
   [ -r "$LEDGER" ] && _tmp=$(awk 'NF>=3 {print $1 "\t" $2 "\t" $3}' "$LEDGER" \
       | jq -R -s 'split("\n") | map(select(length > 0) | split("\t")
                   | {until: (.[0] | tonumber), tag: .[1], domain: .[2]})')
+
+  # 10.34: links to other sites (wp-links.sh destinations, daily). The list
+  # itself goes only when it is newer than the one last delivered -- once a
+  # day -- and the Hive keeps it per VM; every report carries the summary.
+  _lat=$(_epoch_of "$LINKS_STATE/inventory.json")
+  _lsent=$(_num "$(cat "$STATE/links-sent" 2>/dev/null)")
+  _ldom=null
+  if [ "$_lat" -gt "$_lsent" ] && jq -e '(.domains | type) == "array"' "$LINKS_STATE/inventory.json" >/dev/null 2>&1; then
+    _ldom=$(jq -c '[.domains[:500][] | {domain, url, text, where, linked_by, count}]' "$LINKS_STATE/inventory.json" 2>/dev/null) || _ldom=null
+    [ -n "$_ldom" ] || _ldom=null
+  fi
+  _lcnt=$(_num "$(jq '.domains | length' "$LINKS_STATE/inventory.json" 2>/dev/null)")
+  _lflag=$(grep -c . "$LINKS_STATE/flagged" 2>/dev/null) || _lflag=0
+  _lfilt=$(jq -r '.filter.family // "unknown"' "$LINKS_STATE/destinations.json" 2>/dev/null) || _lfilt=unknown
+  [ -n "$_lfilt" ] || _lfilt=unknown
+
+  # 10.39: search engines (wasp-seo.sh check, daily). Above all, a site left
+  # with "discourage search engines" on, which hides it from Google.
+  _sk() { sed -n "s/^$1=//p" "$SEO_STATE/last-check" 2>/dev/null | head -1; }
+  _sat=$(_num "$(_sk at)")
+  _sidx=$(_sk indexing); case "$_sidx" in public|discouraged) : ;; *) _sidx=unknown ;; esac
+  _splug=$(_sk plugin | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40); [ -n "$_splug" ] || _splug=unknown
+  _sbiz=$(_sk business); case "$_sbiz" in set|unset) : ;; *) _sbiz=unknown ;; esac
 
   # Controls: what is switched on, read from the install record.
   _smtp=false; [ -r "$SMTP_INI" ] && grep -q '^host = .' "$SMTP_INI" && _smtp=true
@@ -201,8 +237,13 @@ collect() {
     --argjson csaln "$(_num "$_csaln")" --argjson cstop "${_cstop:-[]}" --arg csb "$_csb" \
     --argjson ase "$_ase" --argjson asl "$_asl" --arg asf "$_asf" --argjson asm "$_asm" \
     --argjson asr "$(_num "$_asr")" --argjson asb "$(_num "$_asb")" \
-    --argjson blat "$_blat" --argjson boat "$_boat" --argjson boerr "$_boerr" --argjson bocfg "$_bocfg" --argjson bohv "$_bohv" \
+    --argjson blat "$_blat" --argjson boat "$_boat" --argjson boerr "$_boerr" --argjson bocfg "$_bocfg" --argjson bohv "$_bohv" --arg bovia "$_bovia" \
     --argjson tmp "${_tmp:-[]}" \
+    --argjson lat "$_lat" --argjson lcnt "$_lcnt" --argjson lflag "$(_num "$_lflag")" --arg lfilt "$_lfilt" --argjson ldom "$_ldom" \
+    --argjson sat "$_sat" --arg sidx "$_sidx" --arg splug "$_splug" --arg sbiz "$_sbiz" \
+    --argjson spages "$(_num "$(_sk pages)")" --argjson smiss "$(_num "$(_sk missing_desc)")" \
+    --argjson sdup "$(_num "$(_sk dup_titles)")" --argjson snoi "$(_num "$(_sk noindex)")" \
+    --argjson sold "$(_num "$(_sk old_redirects)")" --argjson sred "$(_num "$(_sk redirects)")" \
     --arg mfa "${MFA_ENFORCE:-0}" --arg mfag "${MFA_GRACE_DAYS:-7}" \
     --arg eproxy "${EGRESS_PROXY:-0}" --arg erestrict "${RESTRICT_EGRESS:-0}" \
     --arg profile "${DEPLOYMENT_PROFILE:-standard}" --arg geoip "${GEOIP_ENABLED:-0}" \
@@ -223,8 +264,13 @@ collect() {
                  top_scenarios: $cstop, bouncer: $csb,
                  appsec: {enabled: $ase, listening: $asl, failure_action: $asf, mem_mb: $asm,
                           watchdog_restarts_24h: $asr, blocked_24h: $asb}},
-      backups:  {local_at: $blat, offsite_at: $boat, offsite_error: $boerr, offsite_configured: $bocfg, offsite_hypervisor: $bohv},
+      backups:  {local_at: $blat, offsite_at: $boat, offsite_error: $boerr, offsite_configured: $bocfg, offsite_hypervisor: $bohv, offsite_via: $bovia},
       egress:   {temporary: $tmp},
+      links:    ({at: $lat, count: $lcnt, flagged_local: $lflag, filter: $lfilt}
+                 + (if $ldom == null then {} else {domains: $ldom} end)),
+      seo:      {at: $sat, indexing: $sidx, plugin: $splug, business: $sbiz, pages: $spages,
+                 missing_desc: $smiss, dup_titles: $sdup, noindex: $snoi,
+                 old_redirects: $sold, redirects: $sred},
       controls: {mfa_enforce: ($mfa == "1"), mfa_grace_days: ($mfag | tonumber? // 7),
                  egress_proxy: ($eproxy == "1"), restrict_egress: ($erestrict == "1"),
                  deployment_profile: $profile, geoip: ($geoip == "1"), login_slug: ($slug == "1"),
@@ -263,6 +309,7 @@ push() {
   case "$_code" in
     200|204)
       date +%s > "$STATE/last-ok"; rm -f "$STATE/last-fail"
+      _links_answer
       return 0 ;;
     *)
       { printf 'at=%s\ncode=%s\n' "$(date +%s)" "${_code:-none}"; head -3 "$STATE/last-error"; } > "$STATE/last-fail"
@@ -270,12 +317,37 @@ push() {
       # it is either a re-keyed Hive or someone in the middle.
       if grep -qi 'pinned' "$STATE/last-error" 2>/dev/null; then
         logger -t wasp-hive "Hive certificate does NOT match the pinned key — report withheld. Re-enroll only if the Hive was re-keyed." 2>/dev/null || true
+        _ev hive.pin_mismatch high "Hive certificate does NOT match the pinned key; report withheld" url="$HIVE_URL"
       else
         logger -t wasp-hive "report to ${HIVE_URL} failed (HTTP ${_code:-none})" 2>/dev/null || true
+        _ev hive.report_failed low "Report to the WASP Hive failed (HTTP ${_code:-none})" url="$HIVE_URL" code="${_code:-none}"
       fi
       return 1 ;;
   esac
 }
+
+# 10.34: what the Hive found about this VM's links comes back in its answer.
+# Kept for `wp-links.sh destinations`, which shows and acts on it. A list the
+# report carried is marked delivered; a Hive that has no list (a new or rebuilt
+# Hive) gets it again with the next report.
+_links_answer() {
+  _la=$(jq -r '.links.at // empty' "$STATE/report.json" 2>/dev/null)
+  if jq -e '.links.domains' "$STATE/report.json" >/dev/null 2>&1 && [ -n "$_la" ]; then
+    printf '%s\n' "$_la" > "$STATE/links-sent"
+  fi
+  jq -e '(.links | type) == "object"' "$STATE/last-response" >/dev/null 2>&1 || return 0
+  if [ "$(jq -r '.links.inventory_at // 0' "$STATE/last-response")" = 0 ]; then
+    rm -f "$STATE/links-sent"
+  fi
+  ( umask 077; mkdir -p "$LINKS_STATE" \
+      && jq --argjson now "$(date +%s)" '.links + {at: $now}' "$STATE/last-response" > "$LINKS_STATE/hive-verdicts.json.new" \
+      && mv "$LINKS_STATE/hive-verdicts.json.new" "$LINKS_STATE/hive-verdicts.json" ) 2>/dev/null
+  return 0
+}
+
+# 10.31: structured events for a SIEM (docs/SIEM.md).
+_ev() { _e="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+        [ -x "$_e" ] && WASP_EVENT_SOURCE=wasp-hive-report "$_e" "$@" >/dev/null 2>&1; return 0; }
 
 case "${1:-status}" in
   enroll)

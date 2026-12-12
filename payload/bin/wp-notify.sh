@@ -169,6 +169,25 @@ send_mail() {
     || { logger -t wp-notify "SEND FAILED: ${_subject} ($(head -1 "$STATE/last-error" 2>/dev/null))"; return 1; }
 }
 
+# Severity of an alert, for the SIEM copy. By tag, with the few subjects that
+# change it: a recovery is good news, an incomplete scan is not a finding, and
+# a vulnerability on CISA's exploited list is the most urgent thing WASP sends.
+_alert_severity() {  # tag subject
+  case "$2" in
+    *RECOVERED*|*recovered*) echo info; return 0 ;;
+    *"ACTIVELY EXPLOITED"*)  echo critical; return 0 ;;
+    *incomplete*|*INCOMPLETE*) echo low; return 0 ;;
+  esac
+  case "$1" in
+    wp-malware|wasp-admins)                                   echo critical ;;
+    wasp-integrity|wp-content-spam|wp-db-backup|wasp-offsite|\
+    wasp-site|wasp-tls|wasp-selftest|wasp-seo)                echo high ;;
+    wp-vulns|wasp-disk|wp-cti-ban|wasp-egress)                echo medium ;;
+    wasp-vuln-exception)                                      echo low ;;
+    *)                                                        echo info ;;
+  esac
+}
+
 case "${1:-}" in
   --test)
     _configured || { echo "✗ No SMTP relay configured. Run: wp-mail.sh setup" >&2; exit 1; }
@@ -287,6 +306,17 @@ case "${1:-}" in
     # Always record to syslog, whether or not mail works. Email can fail;
     # the local record should not depend on it.
     logger -t "$_tag" "${_subject}"
+    # 10.31: the SIEM copy (wasp-event.sh, docs/SIEM.md). Written before the
+    # relay check and before deduplication, deliberately: a VM with no mail
+    # relay still reports to its SIEM, and a SIEM decides for itself what
+    # counts as a repeat. The body is not copied: it is prose for a person,
+    # and the tools that send these alerts write structured events of their
+    # own with the detail as fields.
+    _ev="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+    if [ -x "$_ev" ]; then
+      WASP_EVENT_SOURCE=wp-notify "$_ev" alert "$(_alert_severity "$_tag" "$_subject")" "$_subject" \
+        tag="$_tag" >/dev/null 2>&1 || true
+    fi
     _configured || exit 0
 
     # Dedupe on the CONTENT of the finding, not the subject line. A subject

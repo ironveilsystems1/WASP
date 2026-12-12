@@ -118,3 +118,11 @@
 # files: no malware scan sees them. Emailed only when found (content_spam in
 # alerts.ini); the same findings are re-sent at most once a day.
 40 4 * * 2 /usr/local/bin/wp-links.sh spam --notify >/dev/null 2>&1
+# 10.34: where links to other sites lead now (a lapsed domain bought for
+# gambling or adult content). Daily, before the Hive report that carries the
+# list; emails at most weekly for the same list, at once for a new domain.
+55 3 * * * /usr/local/bin/wp-links.sh destinations --notify >/dev/null 2>&1
+# 10.41: temporary candidate database accounts left by an update that was killed outright (kill -9, OOM, power).
+40 4 * * * /usr/local/bin/update.sh candidate-sweep --quiet >/dev/null 2>&1
+# 10.39: is the site findable: "discourage search engines" left on is emailed; the result goes to the Hive.
+20 6 * * * /usr/local/bin/wasp-seo.sh check --quiet --notify >/dev/null 2>&1

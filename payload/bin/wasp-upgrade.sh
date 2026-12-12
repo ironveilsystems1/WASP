@@ -608,6 +608,13 @@ _confirm() {
 
 _history() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$HISTORY"; }
 
+# 10.31: update window events for a SIEM (docs/SIEM.md). Off under a test
+# prefix (WASP_ROOT) unless the test names the tool, so a test run never writes
+# into a real VM's log.
+_EVBIN="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+[ -n "$R" ] && [ -z "${WASP_EVENT:-}" ] && _EVBIN=""
+_ev() { [ -n "$_EVBIN" ] && [ -x "$_EVBIN" ] && WASP_EVENT_SOURCE=wasp-upgrade "$_EVBIN" "$@" >/dev/null 2>&1; return 0; }
+
 # ── commands ─────────────────────────────────────────────────────────────────
 _cmd="${1:-}"; [ $# -gt 0 ] && shift
 _target=""; _DIFF=0; _YES=0; _FORCE=0; _DOWN=0; _FETCHED=0
@@ -673,12 +680,21 @@ apply)
   fi
   echo ""; _confirm
   _hdr "Applying ${REL_VER}"
+  _ev update info "WASP upgrade started: ${CUR_VER} -> ${REL_VER}" phase=start component=wasp \
+    from="$CUR_VER" to="$REL_VER" signed="$([ "${_SIGNED:-0}" = 1 ] && echo yes || echo no)" window_secs=900
   _backup
   _apply_files; _rc=$?
   _run_hooks || _rc=1
   _reconcile_egress || _rc=1
   _after_checks || _rc=1
   _history "upgrade ${CUR_VER} -> ${REL_VER} $( [ "$_rc" = 0 ] && echo ok || echo with-problems) backup=$(basename "$BACKUP")$( [ "$_SIGNED" = 1 ] || echo ' UNSIGNED')"
+  if [ "$_rc" = 0 ]; then
+    _ev update info "WASP upgrade finished: ${CUR_VER} -> ${REL_VER}" phase=end component=wasp \
+      from="$CUR_VER" to="$REL_VER" result=ok
+  else
+    _ev update high "WASP upgrade to ${REL_VER} finished WITH PROBLEMS" phase=end component=wasp \
+      from="$CUR_VER" to="$REL_VER" result=fail
+  fi
   echo ""
   if [ "$_rc" = 0 ]; then _ok "This VM now runs WASP ${REL_VER}."
   else _warn "Upgraded to ${REL_VER} with problems above. To put the previous state back:  wasp-upgrade.sh rollback"; fi
@@ -708,6 +724,8 @@ rollback)
     case "$_c" in ''|/*|*..*) continue ;; esac; rm -f "${R}/${_c}"
   done < "${_bk%.tar.gz}.created"
   _history "rollback ${CUR_VER:-?} -> ${_from:-?} from=$(basename "$_bk")"
+  _ev update medium "WASP rolled back: ${CUR_VER:-?} -> ${_from:-?}" phase=end component=wasp action=rollback \
+    from="${CUR_VER:-}" to="${_from:-}" result=ok
   _ok "Rolled back to ${_from:-the previous state}."
   if [ -s "${_bk%.tar.gz}.egress" ]; then
     _note "Egress that upgrade added is still allowed (a rollback does not narrow what the site needs):"

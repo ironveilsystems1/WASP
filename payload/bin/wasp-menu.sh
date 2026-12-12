@@ -493,6 +493,48 @@ EOF
     "PBS on the backup host, nightly, 30 days kept".
 EOF
     ;;
+  backup.11) _card "11 — Backed up by Proxmox (PBS)" <<'EOF'
+  WHAT IT DOES
+    Records that a Proxmox backup job copies this VM (to a Proxmox Backup
+    Server, or vzdump to other storage), and sets the guest agent to tell
+    the VM each time a backup runs. From then on the backup checks here --
+    status, verify, the validation, the self-test, the weekly report and
+    the Hive -- show when Proxmox last backed this VM up, and fail if a
+    backup is late. The database dumps on this VM are on the disk Proxmox
+    copies, so they leave with each backup.
+
+  WHEN TO USE IT
+    On any VM a Proxmox backup job covers. Prefer it to 10: 10 is a note
+    nobody can check; this is checked at every backup.
+
+  WHAT IT ASKS YOU
+    Where the backups go; whether that copy is kept away from this Proxmox
+    host (another site, a PBS sync or remote); daily or weekly. Then run a
+    backup from Proxmox once and check: option 2.
+
+  EXAMPLE
+    "PBS pbs01, datastore wasp" -- off-site: y -- daily.
+EOF
+    ;;
+  backup.12) _card "12 — Record a Proxmox restore test" <<'EOF'
+  WHAT IT DOES
+    Writes down that a backup of this VM was restored at Proxmox and worked,
+    with what you did. Nothing on this VM can restore a Proxmox backup, so
+    this is how the test counts: option 4 and the validation report it, and
+    ask again after 90 days.
+
+  WHEN TO USE IT
+    After restoring the newest backup to a spare VM ID at Proxmox, starting
+    it on a network that goes nowhere, and running validate-wordpress.sh on
+    its console. Option 4 lists the steps.
+
+  WHAT IT ASKS YOU
+    What the test showed, in a few words.
+
+  EXAMPLE
+    "restored to VM 9001 in 4 min, validate passed, destroyed".
+EOF
+    ;;
   backup.9) _card "9 — Change backup destination" <<'EOF'
   WHAT IT DOES
     Sets where backups are written: provider endpoint, bucket, and path.
@@ -975,6 +1017,34 @@ EOF
     open that page with Edit with Elementor, delete that widget, Update.
 EOF
     ;;
+  security.45) _card "45 — Where links to other sites go" <<'EOF'
+  WHAT IT DOES
+    Lists every other site the pages, menus, widgets and builder settings
+    link to, and asks where each one leads NOW: Cloudflare's family filter
+    (adult content and malware), whether the domain still resolves, whether a
+    parking or domain-sale service now runs its DNS, and, when
+    this VM reports to a WASP Hive with LINKCHECK=1, the registry date and
+    what the page there actually is. A domain registered again after the
+    page linked to it has a new owner. Changes nothing.
+
+  WHEN TO USE IT
+    Runs daily by itself and emails you when something is found. Run it
+    after an import, or when a parent, member or customer says a link on
+    the site goes somewhere it should not.
+
+  WHAT IT ASKS YOU
+    Nothing. Each finding names the page, the words linked and the fix:
+      wp-links.sh clean --links <domain>         (preview)
+      wp-links.sh clean --links <domain> --apply
+    The link goes; the words around it, and the words of the link, stay.
+    A domain you found yourself: wp-links.sh destinations --flag <domain>
+
+  EXAMPLE
+    "✗ stmarys-church.example — linked as “St Mary's Church” on page
+    "Our community" (on the page since 2017-09-20 or earlier); why: the page
+    looks like gambling; registered again on 2026-10-01: a new owner".
+EOF
+    ;;
   security.33) _card "33 — Find broken links" <<'EOF'
   WHAT IT DOES
     Visits this site's pages the way a visitor does, through the reverse
@@ -1150,6 +1220,61 @@ EOF
 
   EXAMPLE
     "Opener isolation (COOP) on … The site serves exactly this. ✔"
+EOF
+    ;;
+  security.42) _card "42 — SIEM: status and reachability" <<'EOF'
+  WHAT IT DOES
+    Shows the SIEM manager this VM is allowed to reach, whether that
+    firewall rule is live, whether the manager answers on 1514 and 1515,
+    whether a wazuh-agent container is running here, and the newest line
+    of the security event log (/home/wpuser/wp/logs/wasp-events.log).
+
+  WHEN TO USE IT
+    After installing a SIEM agent, or when the manager shows this VM as
+    "Never connected" or silent. A port that does not answer is a network
+    firewall rule or a manager that is down, not the agent.
+
+  WHAT IT ASKS YOU
+    Nothing. Changes nothing.
+
+  EXAMPLE
+    "Manager : 192.0.2.20 tcp/1514-1515 … Reach : 192.0.2.20:1514 answers".
+EOF
+    ;;
+  security.43) _card "43 — SIEM: allow the manager only" <<'EOF'
+  WHAT IT DOES
+    Opens tcp/1514-1515 outbound to one address, the SIEM manager's, as a
+    single named firewall rule (wasp:siem) that is live at once and kept
+    across reboots. Everything else on those ports stays blocked. Prefer it
+    to "egress-allow 1514", which opens the port to every address.
+
+  WHEN TO USE IT
+    Before installing a Wazuh agent on a VM with restricted outbound
+    traffic, or when the manager moves to a new address (run it again: the
+    rule is replaced, not duplicated).
+
+  WHAT IT ASKS YOU
+    The manager's IPv4 address. 'none' removes the rule.
+
+  EXAMPLE
+    "✔ tcp/1514-1515 allowed outbound to 192.0.2.20 only".
+EOF
+    ;;
+  security.44) _card "44 — SIEM: send a test event" <<'EOF'
+  WHAT IT DOES
+    Writes one event, type siem.test, to the security event log with a
+    unique id, and prints the id. If the SIEM shows it, the whole path
+    works: the file, the agent reading it, and the agent's connection.
+
+  WHEN TO USE IT
+    Once after setting up the SIEM, and whenever its alerts from this VM
+    seem to have stopped.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "✔ Test event written … wasp.type=siem.test wasp.test_id=t1795849200".
 EOF
     ;;
   security.41) _card "41 — Hotlink protection on/off" <<'EOF'
@@ -1419,6 +1544,141 @@ EOF
     ;;
 
   # ── Diagnostics ───────────────────────────────────────────────────────────
+  users.menu) _card "Users — getting someone back in" <<'EOF'
+  For "I can't get in". Start with 3 (one account in full): it says which
+  case it is -- a password, a lockout, a two-factor setup time that ended,
+  or a lost device -- and the matching option fixes it.
+
+  Every option asks which account (login, email or user ID, or pick from a
+  list) and, for an administrator, that you type their login back to
+  confirm the request really came from them. Each of these is the one step
+  between a stolen password and a working admin session.
+
+  Nothing here works from the network. That is deliberate.
+EOF
+    ;;
+  users.1) _card "1 — Administrators, and their two-factor" <<'EOF'
+  WHAT IT DOES
+    Lists every administrator with what they have set up for two-factor,
+    how long they have left to set it up, and who is blocked because that
+    time ran out. Changes nothing.
+
+  WHEN TO USE IT
+    Before a handover, and when someone says the site will not let them in.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "carol ... ✗ not set up, and BLOCKED: the time to set it up ended ...".
+EOF
+    ;;
+  users.2) _card "2 — Everyone who can sign in" <<'EOF'
+  WHAT IT DOES
+    The same list for every account, editors and shop customers included.
+
+  WHEN TO USE IT
+    To find the login of someone who is not an administrator.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "dave  Dave Editor  editor".
+EOF
+    ;;
+  users.3) _card "3 — One account in full" <<'EOF'
+  WHAT IT DOES
+    Shows one account: role, two-factor and backup codes left, open
+    sessions, whether it is locked out (from which address, for how long),
+    and whether the Two Factor plugin reset its password itself after too
+    many wrong codes. Changes nothing.
+
+  WHEN TO USE IT
+    First, for any "I can't get in". It tells you which case it is.
+
+  WHAT IT ASKS YOU
+    Which account: a login, an email address, a user ID, or pick from a list.
+    Part of a name lists the matches.
+
+  EXAMPLE
+    "bob", "bob@example.org" or "7".
+EOF
+    ;;
+  users.4) _card "4 — Reset a password" <<'EOF'
+  WHAT IT DOES
+    Gets someone a new password one of three ways: WordPress emails them its
+    reset link; you are shown a reset link to send them yourself (for when
+    the email is not arriving); or a temporary password is set and shown to
+    you once, readable over the phone, and they are signed out everywhere.
+    Then it checks for anything else that would still stop them: a lockout
+    (offers to clear it) or a two-factor setup time that ended (offers more).
+
+  WHEN TO USE IT
+    A forgotten password, or one that may be known to someone else (choose
+    the temporary password: it signs every session out).
+
+  WHAT IT ASKS YOU
+    Which account, which way, and for an administrator their login typed back.
+
+  EXAMPLE
+    3, then "kq7ra-m3x9p-tw4hd-8vncz" read out; they change it after signing in.
+EOF
+    ;;
+  users.5) _card "5 — Unlock someone locked out" <<'EOF'
+  WHAT IT DOES
+    Clears the site's own sign-in lockout after too many failed attempts:
+    found from the login log, for each address it came from, and the
+    Two Factor plugin's wrong-code delay. Says if CrowdSec is also banning
+    the address, which is separate, and how to lift that.
+
+  WHEN TO USE IT
+    "Too many failed attempts", once you know it was them. Locked out again
+    straight away means someone is still guessing: look before clearing it
+    twice.
+
+  WHAT IT ASKS YOU
+    Which account, and for an administrator their login typed back.
+
+  EXAMPLE
+    "account locked from 203.0.113.9 for 12 more minute(s)" -- Cleared.
+EOF
+    ;;
+  users.6) _card "6 — More time to set up two-factor" <<'EOF'
+  WHAT IT DOES
+    Gives one account time to set up two-factor, from now: the usual number
+    of days, or up to 30. Shows the exact deadline and what to tell them.
+
+  WHEN TO USE IT
+    "Two-factor authentication is required" after the right password: their
+    setup time ended before they did it. Not for a lost device (use 7).
+
+  WHAT IT ASKS YOU
+    Which account, and for an administrator their login typed back. From
+    the command line, a number of days: wasp-users.sh mfa-grace carol 3
+
+  EXAMPLE
+    "carol has until Tue 1 Dec 2026, 14:05 to set up two-factor."
+EOF
+    ;;
+  users.7) _card "7 — Lost their two-factor device" <<'EOF'
+  WHAT IT DOES
+    Removes the account's authenticator (and its secret), backup codes and
+    security keys, signs it out everywhere, and starts a fresh setup window.
+    They sign in with the password alone and set up a new authenticator.
+
+  WHEN TO USE IT
+    A lost, wiped or stolen phone and no backup codes. Confirm it is them
+    first: this turns the account back into password-only until they
+    re-enrol.
+
+  WHAT IT ASKS YOU
+    Which account, and for an administrator their login typed back.
+
+  EXAMPLE
+    "Two-factor removed for bob ... They have until Tue 1 Dec 2026, 14:05."
+EOF
+    ;;
   diag.menu) _card "Diagnostics & forensics" <<'EOF'
   Two different jobs:
 
@@ -1586,6 +1846,70 @@ EOF
   EXAMPLE
     1, then contoso.onmicrosoft.com, the application ID, the secret, its
     expiry date, forms@contoso.com. It adds the egress it needs by itself.
+EOF
+    ;;
+  diag.16) _card "16 — Form downloads: what is offered" <<'EOF'
+  WHAT IT DOES
+    Lists the files this site hands out through a form, the job a plugin
+    like Gravity Forms is often installed for: a visitor leaves a name and
+    email, and gets a brochure. Says whether the folder they live in still
+    refuses direct requests, and whether this site's contact handler does
+    downloads (05-wasp-contact.php 1.1, WASP 10.37).
+
+  WHEN TO USE IT
+    Before putting a download form on a page, or when someone says the
+    download no longer works.
+
+  WHAT IT ASKS YOU
+    Nothing. Changes nothing.
+
+  EXAMPLE
+    "brochure-2026.pdf   482113 bytes  2026-12-09"
+    "✔ the folder refuses direct requests (.htaccess)"
+EOF
+    ;;
+  diag.17) _card "17 — Form downloads: offer a file" <<'EOF'
+  WHAT IT DOES
+    Copies a file on this VM into wp-content/wasp-downloads/, where Apache
+    refuses to serve it directly, and prints the form that hands it out.
+    The form emails you the visitor's name and email, then gives them a
+    link that serves the file and stops working after an hour. Nothing is
+    emailed to the visitor: the link is given on screen.
+
+  WHEN TO USE IT
+    Replacing Gravity Forms (or another form plugin) that gated a download,
+    or adding a new brochure, guide or price list.
+
+  WHAT IT ASKS YOU
+    The path of the file on this VM (copy it up with scp first). The name
+    must be letters, digits, '.', '_' or '-', of a document, archive, media
+    or image type; on the command line, --as renames it on the way in:
+      wp-downloads.sh add "/tmp/Brochure 2026.pdf" --as brochure-2026.pdf
+    A file from the Media Library stays public at its old address until
+    you delete it there; it says so.
+
+  EXAMPLE
+    "✔ brochure-2026.pdf is offered through a form", then the form's HTML,
+    with <input type="hidden" name="download" value="brochure-2026.pdf">.
+EOF
+    ;;
+  diag.18) _card "18 — Form downloads: prove closed" <<'EOF'
+  WHAT IT DOES
+    Asks Apache for one of the offered files directly, the way a stranger
+    with the address would, and expects to be refused (403). Puts the
+    folder's .htaccess back if it is missing, and says if the contact
+    handler on this site is too old to hand files out.
+
+  WHEN TO USE IT
+    After adding the first file, after an import or restore, and whenever
+    a download should not be reachable without the form.
+
+  WHAT IT ASKS YOU
+    Nothing. Exit 1 when a file can be fetched directly.
+
+  EXAMPLE
+    "✔ a direct request for brochure-2026.pdf is refused (403)"
+    "✗ brochure-2026.pdf is served to anyone who asks for it directly (200)"
 EOF
     ;;
   diag.15) _card "15 — Client mail: send a test" <<'EOF'
@@ -2180,6 +2504,388 @@ EOF
 EOF
     ;;
 
+  # ── Search engines ────────────────────────────────────────────────────────
+  seo.menu) _card "Search engines — findable, described, redirected" <<'EOF'
+  What an SEO plugin does that a site actually needs, without the plugin:
+  a title and description per page (editors set them in each page's
+  "Search & sharing" box), sharing tags, the business for Google, noindex
+  and sitemap hygiene, and redirects Apache answers before WordPress starts.
+
+  A site that had Yoast, Rank Math, All in One SEO or SEOPress keeps the
+  titles and descriptions they wrote: WASP reads them from the database.
+  While one of those is still active WASP stays out of its way.
+
+  Where to start:
+    After an import or a move ...... 1, then 3 if it names a plugin
+    A client's Google listing ...... 5
+    Pages that moved ............... 8
+EOF
+    ;;
+  seo.1) _card "1 — Check this site" <<'EOF'
+  WHAT IT DOES
+    Asks WordPress and the site itself: may search engines index it (the
+    "discourage search engines" box left on after a move hides a site from
+    Google), is an SEO plugin still in charge, does the sitemap answer, which
+    pages have no description or share a title, are the business details
+    set, are there redirects in an old plugin, are WASP's redirects live.
+    Runs every morning by itself; a hidden site is emailed.
+
+  WHEN TO USE IT
+    After every import or move, and when a client asks why they dropped in
+    Google.
+
+  WHAT IT ASKS YOU
+    Nothing. Read-only.
+
+  EXAMPLE
+    "✗ WordPress is set to DISCOURAGE search engines ... Fix: 2"
+EOF
+    ;;
+  seo.2) _card "2 — Let search engines index the site" <<'EOF'
+  WHAT IT DOES
+    Unticks WordPress's "Discourage search engines from indexing this site"
+    (Settings > Reading). The site can be listed again; submitting the
+    sitemap in Search Console speeds that up.
+
+  WHEN TO USE IT
+    When the check says the site is discouraged: almost always a staging
+    copy's setting that came along in a move.
+
+  WHAT IT ASKS YOU
+    'yes'.
+
+  EXAMPLE
+    "✔ Search engines may index the site"
+EOF
+    ;;
+  seo.3) _card "3 — Hand an SEO plugin over to WASP" <<'EOF'
+  WHAT IT DOES
+    Brings the redirects in Redirection, Rank Math or Yoast over to Apache,
+    then deactivates the SEO and redirect plugins (not deleted: their data
+    and settings stay), then checks. From then on WASP serves the titles and
+    descriptions they had, from the same database: search listings do not
+    change.
+
+  WHEN TO USE IT
+    After moving a site that ran one of them. A plugin fewer to update and to
+    appear in vulnerability reports.
+
+  WHAT IT ASKS YOU
+    Type SWITCH. It says which plugins first.
+
+  EXAMPLE
+    "Brought over 14 redirect(s)" "Deactivated: wordpress-seo redirection"
+EOF
+    ;;
+  seo.4) _card "4 — Show the business details" <<'EOF'
+  WHAT IT DOES
+    What Google reads from the front page: name, type, phone, address,
+    opening hours, logo and profiles.
+
+  WHEN TO USE IT
+    Before changing them, or when a client's map listing looks wrong.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "hours      Mo-Fr 07:00-18:00"
+EOF
+    ;;
+  seo.5) _card "5 — Set the business details" <<'EOF'
+  WHAT IT DOES
+    Asks for each detail in turn and writes them as structured data on the
+    front page, the way Google reads a business: name, type, phone, public
+    email, street, city, state, ZIP, country, opening hours, logo and social
+    profiles. Each is checked before anything is saved.
+
+  WHEN TO USE IT
+    Once per site; again when the client moves, changes hours or a number.
+
+  WHAT IT ASKS YOU
+    Each field, showing what is there now: Enter keeps it, - clears it.
+    Hours as days and times, ';' between: Mo-Fr 09:00-17:00; Sa 10:00-14:00.
+    Type is one word: LocalBusiness, Restaurant, Dentist, Church...
+
+  EXAMPLE
+    Then: https://search.google.com/test/rich-results with the site's address.
+EOF
+    ;;
+  seo.6) _card "6 — Front page title and description" <<'EOF'
+  WHAT IT DOES
+    What search results show for the site's front page, when the front page
+    itself has none.
+
+  WHEN TO USE IT
+    When the check says the front page has no description.
+
+  WHAT IT ASKS YOU
+    A title (about 60 characters show) and a description (about 155).
+    Enter keeps, - clears.
+
+  EXAMPLE
+    "Fresh bread in Springfield since 1998. Order online for pickup."
+EOF
+    ;;
+  seo.7) _card "7 — List redirects" <<'EOF'
+  WHAT IT DOES
+    Every redirect Apache answers: the old path, where it goes, the code.
+    A chain (a redirect to a page that is itself redirected) is marked.
+
+  WHEN TO USE IT
+    Before adding one, or when a client says an old link goes nowhere.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "301  /old-menu  ->  /menu/"
+EOF
+    ;;
+  seo.8) _card "8 — Add a redirect" <<'EOF'
+  WHAT IT DOES
+    Sends an old address to a new one with a 301 (moved for good), answered
+    by Apache before WordPress starts. Any capitalisation and a trailing
+    slash both match; a query string is carried on. A loop is refused, a
+    chain warned about, and Apache checks the file before it is used.
+
+  WHEN TO USE IT
+    A page renamed or removed during a move, a printed flyer with an old
+    link, a domain merge.
+
+  WHAT IT ASKS YOU
+    The old path on this site (/old-page), then where it goes now: a path
+    (/new-page) or a full https address. Then 'yes'.
+
+  EXAMPLE
+    /services/catering-menu  ->  /catering/
+EOF
+    ;;
+  seo.9) _card "9 — Remove a redirect" <<'EOF'
+  WHAT IT DOES
+    Takes one redirect out of Apache.
+
+  WHEN TO USE IT
+    The old address is a real page again, or the redirect was a mistake.
+
+  WHAT IT ASKS YOU
+    The old path, as the list shows it. Then 'yes'.
+
+  EXAMPLE
+    /old-menu
+EOF
+    ;;
+  seo.10) _card "10 — Bring redirects over from the old plugin" <<'EOF'
+  WHAT IT DOES
+    Copies the plain redirects from Redirection, Rank Math and Yoast Premium
+    into Apache's list, leaving the plugin as it is. Patterns (regular
+    expressions, "contains") cannot be carried over exactly and are listed
+    for you to set by hand if they still matter.
+
+  WHEN TO USE IT
+    When you want the redirects but not, yet, the rest of 3.
+
+  WHAT IT ASKS YOU
+    Type IMPORT.
+
+  EXAMPLE
+    "Brought over 14 redirect(s); 2 could not come over"
+EOF
+    ;;
+
+  # ── Site options ──────────────────────────────────────────────────────────
+  site.menu) _card "Site options — comments, images, maintenance, statistics" <<'EOF'
+  Four things a site usually gets from four plugins, here one setting each.
+  They are saved on the VM (secrets/site.ini, read-only inside WordPress), so
+  nobody signed in to wp-admin can change them: not a client, and not someone
+  with a stolen administrator password.
+
+  A new site and an imported one start with comments off and WebP on. A site
+  upgraded from an earlier WASP keeps working as it did until you choose.
+
+  Where to start:
+    See what is set ................ 1
+    Spam comments .................. 2
+    Taking the site down for work .. 6, then 7
+    Visitor numbers ................ 9
+EOF
+    ;;
+  site.1) _card "1 — What is set now" <<'EOF'
+  WHAT IT DOES
+    Shows all four: comments, WebP, the maintenance page (with its message
+    and expected time back) and Umami statistics, and whether this site has
+    the WASP plugin that applies them.
+
+  WHEN TO USE IT
+    Before changing anything, or when a client asks why there is no comment
+    box or why a page "says it's down".
+
+  WHAT IT ASKS YOU
+    Nothing. Read-only.
+
+  EXAMPLE
+    "comments: off (closed everywhere, existing ones hidden)"
+EOF
+    ;;
+  site.2) _card "2 — Turn comments off" <<'EOF'
+  WHAT IT DOES
+    Closes comments and pingbacks on every page and post, hides comments that
+    already exist, removes the comment form, the comment feed, the Comments
+    menu in wp-admin and the Discussion box in the editor. The comment form
+    then refuses anything posted to it. Nothing is deleted.
+
+  WHEN TO USE IT
+    On any site that does not want visitor comments: most business sites.
+    The comment form is how most spam reaches WordPress.
+
+  WHAT IT ASKS YOU
+    Nothing. Takes effect on the next page load.
+
+  EXAMPLE
+    A spa's blog had 3,000 spam comments waiting for approval: 2, done.
+EOF
+    ;;
+  site.3) _card "3 — Turn comments on" <<'EOF'
+  WHAT IT DOES
+    Hands comments back to WordPress: each page's own Discussion setting
+    applies again, and comments hidden by 2 reappear.
+
+  WHEN TO USE IT
+    A site that really runs a discussion: a community blog, a parish news
+    page. Settings > Discussion in wp-admin then decides moderation.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "Comments are ON: each page's own Discussion setting applies again."
+EOF
+    ;;
+  site.4) _card "4 — Save new uploads as WebP" <<'EOF'
+  WHAT IT DOES
+    From the next upload, JPEG and PNG images are saved as WebP along with
+    every resized copy WordPress makes: usually a quarter to a third smaller
+    at the same quality, so pages load faster. The file as uploaded is kept
+    beside them. Done on the VM by WordPress's own image library.
+
+  WHEN TO USE IT
+    On by default. Turn it on for a site upgraded from an earlier WASP.
+
+  WHAT IT ASKS YOU
+    Nothing. It checks the site's PHP can write WebP and says so.
+
+  EXAMPLE
+    team-photo.jpg (2.1 MB) -> team-photo.webp and its sizes; the .jpg kept.
+EOF
+    ;;
+  site.5) _card "5 — Keep uploads as JPEG/PNG" <<'EOF'
+  WHAT IT DOES
+    New uploads keep their own format. WebP images already made stay.
+
+  WHEN TO USE IT
+    Rarely: a client whose own software needs the JPEG back from the Media
+    Library, or a print workflow that downloads from it.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "WebP is OFF: new uploads keep their own format."
+EOF
+    ;;
+  site.6) _card "6 — Show visitors the maintenance page" <<'EOF'
+  WHAT IT DOES
+    Every visitor gets a "We'll be right back" page with the site's name,
+    your message and when it will be back. It answers 503 with Retry-After,
+    which tells Google the outage is temporary. Anyone signed in who can
+    edit the site still sees the real site (with a reminder in the admin
+    bar), so the work can go on. Login, wp-admin and forms keep working.
+
+  WHEN TO USE IT
+    A redesign going live, a large import, a fix you do not want visitors
+    to watch. It stays on until you turn it off with 7.
+
+  WHAT IT ASKS YOU
+    A message (Enter for the standard one) and when it should be back:
+    90m, 2h, 1d, or a date and time on this VM's clock. Then 'yes'.
+
+  EXAMPLE
+    Message: New menu coming Friday — we reopen online at noon.
+    Back by: 2026-12-12 12:00
+EOF
+    ;;
+  site.7) _card "7 — Open the site again" <<'EOF'
+  WHAT IT DOES
+    Ends the maintenance page and checks the site answers normally again.
+
+  WHEN TO USE IT
+    When the work is done. The page never switches itself off, even after
+    the time it gave.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "Maintenance is OFF: the site is open again." "The site answers 200"
+EOF
+    ;;
+  site.8) _card "8 — Preview the maintenance page" <<'EOF'
+  WHAT IT DOES
+    Gives the address that shows the maintenance page to you, signed in,
+    whether or not maintenance is on. Nobody else can call it up.
+
+  WHEN TO USE IT
+    To check the message reads right before turning it on, or to show a
+    client what their visitors will see.
+
+  WHAT IT ASKS YOU
+    Nothing. Open the address in a browser where you are signed in.
+
+  EXAMPLE
+    https://shop.example/?wasp-maintenance=preview
+EOF
+    ;;
+  site.9) _card "9 — Send visitor statistics to Umami" <<'EOF'
+  WHAT IT DOES
+    Adds Umami's tracker to every public page: visits, pages, referrers and
+    devices, with no cookies and no personal data, so no cookie banner is
+    needed for it. Visitors' browsers report to your Umami server (or Umami
+    Cloud) directly, so WASP opens the site's security header for that one
+    server and restarts WordPress once. People signed in to edit the site
+    are not counted.
+
+  WHEN TO USE IT
+    Instead of Google Analytics, Jetpack Stats, MonsterInsights or Site Kit:
+    those are plugins, cookies and someone else's server. Also right after
+    an upgrade to 10.38, which offers it.
+
+  WHAT IT ASKS YOU
+    The tracker script URL and the website ID: in Umami, Settings >
+    Websites > Edit > Tracking code. Then, only if Umami collects at another
+    address than the script's, that address. Then 'yes'.
+
+  EXAMPLE
+    Script: https://stats.example.com/script.js
+    ID:     94db1cb1-74f4-4a40-ad6c-962362670409
+EOF
+    ;;
+  site.10) _card "10 — Stop sending statistics" <<'EOF'
+  WHAT IT DOES
+    Removes the tracker from every page and closes the security header to
+    the Umami server again. The figures already in Umami stay there.
+
+  WHEN TO USE IT
+    Moving to another Umami server (then 9 again), or a client who no longer
+    wants statistics.
+
+  WHAT IT ASKS YOU
+    Nothing. Restarts WordPress once.
+
+  EXAMPLE
+    "Analytics is OFF: pages no longer load the Umami tracker."
+EOF
+    ;;
+
   # ── Main ──────────────────────────────────────────────────────────────────
   main.menu) _card "WASP operator menu" <<'EOF'
   Every action prints the exact command before it runs, so you can learn the
@@ -2187,7 +2893,8 @@ EOF
 
   Destructive actions are marked [!] and ask you to type 'yes'.
 
-  If this VM is new, press g for a guided walkthrough of what to do first.
+  If this VM is new, press g. It walks you through what to check first,
+  in order, one step a screen, and runs each check when you pick it.
 
   Type ?N on any menu for help on option N -- what it does, when to use it,
   what it will ask, and an example of a correct answer.
@@ -2205,40 +2912,179 @@ EOF
 }
 
 # ── Guided first run ────────────────────────────────────────────────────────
-# Not a wizard. A new operator's real problem is not that the commands are
-# hard to type, it is not knowing WHICH ones matter or in what order. This
-# states the order and the reason for it, then hands over.
-guided_start() {
-  _card "First time on this VM — what to do, in order" <<'EOF'
-  1. KNOW WHAT YOU HAVE
-       Menu 1 -> option 2 (full validation)
-       Read the FAIL lines. Each names the control and the fix.
+# A new operator's real problem is not that the commands are hard to type, it
+# is not knowing WHICH ones matter or in what order. Until 10.32 this was one
+# card listing menu numbers, which then returned to the main menu: to the
+# operator, "g" showed text and did nothing. Now it is six short screens, one
+# per step, each saying why the step matters and running its checks there and
+# then, with what has already been run on this VM, and how it came out, shown
+# against each one. It still decides nothing for the operator: every check is
+# picked, and the one that changes anything asks for 'yes' like everywhere else.
+GUIDED_STATE="${WASP_GUIDED_STATE:-/var/lib/wasp-menu/guided}"
+GUIDED_STEPS=6
 
-  2. MAKE RECOVERY REAL
-       Menu 2 -> option 2 (is off-site configured?)
-       If not: option 7 tells you what is missing, 8 and 9 set it.
-       Then option 4 -- prove a restore actually works.
-       A backup you have never restored is a hope, not a backup.
+# What a check returned last time it was run from here: "✔ 2026-11-28" or
+# "✗ exit 2, 2026-11-28", nothing if it has never been run.
+_g_mark() {  # step.letter
+  _gm=$(grep "^$1 " "$GUIDED_STATE" 2>/dev/null | tail -1)
+  [ -n "$_gm" ] || return 0
+  set -- $_gm
+  if [ "$2" = 0 ]; then printf '%s✔ %s%s' "$GRN" "$3" "$R"
+  else printf '%s✗ exit %s, %s%s' "$RED" "$2" "$3" "$R"; fi
+}
+_g_record() {  # step.letter rc
+  mkdir -p "$(dirname "$GUIDED_STATE")" 2>/dev/null || return 0
+  { grep -v "^$1 " "$GUIDED_STATE" 2>/dev/null
+    printf '%s %s %s\n' "$1" "$2" "$(date +%Y-%m-%d)"; } > "${GUIDED_STATE}.new" 2>/dev/null \
+    && mv -f "${GUIDED_STATE}.new" "$GUIDED_STATE" 2>/dev/null
+  return 0
+}
+# One check line: letter, what it is, the command, and how it went last time.
+_g_line() {  # step letter text command
+  printf '    %s%s)%s %-34s %s%s%s  %s\n' "$CYN" "$2" "$R" "$3" "$DIM" "$4" "$R" "$(_g_mark "$1.$2")"
+}
 
-  3. CLOSE THE ADMIN DOOR
-       Menu 7 -> option 14 (MFA state)
-       Enforcement on without the plugin active locks admins out; the
-       check says so explicitly.
+_g_screen() {  # step
+  clear 2>/dev/null || true
+  printf '%s┌──────────────────────────────────────────────────────────────┐%s\n' "$CYN" "$R"
+  case "$1" in
+    1) printf '%s│%s  %sStep 1 of %s — Know what you have%s\n' "$CYN" "$R" "$B" "$GUIDED_STEPS" "$R" ;;
+    2) printf '%s│%s  %sStep 2 of %s — Make recovery real%s\n' "$CYN" "$R" "$B" "$GUIDED_STEPS" "$R" ;;
+    3) printf '%s│%s  %sStep 3 of %s — Close the admin door%s\n' "$CYN" "$R" "$B" "$GUIDED_STEPS" "$R" ;;
+    4) printf '%s│%s  %sStep 4 of %s — Prove the perimeter%s\n' "$CYN" "$R" "$B" "$GUIDED_STEPS" "$R" ;;
+    5) printf '%s│%s  %sStep 5 of %s — A site you did not build%s\n' "$CYN" "$R" "$B" "$GUIDED_STEPS" "$R" ;;
+    6) printf '%s│%s  %sStep 6 of %s — When it all passes%s\n' "$CYN" "$R" "$B" "$GUIDED_STEPS" "$R" ;;
+  esac
+  printf '%s└──────────────────────────────────────────────────────────────┘%s\n\n' "$CYN" "$R"
+  case "$1" in
+    1) cat <<'EOF'
+  Every control WASP installed, checked as it is now. Each FAIL line
+  names the control and the command that fixes it. Nothing is changed,
+  so it is safe on a live site.
 
-  4. PROVE THE PERIMETER
-       Menu 3 -> option 3 (egress really enforced)
-       Menu 3 -> option 17 (CrowdSec really blocking)
-       Both test enforcement rather than configuration. A control that is
-       configured but not enforced looks identical from the outside.
-
-  5. IF YOU IMPORTED A SITE YOU DID NOT BUILD
-       Menu 3 -> option 7 (full malware scan)
-       Menu 6 -> option 3 (unexpected admins)
-
-  6. WHEN IT ALL PASSES
-       Main menu -> c (commission check) for the whole picture in one pass,
-       then Menu 1 -> option 3 for a report you can send a client.
 EOF
+       _g_line 1 a "Full validation (~45 checks)" "validate-wordpress.sh" ;;
+    2) cat <<'EOF'
+  A backup you have never restored is a hope, not a backup. First see
+  whether copies leave this VM at all, then prove a restore works.
+  Storage credentials and destination are Backup menu options 8 and 9.
+
+EOF
+       _g_line 2 a "Is off-site backup configured?" "wasp-offsite-backup.sh status"
+       _g_line 2 b "If not, what is missing" "wasp-offsite-backup.sh doctor"
+       _g_line 2 c "Restore test on this VM" "wasp-selftest.sh restore-test"
+       _g_line 2 d "[!] Prove off-site recovery" "… remote-restore-drill" ;;
+    3) cat <<'EOF'
+  Administrator accounts are what an attacker wants. Two-factor
+  enforcement with the plugin missing locks every administrator out;
+  the status check says plainly which state this VM is in. Someone
+  who cannot get in: main menu 8 (Users).
+
+EOF
+       _g_line 3 a "Two-factor status" "wp-plugins.sh mfa"
+       _g_line 3 b "Why it has not installed" "wasp-mfa-deferred.sh --status"
+       _g_line 3 c "Who has set it up, and who not" "wasp-users.sh list" ;;
+    4) cat <<'EOF'
+  These test enforcement, not configuration: a control that is set up
+  but not enforced looks identical from the outside. Each one tries
+  the thing it should stop and reports whether it was stopped.
+
+EOF
+       _g_line 4 a "Is egress really enforced?" "wasp-egress.sh test"
+       _g_line 4 b "Is CrowdSec really blocking?" "wp-hardening.sh crowdsec-doctor" ;;
+    5) cat <<'EOF'
+  Only if this site was imported from somewhere else. A site you did
+  not build can bring its compromise with it: a planted file, or an
+  administrator nobody on the client side created. Otherwise press
+  Enter to skip this step.
+
+EOF
+       _g_line 5 a "Full malware scan" "wp-malware-scan.sh full"
+       _g_line 5 b "Unexpected administrators" "wp-forensics.sh admins" ;;
+    6) cat <<'EOF'
+  The commission check runs every read-only check in one pass and does
+  not stop at the first failure. Then a report you can send a client.
+
+EOF
+       _g_line 6 a "Commission check (the whole picture)" "main menu c"
+       _g_line 6 b "A report you can send a client" "wasp-testreport.sh" ;;
+  esac
+}
+
+# Runs one check. Literal run() calls, so check-menu-entries.py verifies each
+# tool and subcommand exists, like every other menu entry. Returns 1 for a
+# letter the step does not have.
+_g_run() {  # step letter
+  _rc=""
+  case "$1.$2" in
+    1.a) _have validate-wordpress.sh && run "Full validation" 0 validate-wordpress.sh || _missing validate-wordpress.sh ;;
+    2.a) _have wasp-offsite-backup.sh && run "Off-site status" 0 wasp-offsite-backup.sh status || _missing wasp-offsite-backup.sh ;;
+    2.b) _have wasp-offsite-backup.sh && run "Off-site diagnosis" 0 wasp-offsite-backup.sh doctor || _missing wasp-offsite-backup.sh ;;
+    2.c) _have wasp-selftest.sh && run "Self-test restore" 0 wasp-selftest.sh restore-test || _missing wasp-selftest.sh ;;
+    2.d) _have wasp-offsite-backup.sh && run "Remote restore drill" 1 wasp-offsite-backup.sh remote-restore-drill || _missing wasp-offsite-backup.sh ;;
+    3.a) _have wp-plugins.sh && run "MFA / Two Factor status" 0 wp-plugins.sh mfa || _missing wp-plugins.sh ;;
+    3.b) _have wasp-mfa-deferred.sh && run "Deferred MFA installer status" 0 wasp-mfa-deferred.sh --status || _missing wasp-mfa-deferred.sh ;;
+    3.c) _have wasp-users.sh && run "Administrators" 0 wasp-users.sh list || _missing wasp-users.sh ;;
+    4.a) _have wasp-egress.sh && run "Egress enforcement test" 0 wasp-egress.sh test || _missing wasp-egress.sh ;;
+    4.b) _have wp-hardening.sh && run "CrowdSec remediation chain (live test)" 0 wp-hardening.sh crowdsec-doctor || _missing wp-hardening.sh ;;
+    5.a) _have wp-malware-scan.sh && run "Malware full scan" 0 wp-malware-scan.sh full || _missing wp-malware-scan.sh ;;
+    5.b) _have wp-forensics.sh && run "Forensics: admins" 0 wp-forensics.sh admins || _missing wp-forensics.sh ;;
+    6.a) _cc_fail=""; commission_check
+         # Cancelled: no result. Otherwise 0, or 1 when anything failed.
+         [ -n "$_cc_fail" ] && { [ "$_cc_fail" = 0 ] && _rc=0 || _rc=1; } ;;
+    6.b) _have wasp-testreport.sh && run "Full test report" 0 wasp-testreport.sh || _missing wasp-testreport.sh ;;
+    *) return 1 ;;
+  esac
+  # A check declined at its 'yes' prompt, or not installed, has no result.
+  [ -n "$_rc" ] && _g_record "$1.$2" "$_rc"
+  return 0
+}
+
+_g_summary() {
+  clear 2>/dev/null || true
+  printf '%s┌──────────────────────────────────────────────────────────────┐%s\n' "$CYN" "$R"
+  printf '%s│%s  %sWhere this VM stands%s\n' "$CYN" "$R" "$B" "$R"
+  printf '%s└──────────────────────────────────────────────────────────────┘%s\n\n' "$CYN" "$R"
+  _gn=0; _gf=0
+  for _k in 1.a 2.a 2.b 2.c 2.d 3.a 3.b 3.c 4.a 4.b 5.a 5.b 6.a 6.b; do
+    _m=$(_g_mark "$_k")
+    case "$_m" in *✔*) _gn=$((_gn + 1)) ;; *✗*) _gf=$((_gf + 1)) ;; esac
+  done
+  printf '  %s%s passed%s, %s%s failed%s, the rest not run yet.\n\n' "$GRN" "$_gn" "$R" "$RED" "$_gf" "$R"
+  if [ "$_gf" -gt 0 ]; then
+    echo "  Each failed check printed the command that fixes what it found."
+    echo "  Fix those, then press g again: the failures are marked on their step."
+  elif [ "$(_g_mark 6.a)" = "" ]; then
+    echo "  Nothing has failed. Run the commission check (step 6, or c on the"
+    echo "  main menu) before calling this VM ready."
+  else
+    echo "  Nothing has failed. Still owed before you call it proven: the"
+    echo "  off-site restore drill (step 2, d), the only real evidence that"
+    echo "  recovery works."
+  fi
+  echo ""
+  echo "  Type ?N on any menu for what an option does and when to use it."
+  _pause
+}
+
+guided_start() {
+  _gs=1
+  while :; do
+    _g_screen "$_gs"
+    printf '\n  %sletter%s run it   %sEnter%s next step   %sp%s previous   %s1-%s%s jump   %sq%s main menu : ' \
+      "$B" "$R" "$B" "$R" "$B" "$R" "$B" "$GUIDED_STEPS" "$R" "$B" "$R"
+    read -r _gk || return 0
+    case "$_gk" in
+      '')    if [ "$_gs" -ge "$GUIDED_STEPS" ]; then _g_summary; return 0; fi
+             _gs=$((_gs + 1)) ;;
+      p|P)   [ "$_gs" -gt 1 ] && _gs=$((_gs - 1)) ;;
+      q|Q)   return 0 ;;
+      [1-6]) _gs=$_gk ;;
+      [a-zA-Z])
+             _gk=$(printf '%s' "$_gk" | tr 'A-Z' 'a-z')
+             _g_run "$_gs" "$_gk" || { printf '  %sStep %s has no check %s.%s\n' "$YEL" "$_gs" "$_gk" "$R"; _pause; } ;;
+    esac
+  done
 }
 
 # =============================================================================
@@ -2290,6 +3136,8 @@ menu_backup() {
     5) ${RED}[!]${R} Restore from backup          ${DIM}wasp-offsite-backup.sh restore${R}
     6) Self-test (local restore)     ${DIM}wasp-selftest.sh restore-test${R}
    10) Offsite is the hypervisor's   ${DIM}wasp-offsite-backup.sh hypervisor "<where>"${R}
+   11) Backed up by Proxmox (PBS)    ${DIM}wasp-offsite-backup.sh proxmox${R}
+   12) Record a Proxmox restore test ${DIM}wasp-offsite-backup.sh proxmox drill "<what>"${R}
     b) back
 EOF
     _sel backup
@@ -2312,6 +3160,146 @@ EOF
               run "Offsite copies are made at the hypervisor" 1 wasp-offsite-backup.sh hypervisor "$_hv"
             fi
           else _missing wasp-offsite-backup.sh; fi ;;
+      11) _have wasp-offsite-backup.sh && run "Backed up by Proxmox" 1 wasp-offsite-backup.sh proxmox || _missing wasp-offsite-backup.sh ;;
+      12) _have wasp-offsite-backup.sh && run "Record a Proxmox restore test" 0 wasp-offsite-backup.sh proxmox drill || _missing wasp-offsite-backup.sh ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+menu_users() {
+  while :; do
+    _banner
+    cat <<EOF
+
+  ${B}Users: passwords, lockouts and two-factor${R}
+    ${DIM}For "I can't get in". Each one shows the account first, and asks you
+    to confirm who is asking before it changes an administrator.${R}
+
+    1) Administrators, and their two-factor  ${DIM}wasp-users.sh list${R}
+    2) Everyone who can sign in              ${DIM}wasp-users.sh list --all${R}
+    3) One account in full                   ${DIM}wasp-users.sh show <who>${R}
+    4) Reset a password                      ${DIM}wasp-users.sh password <who>${R}
+    5) Unlock someone locked out             ${DIM}wasp-users.sh unlock <who>${R}
+    6) More time to set up two-factor        ${DIM}wasp-users.sh mfa-grace <who>${R}
+    7) ${RED}[!]${R} Lost their two-factor device     ${DIM}wasp-users.sh mfa-reset <who>${R}
+    b) back
+EOF
+    _sel users
+    case "$c" in
+      1) _have wasp-users.sh && run "Administrators" 0 wasp-users.sh list || _missing wasp-users.sh ;;
+      2) _have wasp-users.sh && run "Everyone who can sign in" 0 wasp-users.sh list --all || _missing wasp-users.sh ;;
+      3) _have wasp-users.sh && run "One account" 0 wasp-users.sh show || _missing wasp-users.sh ;;
+      4) _have wasp-users.sh && run "Reset a password" 0 wasp-users.sh password || _missing wasp-users.sh ;;
+      5) _have wasp-users.sh && run "Unlock" 0 wasp-users.sh unlock || _missing wasp-users.sh ;;
+      6) _have wasp-users.sh && run "More time to set up two-factor" 0 wasp-users.sh mfa-grace || _missing wasp-users.sh ;;
+      7) _have wasp-users.sh && run "Remove a lost two-factor device" 0 wasp-users.sh mfa-reset || _missing wasp-users.sh ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+menu_seo() {
+  while :; do
+    _banner
+    cat <<EOF
+
+  ${B}Search engines${R}  ${DIM}page titles are set in each page's "Search & sharing" box${R}
+    1) Check this site                     ${DIM}wasp-seo.sh check${R}
+    2) ${RED}[!]${R} Let search engines index it     ${DIM}wasp-seo.sh indexing on${R}
+    3) Hand an SEO plugin over to WASP     ${DIM}wasp-seo.sh switch${R}
+  ${B}For Google${R}
+    4) Show the business details           ${DIM}wasp-seo.sh business show${R}
+    5) Set the business details            ${DIM}wasp-seo.sh business set${R}
+    6) Front page title and description    ${DIM}wasp-seo.sh home${R}
+  ${B}Redirects${R}
+    7) List redirects                      ${DIM}wasp-seo.sh redirect list${R}
+    8) ${RED}[!]${R} Add a redirect                  ${DIM}wasp-seo.sh redirect add${R}
+    9) ${RED}[!]${R} Remove a redirect               ${DIM}wasp-seo.sh redirect remove${R}
+   10) Bring redirects over from the old plugin ${DIM}wasp-seo.sh redirect import${R}
+    b) back
+EOF
+    _sel seo
+    case "$c" in
+      1) _have wasp-seo.sh && run "Search engine check" 0 wasp-seo.sh check || _missing wasp-seo.sh ;;
+      2) _have wasp-seo.sh && run "Let search engines index the site" 1 wasp-seo.sh indexing on || _missing wasp-seo.sh ;;
+      3) _have wasp-seo.sh && run "Hand the SEO plugin over" 0 wasp-seo.sh switch || _missing wasp-seo.sh ;;
+      4) _have wasp-seo.sh && run "Business details" 0 wasp-seo.sh business show || _missing wasp-seo.sh ;;
+      5) _have wasp-seo.sh && run "Set the business details" 0 wasp-seo.sh business set || _missing wasp-seo.sh ;;
+      6) _have wasp-seo.sh && run "Front page title and description" 0 wasp-seo.sh home || _missing wasp-seo.sh ;;
+      7) _have wasp-seo.sh && run "Redirects" 0 wasp-seo.sh redirect list || _missing wasp-seo.sh ;;
+      8) if _have wasp-seo.sh; then
+           ask "Old path on this site (/old-page)" _rf && ask "Where it goes now (/new-page or https://...)" _rt \
+             && run "Add a redirect" 1 wasp-seo.sh redirect add "$_rf" "$_rt"
+         else _missing wasp-seo.sh; fi ;;
+      9) if _have wasp-seo.sh; then
+           ask "Old path to stop redirecting" _rf && run "Remove a redirect" 1 wasp-seo.sh redirect remove "$_rf"
+         else _missing wasp-seo.sh; fi ;;
+      10) _have wasp-seo.sh && run "Bring redirects over" 0 wasp-seo.sh redirect import || _missing wasp-seo.sh ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+# Umami, asked for here and right after an upgrade (updates 24).
+_umami_setup() {
+  ask "Tracker script URL (https://.../script.js)" _us || return 0
+  ask "Website ID (from Umami)" _ui || return 0
+  printf '  Collect address, only if not the script'"'"'s server (Enter to skip): '
+  read -r _uh
+  if [ -n "$_uh" ]; then
+    run "Umami visitor statistics" 1 wasp-site.sh analytics umami "$_us" "$_ui" --host-url "$_uh"
+  else
+    run "Umami visitor statistics" 1 wasp-site.sh analytics umami "$_us" "$_ui"
+  fi
+}
+
+menu_site() {
+  while :; do
+    _banner
+    cat <<EOF
+
+  ${B}Site options${R}  ${DIM}saved on the VM; nobody can change them from wp-admin${R}
+    1) What is set now                     ${DIM}wasp-site.sh status${R}
+  ${B}Comments${R}
+    2) Turn comments off                   ${DIM}wasp-site.sh comments off${R}
+    3) Turn comments on                    ${DIM}wasp-site.sh comments on${R}
+  ${B}Images${R}
+    4) Save new uploads as WebP            ${DIM}wasp-site.sh webp on${R}
+    5) Keep uploads as JPEG/PNG            ${DIM}wasp-site.sh webp off${R}
+  ${B}Maintenance page${R}
+    6) ${RED}[!]${R} Show visitors the maintenance page ${DIM}wasp-site.sh maintenance on${R}
+    7) Open the site again                 ${DIM}wasp-site.sh maintenance off${R}
+    8) Preview the maintenance page        ${DIM}wasp-site.sh maintenance preview${R}
+  ${B}Visitor statistics${R}
+    9) ${RED}[!]${R} Send statistics to Umami        ${DIM}wasp-site.sh analytics umami${R}
+   10) Stop sending statistics             ${DIM}wasp-site.sh analytics off${R}
+    b) back
+EOF
+    _sel site
+    case "$c" in
+      1) _have wasp-site.sh && run "Site options" 0 wasp-site.sh status || _missing wasp-site.sh ;;
+      2) _have wasp-site.sh && run "Comments off" 0 wasp-site.sh comments off || _missing wasp-site.sh ;;
+      3) _have wasp-site.sh && run "Comments on" 0 wasp-site.sh comments on || _missing wasp-site.sh ;;
+      4) _have wasp-site.sh && run "WebP on" 0 wasp-site.sh webp on || _missing wasp-site.sh ;;
+      5) _have wasp-site.sh && run "WebP off" 0 wasp-site.sh webp off || _missing wasp-site.sh ;;
+      6) if _have wasp-site.sh; then
+           printf '  Message for visitors (Enter for the standard one): '; read -r _mm
+           printf '  Back by: 90m, 2h, 1d or "YYYY-MM-DD HH:MM" (Enter for no time): '; read -r _mu
+           if [ -n "$_mm" ] && [ -n "$_mu" ]; then
+             run "Maintenance page on" 1 wasp-site.sh maintenance on --message "$_mm" --until "$_mu"
+           elif [ -n "$_mm" ]; then
+             run "Maintenance page on" 1 wasp-site.sh maintenance on --message "$_mm"
+           elif [ -n "$_mu" ]; then
+             run "Maintenance page on" 1 wasp-site.sh maintenance on --until "$_mu"
+           else
+             run "Maintenance page on" 1 wasp-site.sh maintenance on
+           fi
+         else _missing wasp-site.sh; fi ;;
+      7) _have wasp-site.sh && run "Maintenance page off" 0 wasp-site.sh maintenance off || _missing wasp-site.sh ;;
+      8) _have wasp-site.sh && run "Preview the maintenance page" 0 wasp-site.sh maintenance preview || _missing wasp-site.sh ;;
+      9) _have wasp-site.sh && _umami_setup || _missing wasp-site.sh ;;
+      10) _have wasp-site.sh && run "Statistics off" 1 wasp-site.sh analytics off || _missing wasp-site.sh ;;
       b|B) return ;;
     esac
   done
@@ -2352,6 +3340,10 @@ menu_security() {
    39) Files accepted from scans     ${DIM}wp-malware-scan.sh accepted${R}
    40) Cross-origin headers          ${DIM}wp-hardening.sh headers status${R}
    41) Hotlink protection on/off     ${DIM}wp-hardening.sh headers hotlink on|off${R}
+   42) SIEM: status and reachability ${DIM}wp-hardening.sh siem-status${R}
+   43) SIEM: allow the manager only  ${DIM}wp-hardening.sh siem-allow <manager IP>${R}
+   44) SIEM: send a test event       ${DIM}wasp-event.sh test${R}
+   45) Where links to other sites go ${DIM}wp-links.sh destinations${R}
     5) Plugin vulnerability scan     ${DIM}wp-plugins.sh vulns${R}
     6) Malware scan (quick)          ${DIM}wp-malware-scan.sh quick${R}
     7) Malware scan (full)           ${DIM}wp-malware-scan.sh full${R}
@@ -2446,6 +3438,20 @@ EOF
               esac
             fi
           else _missing wp-hardening.sh; fi ;;
+      42) _have wp-hardening.sh && run "SIEM status" 0 wp-hardening.sh siem-status || _missing wp-hardening.sh ;;
+      43) if _have wp-hardening.sh; then
+            echo ""
+            echo "  The SIEM manager's IP address (one address, not a name or network)."
+            echo "  Opens tcp/1514-1515 outbound to it and nothing else. Type 'none' to remove."
+            if ask "SIEM manager IP" _sm; then
+              case "$_sm" in
+                none) run "Remove the SIEM manager rule" 1 wp-hardening.sh siem-deny ;;
+                *)    run "Allow the SIEM manager" 1 wp-hardening.sh siem-allow "$_sm" ;;
+              esac
+            fi
+          else _missing wp-hardening.sh; fi ;;
+      44) _have wasp-event.sh && run "SIEM test event" 0 wasp-event.sh test || _missing wasp-event.sh ;;
+      45) _have wp-links.sh && run "Where links to other sites lead now" 0 wp-links.sh destinations || _missing wp-links.sh ;;
       22) _have wp-vuln-cron.sh && run "Weekly security report (sent now)" 0 wp-vuln-cron.sh --digest || _missing wp-vuln-cron.sh ;;
       23) _have wasp-hive-report.sh && run "WASP Hive reporting" 0 wasp-hive-report.sh status || _missing wasp-hive-report.sh ;;
       24) if _have wasp-hive-report.sh; then
@@ -2520,6 +3526,25 @@ EOF
   esac
 }
 
+# After an upgrade: a site with no statistics is offered Umami (10.38), once
+# per upgrade, and pointed at the other site options. Declining changes nothing.
+_after_upgrade() {
+  [ -x "$BIN/wasp-site.sh" ] || return 0
+  case "$("$BIN/wasp-site.sh" analytics status 2>/dev/null)" in
+    "analytics: off"*) : ;;
+    *) return 0 ;;
+  esac
+  echo ""
+  printf '  %sThis site sends no visitor statistics.%s Umami counts visits without\n' "$B" "$R"
+  echo "  cookies or personal data, from your own Umami server or Umami Cloud."
+  printf '  Set it up now? [y/N] : '
+  read -r _yn
+  case "$_yn" in
+    y|Y|yes) _umami_setup ;;
+    *) echo "  Later: main menu 9, Site options (comments, WebP and the maintenance page too)."; _pause ;;
+  esac
+}
+
 menu_updates() {
   while :; do
     _banner
@@ -2557,7 +3582,7 @@ EOF
       # Enter = the newest release from the project (wasp-upgrade.sh fetches and
       # verifies it); a path = a release already on this VM.
       23) _have wasp-upgrade.sh && { _release_arg; if [ -n "$_a" ]; then run "WASP release: verify and plan" 0 wasp-upgrade.sh check "$_a"; else run "The newest WASP release: fetch, verify and plan" 0 wasp-upgrade.sh check; fi; } || _missing wasp-upgrade.sh ;;
-      24) _have wasp-upgrade.sh && { _release_arg; if [ -n "$_a" ]; then run "Upgrade WASP's tools" 1 wasp-upgrade.sh apply "$_a"; else run "Upgrade WASP's tools to the newest release" 1 wasp-upgrade.sh apply; fi; } || _missing wasp-upgrade.sh ;;
+      24) _have wasp-upgrade.sh && { _release_arg; if [ -n "$_a" ]; then run "Upgrade WASP's tools" 1 wasp-upgrade.sh apply "$_a"; else run "Upgrade WASP's tools to the newest release" 1 wasp-upgrade.sh apply; fi; _after_upgrade; } || _missing wasp-upgrade.sh ;;
       25) _have wasp-upgrade.sh && run "WASP version and upgrades" 0 wasp-upgrade.sh status || _missing wasp-upgrade.sh ;;
       26) _have wasp-upgrade.sh && run "Undo the last upgrade" 1 wasp-upgrade.sh rollback || _missing wasp-upgrade.sh ;;
       b|B) return ;;
@@ -2776,6 +3801,9 @@ menu_diagnostics() {
    13) Client mail: status           ${DIM}wp-mail.sh client${R}
    14) Client mail: set up           ${DIM}wp-mail.sh client setup${R}
    15) Client mail: send a test      ${DIM}wp-mail.sh client test <addr>${R}
+   16) Form downloads: what is offered ${DIM}wp-downloads.sh list${R}
+   17) Form downloads: offer a file  ${DIM}wp-downloads.sh add <file>${R}
+   18) Form downloads: prove closed  ${DIM}wp-downloads.sh check${R}
     b) back
 EOF
     _sel diag
@@ -2794,6 +3822,9 @@ EOF
      13) _have wp-mail.sh && run "Client mail" 0 wp-mail.sh client status || _missing wp-mail.sh ;;
      14) _have wp-mail.sh && run "Client mail setup" 1 wp-mail.sh client setup || _missing wp-mail.sh ;;
      15) _have wp-mail.sh && { if ask "Send test to" _a; then run "Client mail test" 0 wp-mail.sh client test "$_a"; fi; } || _missing wp-mail.sh ;;
+     16) _have wp-downloads.sh && run "Form downloads" 0 wp-downloads.sh list || _missing wp-downloads.sh ;;
+     17) _have wp-downloads.sh && { if ask "File to offer (a path on this VM)" _a; then run "Offer a file through a form" 0 wp-downloads.sh add "$_a"; fi; } || _missing wp-downloads.sh ;;
+     18) _have wp-downloads.sh && run "Can a file be had without the form?" 0 wp-downloads.sh check || _missing wp-downloads.sh ;;
      11) if _have wasp-alerts.sh; then
            if ask "on or off" _st && ask "Event (or all)" _ev; then
              case "$_st" in
@@ -2824,11 +3855,14 @@ main() {
     5) Import a site
     6) Diagnostics & forensics
     7) Testing & validation
+    8) Users: passwords & two-factor
+    9) Site options: comments, WebP, maintenance page, statistics
+   10) Search engines: check, business details, redirects
 
     ${DIM}Every action shows the command before it runs. Destructive ones${R}
     ${DIM}are marked ${R}${RED}[!]${R}${DIM} and ask you to type 'yes'.${R}
 
-    ${CYN}g)${R} First time here? ${DIM}guided walkthrough of what to do first${R}
+    ${CYN}g)${R} First time here? ${DIM}step by step: what to check first, run as you go${R}
     ${CYN}c)${R} Commission check ${DIM}is this VM fit to hand over?${R}
 
     ${DIM}Type ${R}${CYN}?N${R}${DIM} for help on any option — what it does, when to${R}
@@ -2836,6 +3870,11 @@ main() {
 
     q) quit
 EOF
+    # A VM upgraded to 10.38 has the site options but has never set them.
+    if _have wasp-site.sh && [ ! -f /home/wpuser/wp/secrets/site.ini ]; then
+      printf '    %sNew:%s 9) Site options: comments, WebP, a maintenance page, Umami statistics
+' "$YEL" "$R"
+    fi
     _sel main
     case "$c" in
       1) menu_health ;;
@@ -2845,6 +3884,9 @@ EOF
       5) menu_import ;;
       6) menu_diagnostics ;;
       7) menu_testing ;;
+      8) menu_users ;;
+      9) menu_site ;;
+      10) menu_seo ;;
       g|G) guided_start ;;
       c|C) commission_check ;;
       q|Q) clear 2>/dev/null || true; exit 0 ;;

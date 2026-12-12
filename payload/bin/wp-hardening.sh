@@ -110,6 +110,7 @@ show_status() {
   echo "          embeds [status|allow <what>|deny <what>|add <directive> <origin>|"
   echo "                  remove <directive> <origin>|mode report|enforce|report [hours]|apply]"
   echo "          headers [status|coop on|off|hotlink on|off|apply|check]"
+  echo "          siem-allow <manager-ip> [ports] | siem-deny | siem-status"
   echo "          crowdsec-whitelist [list|add <ip>|remove <ip>]"
   echo "          cs-doctor | cs-lapi <url> <login> <password>"
   echo "Proxmox:  qm guest exec <VMID> -- /usr/local/bin/wp-hardening.sh status"
@@ -705,6 +706,48 @@ _headers() {
     *) echo "Usage: wp-hardening.sh headers [status|coop on|off|hotlink on|off|apply|check] [--no-restart]" >&2; return 1 ;;
   esac
 }
+
+# ── Security events (10.31) ──────────────────────────────────────────────────
+# Structured events for a SIEM (wasp-event.sh, docs/SIEM.md).
+_ev() { _e="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+        [ -x "$_e" ] && WASP_EVENT_SOURCE=wp-hardening "$_e" "$@" >/dev/null 2>&1; return 0; }
+# Every command that changes what this VM lets in or out, or how it defends
+# itself, is recorded with its outcome: an attacker with root weakening a
+# protection is exactly what a SIEM is there to see, and so is the operator
+# doing it at 3am and forgetting. Recorded by an EXIT trap, so the result is
+# the command's real exit status however it ends. Arguments are recorded for
+# the commands whose arguments are not secret; cti-key and cs-lapi carry a key
+# and a password, so only their names are kept.
+_CFG_CMD=""
+case "${1:-status}" in
+  enable|disable|egress-allow|egress-deny|web-allow|web-deny|security-txt|siem-allow|siem-deny)
+    _CFG_CMD="$*" ;;
+  cti-key|cs-lapi|smtp-repin) _CFG_CMD="$1" ;;
+  crowdsec-whitelist) case "${2:-list}" in add|remove) _CFG_CMD="$*" ;; esac ;;
+  admin-rule) case "${2:-show}" in strict|simple) _CFG_CMD="$*" ;; esac ;;
+  remoteip-fix) case "${2:-}" in --check) ;; *) _CFG_CMD="$*" ;; esac ;;
+  embeds) case "${2:-status}" in allow|deny|add|remove|mode|apply) _CFG_CMD="$*" ;; esac ;;
+  headers) case "${2:-status}" in coop|hotlink|apply) _CFG_CMD="$*" ;; esac ;;
+esac
+_cfg_ev() {
+  _r=$?
+  [ -n "$_CFG_CMD" ] || return 0
+  # Turning a protection off, or opening a way out, rates higher than the rest.
+  case "$_CFG_CMD" in
+    "disable "*|"enable uploads-php"*|"enable debug"*|egress-allow*|web-allow*|siem-allow*|"embeds allow"*|"embeds add"*|"crowdsec-whitelist add"*)
+      _cs=medium ;;
+    *) _cs=low ;;
+  esac
+  if [ "$_r" = 0 ]; then
+    _ev config.change "$_cs" "wp-hardening.sh ${_CFG_CMD}" command="${_CFG_CMD%% *}" args="$_CFG_CMD" result=ok \
+      by="${DOAS_USER:-${SUDO_USER:-root}}"
+  else
+    _ev config.change low "wp-hardening.sh ${_CFG_CMD} (failed, exit ${_r})" command="${_CFG_CMD%% *}" args="$_CFG_CMD" \
+      result=fail rc="$_r" by="${DOAS_USER:-${SUDO_USER:-root}}"
+  fi
+  _CFG_CMD=""
+}
+[ -n "$_CFG_CMD" ] && trap '_cfg_ev' EXIT
 
 case "${1:-status}" in
   embeds) shift; _embeds "$@" ;;
@@ -1700,6 +1743,9 @@ SNIPPET2
         esac
         _bad=$((_bad + 1))
         logger -t wasp-tls "${_n}: $(_tls_line)" 2>/dev/null || true
+        case "$_T_STATE" in expired|untrusted) _tsev=high ;; soon) _tsev=medium ;; *) _tsev=low ;; esac
+        _ev tls.problem "$_tsev" "${_n}: $(_tls_line)" name="$_n" state="$_T_STATE" days="${_T_DAYS:-}" \
+          expires="${_T_END:-}" issuer="${_T_ISS:-}"
         printf '  %s\n    %s\n' "$_n" "$(_tls_line)" >> "$_b"
         [ -n "$_T_END" ] && printf '    expires %s, issuer %s\n' "$_T_END" "${_T_ISS:-unknown}" >> "$_b"
         [ -n "$_subj" ] || case "$_T_STATE" in
@@ -2826,6 +2872,100 @@ SNIPPET2
       echo "✔ ${_proto}/${_port} no longer allowed outbound"
     fi ;;
 
+  siem-allow|siem-deny|siem-status)
+    # ── A SIEM manager, and only it (10.31) ─────────────────────────────────
+    # A Wazuh agent (or any agent speaking plain TLS on its own ports) reaches
+    # its manager on 1514/tcp (events) and 1515/tcp (enrolment). That is not
+    # HTTP, so the Squid egress proxy does not carry it, and under
+    # RESTRICT_EGRESS=1 the output chain drops it. `egress-allow 1514` would
+    # open the PORT to every address on the internet: a compromised site could
+    # then use it to anywhere. This opens it to ONE address, the manager's, as
+    # a single named rule (wasp-fw-rule.sh, tag "siem") that is live at once and
+    # kept across reboots. docs/SIEM.md has the rest of the integration.
+    _sst="${WASP_SIEM_STATE:-/etc/wp-install/siem}"
+    _fw="${FW_RULE:-/usr/local/bin/wasp-fw-rule.sh}"
+    case "$1" in
+      siem-allow)
+        _sip="${2:-}"; _spt="${3:-1514-1515}"
+        _v4ok=0
+        case "$_sip" in
+          *[!0-9.]*|*..*|.*|*.|'') ;;
+          *) _v4ok=1
+             _o=$(printf '%s' "$_sip" | tr '.' ' ')
+             set -- $_o
+             [ $# = 4 ] || _v4ok=0
+             for _q in "$@"; do [ "$_q" -le 255 ] 2>/dev/null || _v4ok=0; done ;;
+        esac
+        if [ "$_v4ok" != 1 ]; then
+          echo "Usage: wp-hardening.sh siem-allow <manager IPv4 address> [port|port-port]" >&2
+          echo "  One address, not a network or a name: the point is that nothing else is reachable." >&2
+          exit 1
+        fi
+        case "$_sip" in
+          0.*|127.*|255.255.255.255|10.89.*)
+            echo "✗ ${_sip} cannot be a SIEM manager (unspecified, loopback, broadcast, or this VM's own container network)." >&2
+            exit 1 ;;
+        esac
+        case "$_spt" in
+          *[!0-9-]*|-*|*-|*-*-*|'') echo "Ports: one port or a range such as 1514-1515" >&2; exit 1 ;;
+        esac
+        for _p in $(printf '%s' "$_spt" | tr '-' ' '); do
+          [ "$_p" -ge 1 ] && [ "$_p" -le 65535 ] || { echo "Ports must be 1-65535" >&2; exit 1; }
+        done
+        [ -x "$_fw" ] || { echo "✗ ${_fw} is missing: this VM needs the 10.13 firewall helper." >&2; exit 1; }
+        "$_fw" add siem output ip daddr "$_sip" tcp dport "$_spt" accept || exit 1
+        mkdir -p "$(dirname "$_sst")"
+        { printf 'MANAGER=%s\n' "$_sip"; printf 'PORTS=%s\n' "$_spt"
+          printf 'SINCE=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > "$_sst"
+        chmod 644 "$_sst"
+        echo "✔ tcp/${_spt} allowed outbound to ${_sip} only"
+        [ "${RESTRICT_EGRESS:-0}" = 1 ] \
+          || echo "  Outbound is not restricted on this VM (RESTRICT_EGRESS=0); the rule is kept for when it is."
+        echo "  The network firewall in front of this VM needs the same rule."
+        echo "  Check it end to end:  wp-hardening.sh siem-status" ;;
+      siem-deny)
+        [ -x "$_fw" ] && "$_fw" del siem >/dev/null 2>&1
+        rm -f "$_sst"
+        echo "✔ The SIEM manager rule is removed; tcp/1514-1515 is blocked outbound again under RESTRICT_EGRESS=1." ;;
+      siem-status)
+        echo ""
+        echo "SIEM — what this VM sends, and whether it gets there"
+        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        _sm=$(sed -n 's/^MANAGER=//p' "$_sst" 2>/dev/null | head -1)
+        _sp=$(sed -n 's/^PORTS=//p' "$_sst" 2>/dev/null | head -1)
+        if [ -n "$_sm" ]; then
+          echo "  Manager   : ${_sm}  tcp/${_sp:-1514-1515}  (since $(sed -n 's/^SINCE=//p' "$_sst" | head -1))"
+          if nft list chain inet filter output 2>/dev/null | grep -q 'comment "wasp:siem"'; then
+            echo "  Firewall  : rule wasp:siem is live"
+          elif [ "${RESTRICT_EGRESS:-0}" = 1 ]; then
+            echo "  Firewall  : ✗ the rule is NOT in the live ruleset — re-run: wp-hardening.sh siem-allow ${_sm}"
+          else
+            echo "  Firewall  : outbound not restricted (RESTRICT_EGRESS=0)"
+          fi
+          for _p in 1514 1515; do
+            if command -v nc >/dev/null 2>&1; then
+              if nc -z -w 5 "$_sm" "$_p" >/dev/null 2>&1; then echo "  Reach     : ${_sm}:${_p} answers"
+              else echo "  Reach     : ✗ ${_sm}:${_p} does not answer (network firewall, or the manager is down)"; fi
+            fi
+          done
+        else
+          echo "  Manager   : none set — wp-hardening.sh siem-allow <manager IP>"
+        fi
+        _ag=$(podman ps -a --filter name=wazuh-agent --format '{{.Names}} {{.Status}}' 2>/dev/null | head -1)
+        echo "  Agent     : ${_ag:-no wazuh-agent container on this VM}"
+        _el="${WASP_EVENT_LOG:-/home/wpuser/wp/logs/wasp-events.log}"
+        if [ -f "$_el" ]; then
+          _eln=$(grep -c . "$_el" 2>/dev/null) || _eln=0
+          echo "  Events    : ${_el} (${_eln} line(s) since rotation)"
+          echo "              last: $(tail -1 "$_el" 2>/dev/null | cut -c1-90)"
+        else
+          echo "  Events    : no event log yet — wasp-event.sh test"
+        fi
+        echo ""
+        echo "  Send a test event the SIEM should show:  wasp-event.sh test"
+        echo "  What each event means:                   docs/SIEM.md" ;;
+    esac ;;
+
   check-expiry)
     # Called every 15 min from cron (payload/cron/wordpress-vm.cron). Not a
     # user-facing command, but harmless if run by hand. No-ops silently
@@ -2841,6 +2981,8 @@ SNIPPET2
       if [ "$age" -ge "$UPLOADS_PHP_MAX_OPEN_SECS" ]; then
         echo "wp-hardening: uploads-php was open ${age}s (limit ${UPLOADS_PHP_MAX_OPEN_SECS}s) — auto re-blocking" | logger -t wp-hardening
         disable_feature uploads-php >/dev/null 2>&1 || true
+        _ev config.change low "uploads-php re-blocked automatically after ${age}s open" command=auto-reblock \
+          args="uploads-php" result=ok by=cron
       fi
     fi ;;
   trivy-scan)

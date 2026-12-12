@@ -21,6 +21,14 @@
 #                                               remove named spam: preview first,
 #                                               then --apply (evidence saved and a
 #                                               database backup taken first)
+#   wp-links.sh destinations [--json] [--notify] where links to OTHER sites lead
+#                                               now: a domain that lapsed and was
+#                                               bought for gambling or adult
+#                                               content, or no longer exists
+#   wp-links.sh destinations --export           the list, for linkcheck.py on a
+#                                               workstation
+#   wp-links.sh destinations --flag DOMAIN      mark a domain to remove (one you
+#                                               found yourself) | --unflag DOMAIN
 #
 # WHY
 #
@@ -41,6 +49,35 @@
 # command for checking them from a workstation is printed instead.
 # One page a second by default, and never the login, admin or API paths: the
 # proxy's own crawler detection should not ban this VM for checking its site.
+#
+# DESTINATIONS (10.34). One school site in four links somewhere it never meant
+# to: a church, a club or a supplier let its domain lapse, and whoever bought it
+# serves gambling or pornography at the old address. Nothing on the site
+# changed, so no scan of the site sees it; the spam check judges a link by the
+# domain's name, and "stmarys-church" is a fine name. This asks where each
+# linked domain leads NOW, three ways:
+#   - Cloudflare's family resolver (1.1.1.3) blocks adult and malware domains;
+#     1.1.1.2 blocks malware only, which tells the two apart. Plain DNS on
+#     port 53, which this VM may already send anywhere: nothing is opened.
+#     Only trusted when its own test name (nudity.testcategory.com) comes back
+#     blocked: a firewall that answers DNS itself would make every domain look
+#     clean, so then the filter is reported as unavailable, never as clean.
+#   - The public resolver says when a domain no longer resolves (lapsed, on
+#     hold, deleted: whoever gets it next gets the link), trusted only when it
+#     resolves a name that certainly exists. It also gives each domain's
+#     nameservers (10.35): a parking or domain-sale service's, or a
+#     registrar's "expired" service, means nobody's site is there. This is
+#     what sees a domain a registrar sold before deleting it -- GoDaddy
+#     auctions lapsed domains that way, and the registration date never
+#     changes -- wherever the domain's DNS was hosted.
+#   - The WASP Hive, if this VM reports to one with LINKCHECK=1, asks the
+#     registry when each domain was last registered, opens its page and reads
+#     what it is, and keeps what it first saw: a domain registered again after
+#     the page linked to it has a new owner. The VM sends its list once a day
+#     and gets the verdicts back with the next report. The page check is what
+#     sees gambling: Cloudflare's filter does not class it.
+# A finding names the page, the words linked and the fix; the fix removes the
+# link wherever it is stored and keeps the words around it.
 # =============================================================================
 set -u
 if [ "$(id -u)" -ne 0 ]; then
@@ -58,11 +95,77 @@ CLEANER_DIR="${WASP_PHP_TOOLS:-${PAYLOAD}/php-tools}"
 WP_PLUGINS="${WASP_WP_PLUGINS:-/usr/local/bin/wp-plugins.sh}"
 DB_BACKUP="${WASP_DB_BACKUP:-/usr/local/bin/wp-db-backup.sh}"
 EVIDENCE="${WASP_EVIDENCE_DIR:-/var/lib/wasp/evidence}"
+LINKS_STATE="${WASP_LINKS_STATE:-/var/lib/wasp-links}"
+DNS_FAMILY="${WASP_DNS_FAMILY:-1.1.1.3}"
+DNS_SECURITY="${WASP_DNS_SECURITY:-1.1.1.2}"
+DNS_PUBLIC="${WASP_DNS_PUBLIC:-1.1.1.1}"
+DNS_CANARY="${WASP_DNS_CANARY:-nudity.testcategory.com}"
+DNS_KNOWN="${WASP_DNS_KNOWN:-cloudflare.com}"
+# Nameservers of parking and domain-sale services (GoDaddy's NameFind and
+# Afternic among them), matched on the nameserver's own domain. Add more with
+# WASP_PARKING_NS_EXTRA="one.example two.example".
+PARKING_NS="sedoparking.com bodis.com parkingcrew.net above.com namefind.com dan.com afternic.com hugedomains.com parklogic.com domainmarket.com undeveloped.com uniregistrymarket.link parkingspa.com dnparking.com ${WASP_PARKING_NS_EXTRA:-}"
 
 _ok()   { printf '  \033[32m✔\033[0m  %s\n' "$1"; }
 _bad()  { printf '  \033[31m✗\033[0m  %s\n' "$1"; }
 _warn() { printf '  \033[33m⚠\033[0m  %s\n' "$1"; }
 _note() { printf '     %s\n' "$1"; }
+
+_ev() { _e="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+        [ -x "$_e" ] && WASP_EVENT_SOURCE=wp-links "$_e" "$@" >/dev/null 2>&1; return 0; }
+
+# One DNS question to one server: ok | blocked (0.0.0.0 or ::) | nx | fail.
+# BusyBox nslookup on the VM; bind's has the same answer lines. Only the lines
+# after "Name:" are answers (the first Address: is the server's own).
+_dns() { # server name
+  if command -v timeout >/dev/null 2>&1; then
+    _dq=$(timeout 8 nslookup -type=a "$2" "$1" 2>&1)
+  else
+    _dq=$(nslookup -type=a "$2" "$1" 2>&1)
+  fi
+  printf '%s\n' "$_dq" | awk '
+    /NXDOMAIN|[Nn]on-existent domain/ { nx = 1 }
+    /^Name:/ { ans = 1; next }
+    ans && /^Address/ { sub(/^Address( [0-9]+)?:[ \t]*/, ""); split($0, f, /[ \t#]/)
+                        if (f[1] == "0.0.0.0" || f[1] == "::") b = 1; else if (f[1] != "") ok = 1 }
+    END { if (b) print "blocked"; else if (ok) print "ok"; else if (nx) print "nx"; else print "fail" }'
+}
+
+# A domain's nameservers, one per line, lower case, no trailing dot. A name
+# with none of its own (www.church.example) is asked about its parent.
+_nsrv() { # server domain
+  _nd=$2
+  for _try in 1 2; do
+    if command -v timeout >/dev/null 2>&1; then
+      _nq=$(timeout 8 nslookup -type=ns "$_nd" "$1" 2>&1)
+    else
+      _nq=$(nslookup -type=ns "$_nd" "$1" 2>&1)
+    fi
+    _nl=$(printf '%s\n' "$_nq" | sed -n 's/.*nameserver = \([^ ]*\).*/\1/p' | tr 'A-Z' 'a-z' | sed 's/\.$//')
+    [ -n "$_nl" ] && { printf '%s\n' "$_nl"; return 0; }
+    case "${_nd#*.}" in *.*) _nd=${_nd#*.} ;; *) return 0 ;; esac
+  done
+}
+
+# parked:<ns> | expired:<ns> | -   for one domain's nameservers.
+_ns_kind() { # nameservers (newline-separated)
+  for _n in $1; do
+    for _p in $PARKING_NS; do
+      case "$_n" in "$_p"|*."$_p") echo "parked:$_n"; return 0 ;; esac
+    done
+    case "$_n" in *expired*|*pendingrenewal*|*pendingdelet*|*renewyourname*|*suspended*|hold.*|*.hold.*)
+      echo "expired:$_n"; return 0 ;; esac
+  done
+  echo -
+}
+
+# Domains this VM will let `clean --links` remove although their NAME is not
+# spam: what `destinations` flagged on its last run, and what an operator
+# marked with --flag.
+_flagged_ok() { # domain
+  grep -qxF "$1" "$LINKS_STATE/flagged" 2>/dev/null && return 0
+  cut -f1 "$LINKS_STATE/flagged-by-hand" 2>/dev/null | grep -qxF "$1"
+}
 
 _alert_on() { # alerts.ini key; on unless explicitly off
   [ -r "$ALERTS_INI" ] || return 0
@@ -347,7 +450,17 @@ clean)
   # Arguments for the cleaner, one per line (a title may hold spaces).
   _al=""; _add() { _al="${_al}${_al:+
 }$1"; }
-  [ -n "$_lk" ] && _add "links=${_lk}"
+  if [ -n "$_lk" ]; then
+    _add "links=${_lk}"
+    # 10.34: a domain `destinations` flagged (a lapsed church domain now a
+    # casino) does not read as spam by its name; the cleaner takes it when
+    # this VM vouches for it.
+    _fl=""
+    for _d in $(printf '%s' "$_lk" | tr ',' ' '); do
+      _flagged_ok "$_d" && _fl="${_fl}${_fl:+,}${_d}"
+    done
+    [ -n "$_fl" ] && _add "flagged=${_fl}"
+  fi
   [ -n "$_w" ] && _add "widgets=${_w}"
   [ -n "$_tr" ] && _add "trash=${_tr}"
   [ -n "$_titles" ] && _add "$_titles"
@@ -409,7 +522,194 @@ clean)
   [ "$_src" = 0 ] || exit 1
   exit 0 ;;
 
+# ── destinations ─────────────────────────────────────────────────────────────
+destinations)
+  shift
+  _notify=0; _json=0; _export=0; _flag=""; _unflag=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --notify) _notify=1; shift ;;
+      --json)   _json=1; shift ;;
+      --export) _export=1; shift ;;
+      --flag|--unflag)
+        _d=$(printf '%s' "${2:-}" | tr 'A-Z' 'a-z')
+        case "$_d" in *.*) : ;; *) _bad "$1 takes one domain, e.g. $1 stmarys-church.example"; exit 1 ;; esac
+        case "$_d" in *[!a-z0-9.-]*|.*|*.|*..*) _bad "$1 takes one domain, e.g. $1 stmarys-church.example"; exit 1 ;; esac
+        [ "$1" = --flag ] && _flag=$_d || _unflag=$_d
+        shift 2 ;;
+      *) echo "Unknown option: $1" >&2; exit 1 ;;
+    esac
+  done
+  ( umask 077; mkdir -p "$LINKS_STATE" ) && chmod 700 "$LINKS_STATE" || { _bad "Cannot create ${LINKS_STATE}"; exit 2; }
+  if [ -n "$_flag" ]; then
+    _by="${DOAS_USER:-${SUDO_USER:-root}}"
+    _flagged_ok "$_flag" || printf '%s\t%s\t%s\n' "$_flag" "$(date +%s)" "$_by" >> "$LINKS_STATE/flagged-by-hand"
+    logger -t wp-links "destination flagged by ${_by}: ${_flag}" 2>/dev/null
+    _ev links.flagged info "Link destination marked for removal by an operator" domain="$_flag" by="$_by"
+    _ok "${_flag} is marked for removal."
+    _note "See every link to it:   doas wp-links.sh clean --links ${_flag}"
+    _note "Then remove them:       doas wp-links.sh clean --links ${_flag} --apply"
+    exit 0
+  fi
+  if [ -n "$_unflag" ]; then
+    if [ -f "$LINKS_STATE/flagged-by-hand" ]; then
+      awk -F '\t' -v d="$_unflag" '$1 != d' "$LINKS_STATE/flagged-by-hand" > "$LINKS_STATE/flagged-by-hand.new" \
+        && mv "$LINKS_STATE/flagged-by-hand.new" "$LINKS_STATE/flagged-by-hand"
+    fi
+    _ok "${_unflag} is no longer marked by hand."
+    exit 0
+  fi
+  command -v jq >/dev/null 2>&1 || { _bad "jq is required: apk add jq"; exit 2; }
+  [ -r "$SCANNER" ] || { _bad "Content scanner not found: ${SCANNER}"; exit 2; }
+
+  # 1. Every other site the content links to, with where and since when.
+  W=$(mktemp -d) || exit 2
+  trap 'rm -rf "$W"' EXIT
+  _rc=0
+  podman exec -i --user www-data wordpress php -d display_errors=stderr -d memory_limit=512M -- --outbound \
+    < "$SCANNER" > "$W/inv.json" 2> "$W/inv.err" || _rc=$?
+  if [ "$_rc" -ne 0 ] || ! jq -e '(.domains | type) == "array"' "$W/inv.json" >/dev/null 2>&1; then
+    _bad "The content scan did not run (exit ${_rc}):"
+    sed 's/^/       /' "$W/inv.err" | head -5 >&2
+    _note "Is WordPress running?  doas podman ps"
+    exit 2
+  fi
+  ( umask 077; cp "$W/inv.json" "$LINKS_STATE/inventory.json" )
+  if [ "$_export" = 1 ]; then
+    cat "$W/inv.json"
+    exit 0
+  fi
+  _n=$(jq '.domains | length' "$W/inv.json")
+
+  # 2. DNS. The filters' own test names say whether their answers mean anything.
+  _fam=unavailable; [ "$(_dns "$DNS_FAMILY" "$DNS_CANARY")" = blocked ] && _fam=usable
+  _pub=unavailable
+  if [ "$(_dns "$DNS_PUBLIC" "$DNS_KNOWN")" = ok ] && [ "$(_dns "$DNS_PUBLIC" "$DNS_CANARY")" = ok ]; then _pub=usable; fi
+  : > "$W/dns.tsv"
+  jq -r '.domains[].domain' "$W/inv.json" | while IFS= read -r _d; do
+    _f=-; _p=-; _k=-
+    if [ "$_fam" = usable ]; then
+      _f=$(_dns "$DNS_FAMILY" "$_d")
+      if [ "$_f" = blocked ]; then
+        [ "$(_dns "$DNS_SECURITY" "$_d")" = blocked ] && _f=malware || _f=adult
+      fi
+    fi
+    if [ "$_pub" = usable ]; then
+      _p=$(_dns "$DNS_PUBLIC" "$_d")
+      _k=$(_ns_kind "$(_nsrv "$DNS_PUBLIC" "$_d")")
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$_d" "$_f" "$_p" "$_k" >> "$W/dns.tsv"
+  done
+
+  # 3. The Hive's verdicts, from the last report it answered (wasp-hive-report.sh).
+  _hv="$LINKS_STATE/hive-verdicts.json"
+  jq -e 'type == "object"' "$_hv" >/dev/null 2>&1 || _hv=/dev/null
+
+  # 4. One record per domain with a finding, joined to where it is linked.
+  jq -n --slurpfile inv "$W/inv.json" --rawfile dns "$W/dns.tsv" --slurpfile hv "$_hv" \
+        --arg fam "$_fam" --arg pub "$_pub" --argjson now "$(date +%s)" '
+    ($inv[0]) as $i | (($hv[0]) // {}) as $h
+    | ($i.domains | map({key: .domain, value: .}) | from_entries) as $by
+    | ($dns | split("\n") | map(select(length > 0) | split("\t") | {d: .[0], f: .[1], p: .[2], k: (.[3] // "-")})) as $rows
+    | ([$rows[] | . as $r
+        | [ (if $r.f == "adult" then "Cloudflare'"'"'s family filter blocks it as adult content" else empty end),
+            (if $r.f == "malware" then "Cloudflare blocks it as malware or phishing" else empty end),
+            (if $r.p == "nx" then "the domain no longer resolves: it lapsed, is on hold or was deleted, and whoever gets it next gets this link" else empty end),
+            (if ($r.k | startswith("parked:")) then "its DNS is run by a domain parking or sale service (" + ($r.k | ltrimstr("parked:")) + "): nobody'"'"'s site is there now" else empty end),
+            (if ($r.k | startswith("expired:")) then "its DNS points at the registrar'"'"'s expired-domain service (" + ($r.k | ltrimstr("expired:")) + "): it has lapsed" else empty end) ]
+        | select(length > 0) | {domain: $r.d, level: "bad", reasons: .}]
+       + [($h.bad // [])[] | {domain: .domain, level: "bad", reasons: (.reasons // []), title: (.title // ""), final_url: (.final_url // "")}]
+       + [($h.look // [])[] | {domain: .domain, level: "look", reasons: (.reasons // []), title: (.title // ""), final_url: (.final_url // "")}])
+      as $all
+    | ($all | map(select($by[.domain] != null)) | group_by(.domain)
+        | map({domain: .[0].domain,
+               level: (if any(.[]; .level == "bad") then "bad" else "look" end),
+               reasons: ([.[].reasons[]] | unique),
+               title: ([.[].title // empty | select(. != "")] | first // ""),
+               final_url: ([.[].final_url // empty | select(. != "")] | first // "")}
+             + ($by[.[0].domain] | {text, where, url, id, linked_by, count}))
+        | sort_by(.level != "bad", .domain)) as $f
+    | {at: $now, site: ($i.site // ""), domains: ($i.domains | length),
+       filter: {family: $fam, public: $pub},
+       hive: (if $h == {} then {connected: false}
+              else {connected: true, enabled: ($h.enabled // false), at: ($h.at // 0),
+                    checked: ($h.checked // 0), pending: ($h.pending // 0)} end),
+       flagged: $f}' > "$W/dest.json" || { _bad "Could not combine the results"; exit 2; }
+  ( umask 077; cp "$W/dest.json" "$LINKS_STATE/destinations.json" )
+  jq -r '.flagged[] | select(.level == "bad") | .domain' "$W/dest.json" > "$W/flagged"
+  _nbad=$(grep -c . "$W/flagged") || _nbad=0
+  _nlook=$(jq '[.flagged[] | select(.level == "look")] | length' "$W/dest.json")
+
+  # Newly flagged since the last run: one event each for a SIEM.
+  _new=$(grep -vxF -f "$LINKS_STATE/flagged" "$W/flagged" 2>/dev/null) || _new=""
+  [ -f "$LINKS_STATE/flagged" ] || _new=$(cat "$W/flagged")
+  printf '%s\n' "$_new" | head -20 | while IFS= read -r _d; do
+    [ -n "$_d" ] || continue
+    _why=$(jq -r --arg d "$_d" '.flagged[] | select(.domain == $d) | .reasons | join("; ")' "$W/dest.json")
+    _wh=$(jq -r --arg d "$_d" '.flagged[] | select(.domain == $d) | .where' "$W/dest.json")
+    _ev links.destination medium "A link on the site leads somewhere it should not" domain="$_d" reasons="$_why" where="$_wh"
+  done
+  ( umask 077; cp "$W/flagged" "$LINKS_STATE/flagged" )
+
+  # 5. Say it.
+  jq -r --arg fam "$_fam" --arg pub "$_pub" '
+    def when: if (.linked_by // 0) > 0 then " (on the page since " + (.linked_by | strftime("%Y-%m-%d")) + " or earlier)" else "" end;
+    .flagged[] |
+    (if .level == "bad" then "B " else "L " end) + .domain,
+    ". " + (if (.text // "") != "" then "linked as \u201c" + .text + "\u201d" else "linked" end) + " on " + (.where // "?") + (if (.id // 0) > 0 then " (ID " + (.id | tostring) + ")" else "" end) + when,
+    ". " + (.url // ""),
+    (.reasons[] | ". why: " + .),
+    (if (.title // "") != "" then ". the page there now: \u201c" + .title + "\u201d" + (if (.final_url // "") != "" then " (" + .final_url + ")" else "" end) else empty end),
+    ". fix: doas wp-links.sh clean --links " + .domain + "   (preview; then add --apply)"
+  ' "$W/dest.json" > "$W/text"
+  _hc=$(jq -r 'if .hive.connected then (if .hive.enabled then "checked by the Hive: \(.hive.checked) of \(.domains), \(.hive.pending) waiting" else "the Hive does not check links (LINKCHECK=1 in hive.conf turns it on)" end) else "no Hive verdicts (registry and page checks need a Hive with LINKCHECK=1)" end' "$W/dest.json")
+  if [ "$_json" = 1 ]; then
+    cat "$W/dest.json"
+  elif [ "$_notify" = 1 ]; then
+    logger -t wp-links "destinations: ${_n} domain(s), ${_nbad} to remove, ${_nlook} to look at" 2>/dev/null
+    if [ "$_nbad" -gt 0 ] && _alert_on link_destinations && [ -x "$NOTIFY" ]; then
+      _b=$(mktemp)
+      { echo "Links on this site lead somewhere they should not."
+        echo "The pages did not change: the sites they link to did. A domain that lapsed"
+        echo "and was bought by someone else now serves their content at the old link."
+        echo ""
+        awk '/^B / { on = 1; print ""; print "  " substr($0, 3); next } /^L / { on = 0; next } on { print "    " substr($0, 3) }' "$W/text"
+        echo ""
+        echo "Removing a link keeps the words around it. On the VM:  doas wp-links.sh destinations"; } > "$_b"
+      # Weekly at most for the same list; a new domain changes the list and is sent at once.
+      NOTIFY_COOLDOWN_HOURS=168 \
+      NOTIFY_EMAIL="$(sed -n 's/^[[:space:]]*to[[:space:]]*=[[:space:]]*//p' "$ALERTS_INI" 2>/dev/null | head -1)" \
+        "$NOTIFY" wp-link-destinations "Links on the site now lead to gambling, adult or abandoned domains" "$_b" >/dev/null 2>&1
+      rm -f "$_b"
+    fi
+  else
+    echo ""
+    echo "Where this site's links to other sites lead now"
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    _note "${_n} other domain(s) linked from the content"
+    [ "$_fam" = usable ] && _note "family filter (${DNS_FAMILY}): asked about each" \
+      || _warn "Family filter not usable: ${DNS_FAMILY} did not block its own test name. A firewall may answer DNS itself; adult and malware domains are NOT checked this way."
+    [ "$_pub" = usable ] || _warn "Public DNS (${DNS_PUBLIC}) not usable: domains that no longer exist are not checked."
+    _note "$_hc"
+    echo ""
+    if [ "$_nbad" = 0 ] && [ "$_nlook" = 0 ]; then
+      _ok "No link leads anywhere it should not, as far as these checks see."
+    else
+      while IFS= read -r _l; do
+        case "$_l" in
+          "B "*) echo ""; _bad "${_l#B }" ;;
+          "L "*) echo ""; _warn "${_l#L } — look at it" ;;
+          *)     _note "${_l#. }" ;;
+        esac
+      done < "$W/text"
+    fi
+    echo ""
+    _note "From a workstation (registry and page checks without a Hive):"
+    _note "  doas wp-links.sh destinations --export > links.json; python3 hive/linkcheck.py links.json"
+  fi
+  [ "$_nbad" = 0 ] && exit 0 || exit 1 ;;
+
 *)
-  sed -n '4,20p' "$0"
+  sed -n '4,31p' "$0"
   exit 1 ;;
 esac

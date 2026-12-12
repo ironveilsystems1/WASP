@@ -336,6 +336,53 @@ _wp() {
     "$WPCLI_IMAGE" wp --path=/var/www/html "$@"
 }
 
+# The wasp_integrity syslog line (SIEM CONTRACT, below) and, since 10.31, the
+# same result as an event: integrity.check, its key=value pairs as fields.
+_integrity() {  # crit|notice|info "result=... component=... ..."
+  logger -t wasp-integrity -p "auth.$1" "wasp_integrity $2" 2>/dev/null || true
+  case "$1" in crit) _isv=high ;; notice) _isv=low ;; *) _isv=info ;; esac
+  # shellcheck disable=SC2086
+  _ev integrity.check "$_isv" "Integrity check: $2" $2
+  return 0
+}
+
+# ── Update window (10.31) ─────────────────────────────────────────────────────
+# An update rewrites plugin, theme or core files, which is exactly what a SIEM's
+# file-integrity monitoring exists to report. update phase=start and phase=end
+# bracket the change, and the end event names what changed from which version to
+# which, so a file-change alert can be matched to the update that explains it
+# instead of being dismissed by habit. See docs/SIEM.md.
+_update_run() {  # plugin|theme|core [wp-cli update arguments]
+  _uk="$1"; shift
+  # Not running: let _wp say so and stop, before anything is recorded.
+  podman ps --filter 'name=^wordpress$' --filter status=running --format '{{.Names}}' 2>/dev/null \
+    | grep -qx wordpress || _wp cli version
+  _ub=$(mktemp); _ua=$(mktemp)
+  ( _update_versions "$_uk" ) > "$_ub"
+  _ev update info "Update started: ${_uk}s ${*:-}" phase=start component="$_uk" targets="${*:-all}" window_secs=1800
+  _urc=0
+  if [ "$_uk" = core ]; then _wp core update || _urc=$?; else _wp "$_uk" update "$@" || _urc=$?; fi
+  ( _update_versions "$_uk" ) > "$_ua"
+  _uch=$(awk -F, 'NR==FNR { b[$1] = $2; next }
+                  !($1 in b) { printf "%s%s:new>%s", s, $1, $2; s = " "; next }
+                  b[$1] != $2 { printf "%s%s:%s>%s", s, $1, b[$1], $2; s = " " }' "$_ub" "$_ua")
+  rm -f "$_ub" "$_ua"
+  if [ "$_urc" = 0 ]; then
+    _ev update info "Update finished: ${_uk}s${_uch:+ — ${_uch}}" phase=end component="$_uk" result=ok changed="$_uch"
+  else
+    _ev update medium "Update FAILED (exit ${_urc}): ${_uk}s${_uch:+ — ${_uch}}" phase=end component="$_uk" result=fail rc="$_urc" changed="$_uch"
+  fi
+  return 0
+}
+_update_versions() {  # kind -> "slug,version" lines
+  if [ "$1" = core ]; then
+    printf 'wordpress,%s\n' "$(_wp core version 2>/dev/null | tr -d '\r' | head -1)"
+  else
+    _wp "$1" list --fields=name,version --format=csv 2>/dev/null | tr -d '\r' | sed 1d
+  fi
+  return 0
+}
+
 show_status() {
   echo ""
   echo "WordPress — core / plugin / theme update status"
@@ -453,6 +500,11 @@ _kev_match() {
 }
 
 # Severity unknown is not severity low: LOW is the one band the daily alert drops.
+# 10.31: structured events for a SIEM (docs/SIEM.md). Only for a scan of this
+# site: a staged inventory (wp-import.sh) is not what is running.
+_ev() { _e="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+        [ -x "$_e" ] && WASP_EVENT_SOURCE=wp-plugins "$_e" "$@" >/dev/null 2>&1; return 0; }
+
 _sev_label() {  # score letter
   case "${1%%.*}" in
     9|10) echo CRITICAL; return 0 ;;
@@ -502,6 +554,12 @@ _finding() {  # slug version title cve score letter unfixed fix
     printf '        fix: %s\n' "$8"
   fi
   echo "$1" >> "$VULN_CACHE/.hits.$$"
+  if [ -z "${_inv_file:-}" ] && { [ -n "$_kx" ] || [ "$_lab" = CRITICAL ] || [ "$_lab" = HIGH ]; }; then
+    _evl=$(printf '%s' "$_lab" | tr 'A-Z' 'a-z'); [ -n "$_kx" ] && _evl=critical
+    _ev vuln.finding "$_evl" "${1} ${2}: ${3}" component="$1" version="$2" cve="$4" cvss="$5" \
+      exploited="$([ -n "$_kx" ] && echo yes || echo no)" kev_date="${_kx%%|*}" \
+      fix="$([ "$7" = 1 ] && echo none || printf '%s' "$8")"
+  fi
   return 0
 }
 
@@ -919,6 +977,11 @@ $(_wp theme list --fields=name,version,status --format=csv 2>/dev/null \
     echo "  This scan is NOT a clean result. It could not check everything."
   fi
   if [ -z "$_inv_file" ]; then
+    _nk=0; [ -s "$VULN_CACHE/.kev.$$" ] && { _nk=$(sort -u "$VULN_CACHE/.kev.$$" | grep -c .) || _nk=0; }
+    if [ "$_nk" -gt 0 ]; then _evs=critical; elif [ "${_hits:-0}" -gt 0 ]; then _evs=medium
+    elif [ "$_end" != 0 ]; then _evs=low; else _evs=info; fi
+    _ev vuln.scan "$_evs" "Vulnerability scan: ${_hits:-0} vulnerable component(s), ${_nk} actively exploited$([ "$_end" = 0 ] || echo ', INCOMPLETE')" \
+      vulnerable="${_hits:-0}" exploited="$_nk" result="$([ "$_end" = 0 ] && echo complete || echo incomplete)" reason="$_reason"
     {
       printf 'at=%s\n' "$(date +%s)"
       [ "$_end" = 0 ] && printf 'result=complete\n' || printf 'result=incomplete\n'
@@ -1007,7 +1070,7 @@ do_verify() {
     echo "         A modified core file is either a bad update or a backdoor."
     echo "         Compare before assuming the worst:  doas wp-malware-scan.sh core"
     _findings=$((_findings+1))
-    logger -t wasp-integrity -p auth.crit "wasp_integrity result=FAIL component=core reason=checksum_mismatch" 2>/dev/null || true
+    _integrity crit "result=FAIL component=core reason=checksum_mismatch"
   fi
 
   # ── Plugins ───────────────────────────────────────────────────────────────
@@ -1042,14 +1105,14 @@ do_verify() {
     echo "         ${_tot} total. Treating that as a failure rather than"
     echo "         assuming the silence is benign."
     _findings=$((_findings+1))
-    logger -t wasp-integrity -p auth.crit "wasp_integrity result=FAIL component=plugins reason=unaccounted count=${_unaccounted} total=${_tot}" 2>/dev/null || true
+    _integrity crit "result=FAIL component=plugins reason=unaccounted count=${_unaccounted} total=${_tot}"
   fi
 
   if [ "${_mismatch:-0}" -gt 0 ]; then
     echo "  [FAIL] ${_mismatch} plugin file(s) do NOT match published checksums"
     printf '%s\n' "$_pl_out" | grep -iE "doesn't verify|does not verify" | head -20 | sed 's/^/         /'
     _findings=$((_findings+1))
-    logger -t wasp-integrity -p auth.crit "wasp_integrity result=FAIL component=plugins reason=checksum_mismatch files=${_mismatch}" 2>/dev/null || true
+    _integrity crit "result=FAIL component=plugins reason=checksum_mismatch files=${_mismatch}"
   else
     echo "  [PASS] ${_ver} of ${_tot} plugin(s) match published checksums"
   fi
@@ -1060,7 +1123,7 @@ do_verify() {
     echo "         only publishes checksums for what it distributes. NOT a"
     echo "         failure, but those files are outside this control:"
     printf '%s\n' "$_pl_out" | grep -iE "skipp|no checksum|not found" | head -10 | sed 's/^/           /'
-    logger -t wasp-integrity -p auth.notice "wasp_integrity result=SKIP component=plugins reason=no_published_checksum count=${_skip}" 2>/dev/null || true
+    _integrity notice "result=SKIP component=plugins reason=no_published_checksum count=${_skip}"
   fi
 
   # Recorded for wasp-hive-report.sh: when this last ran and what it found.
@@ -1079,7 +1142,7 @@ do_verify() {
   fi
   echo "  RESULT: no modified files detected."
   [ "${_skip:-0}" -gt 0 ] && echo "  (with ${_skip} plugin(s) unverifiable — see SKIP above)"
-  logger -t wasp-integrity -p auth.info "wasp_integrity result=PASS component=all core=ok plugins_verified=${_ver} plugins_total=${_tot} plugins_skipped=${_skip}" 2>/dev/null || true
+  _integrity info "result=PASS component=all core=ok plugins_verified=${_ver} plugins_total=${_tot} plugins_skipped=${_skip}"
   return 0
 }
 
@@ -1453,8 +1516,8 @@ do_install() {
         echo "       doas wp-plugins.sh vulns         # is it a known-bad release" >&2
         echo "     To remove it, deactivate and delete from wp-admin, or:" >&2
         echo "       doas rm -rf /home/wpuser/wp/html/wp-content/plugins/${_slug}" >&2
-        logger -t wasp-integrity -p auth.crit \
-          "wasp_integrity result=FAIL component=plugin_install plugin=${_slug} reason=checksum_mismatch_on_install" 2>/dev/null || true
+        _integrity crit \
+          "result=FAIL component=plugin_install plugin=${_slug} reason=checksum_mismatch_on_install"
       elif printf '%s' "$_vf_out" | grep -qiE "no checksum|not found|skipp"; then
         # Expected for anything not distributed by WordPress.org. Say so, so it
         # is not mistaken for a pass.
@@ -1463,8 +1526,8 @@ do_install() {
         echo "     integrity cover from your SIEM instead."
       else
         echo "  ✔  Checksums verified against WordPress.org"
-        logger -t wasp-integrity -p auth.info \
-          "wasp_integrity result=PASS component=plugin_install plugin=${_slug}" 2>/dev/null || true
+        _integrity info \
+          "result=PASS component=plugin_install plugin=${_slug}"
       fi
     else
       echo "✗  Install failed. If egress filtering is on, confirm .wordpress.org" >&2
@@ -1809,16 +1872,18 @@ case "${1:-status}" in
     shift
     if [ $# -gt 0 ]; then
       echo "Updating plugin(s): $*"
-      _wp plugin update "$@"
+      _update_run plugin "$@"
     else
       echo "Updating ALL plugins with available updates."
       echo "⚠  A backup is strongly advised first: wp-db-backup.sh"
-      _wp plugin update --all
+      _update_run plugin --all
     fi
+    [ "$_urc" = 0 ] || exit "$_urc"
     echo "✔ Done. Verify the site still works: validate-wordpress.sh" ;;
   update-themes)
     shift
-    if [ $# -gt 0 ]; then _wp theme update "$@"; else _wp theme update --all; fi
+    if [ $# -gt 0 ]; then _update_run theme "$@"; else _update_run theme --all; fi
+    [ "$_urc" = 0 ] || exit "$_urc"
     echo "✔ Done. Verify the site still works: validate-wordpress.sh" ;;
   update-core)
     # Deliberately NOT the same thing as `update.sh wp`. That replaces the
@@ -1835,7 +1900,9 @@ case "${1:-status}" in
     printf "   Continue anyway? [y/N] : "
     read -r _ans
     case "$_ans" in
-      y|Y) _wp core update; echo "✔ Core updated in-volume. Run: validate-wordpress.sh" ;;
+      y|Y) _update_run core
+           [ "$_urc" = 0 ] || exit "$_urc"
+           echo "✔ Core updated in-volume. Run: validate-wordpress.sh" ;;
       *)   echo "Cancelled — use: update.sh wp" ;;
     esac ;;
   list)   _wp plugin list --fields=name,status,version,update ;;

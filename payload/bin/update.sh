@@ -1,7 +1,7 @@
 #!/bin/sh
 # =============================================================================
 # update.sh — WordPress VM update utility
-# Usage: update.sh [check|status|os|wp [VER]|db [VER]|crowdsec [VER]|digest-check|all|trivy]
+# Usage: update.sh [check|status|os|wp [VER] [--candidate-production-login]|db [VER]|crowdsec [VER]|digest-check|all|trivy|candidate-sweep]
 #
 # INTEGRATION NOTES (read before dropping this in):
 #  - Rootful only. No ROOTLESS_MODE, no PRUN dispatch wrapper — every call is
@@ -81,9 +81,9 @@ set -e
 # exist yet, or is missing an entry for a component (fresh VM never
 # updated through this script, or the file was lost). Once pinned.env has
 # a value for a component, THAT value is authoritative, not this constant.
-PINNED_WP_VER="7.1-php8.4-apache"
+PINNED_WP_VER="7.2-php8.5-apache"
 PINNED_DB_VER="11.4"
-PINNED_CS_VER="v1.8.1"
+PINNED_CS_VER="v1.8.3"
 WP_REGISTRY="docker.io/wordpress"
 DB_REGISTRY="docker.io/mariadb"
 CS_REGISTRY="docker.io/crowdsecurity/crowdsec"
@@ -409,7 +409,7 @@ require_clean_container_state() {
 }
 
 # ── Skopeo: remote digest lookup, no image pull ────────────────────────────
-# $1 = full tag reference, e.g. docker.io/wordpress:7.1-php8.4-apache
+# $1 = full tag reference, e.g. docker.io/wordpress:7.2-php8.5-apache
 # stdout: sha256:<64 hex> on success. Returns 1 on any failure (Skopeo
 # missing, network error, unparseable output) — every caller treats that as
 # "fall back to the old method", never as fatal.
@@ -554,14 +554,36 @@ _trivy_tmp_warn() {
 }
 
 setup_trivy() {
+  _tv_up=0
   if command -v trivy >/dev/null 2>&1; then
     mkdir -p "${TRIVY_CACHE_DIR}"
     _trivy_tmp_warn
+    # 10.36: until now a Trivy, once installed, was never replaced: every VM
+    # kept the version it was built with. One THIS script installed
+    # (/usr/local/bin, checksum-verified) that is older than the version
+    # pinned.env records is replaced through the same verified download. One
+    # from apk belongs to the package manager and is left to it.
+    _tv_bin="${WASP_TRIVY_BIN:-/usr/local/bin/trivy}"
+    _tv_have=$("$_tv_bin" --version 2>/dev/null | sed -n '1s/.*[Vv]ersion:* *v\{0,1\}\([0-9.]*\).*/\1/p')
+    _tv_want=$(sed -n 's/^TRIVY_VER=//p' "${WASP_PINNED_ENV:-/etc/wp-install/pinned.env}" 2>/dev/null | tr -d '"v' | head -1)
+    if [ -x "$_tv_bin" ] && [ "$(command -v trivy)" = "$_tv_bin" ] && [ -n "$_tv_have" ] && [ -n "$_tv_want" ] \
+       && [ "$(_ver_cmp "$_tv_want" "$_tv_have")" = "1" ]; then
+      echo "  → Trivy ${_tv_have} is older than the pinned ${_tv_want}: replacing it (checksum-verified)"
+      _tv_up=1
+      # A refresh that cannot complete (GitHub unreachable, a bad anchor)
+      # keeps the working copy and lets the update carry on.
+      _setup_trivy_install || echo "  ⚠  Trivy not refreshed; keeping ${_tv_have} (scans still run)" >&2
+      return 0
+    fi
     return 0
   fi
-  echo "  → Installing Trivy (vulnerability scanner)..."
+  _setup_trivy_install
+}
+
+_setup_trivy_install() {
+  [ "$_tv_up" = 1 ] || echo "  → Installing Trivy (vulnerability scanner)..."
   mkdir -p "${TRIVY_CACHE_DIR}"
-  if apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/edge/testing \
+  if [ "$_tv_up" = 0 ] && apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/edge/testing \
        trivy >/dev/null 2>&1; then
     echo "  ✔  Trivy installed (apk)"
   else
@@ -602,8 +624,8 @@ setup_trivy() {
     # Anchor and version come from pinned.env, written at install from stage
     # 10's single definition. NOT restated here: a second copy is how the two
     # versions diverged in the first place.
-    TRIVY_VER="${TRIVY_VER:-$(sed -n 's/^TRIVY_VER=//p' /etc/wp-install/pinned.env 2>/dev/null | tr -d '\"' | head -1)}"
-    TRIVY_CHECKSUMS_SHA256="${TRIVY_CHECKSUMS_SHA256:-$(sed -n 's/^TRIVY_CHECKSUMS_SHA256=//p' /etc/wp-install/pinned.env 2>/dev/null | tr -d '\"' | head -1)}"
+    TRIVY_VER="${TRIVY_VER:-$(sed -n 's/^TRIVY_VER=//p' "${WASP_PINNED_ENV:-/etc/wp-install/pinned.env}" 2>/dev/null | tr -d '\"' | head -1)}"
+    TRIVY_CHECKSUMS_SHA256="${TRIVY_CHECKSUMS_SHA256:-$(sed -n 's/^TRIVY_CHECKSUMS_SHA256=//p' "${WASP_PINNED_ENV:-/etc/wp-install/pinned.env}" 2>/dev/null | tr -d '\"' | head -1)}"
     if [ -z "${TRIVY_VER:-}" ] || [ -z "${TRIVY_CHECKSUMS_SHA256:-}" ]; then
       echo "  ⚠  No pinned Trivy version/anchor recorded — not installing unverified." >&2
       return 1
@@ -622,13 +644,16 @@ setup_trivy() {
       echo "     the delivery path is compromised. Refusing." >&2
       rm -rf "$_tv_d"; return 1
     fi
-    if ! wget -q -O "${_tv_d}/t.tgz" "${_tv_base}/trivy_${_tv_num}_Linux-64bit.tar.gz" 2>/dev/null \
+    # Saved under its release name: `sha256sum -c` looks the file up by the
+    # name in the checksums file. Saved as t.tgz (until 10.36) every check
+    # failed, so this path could never install Trivy at all.
+    if ! wget -q -O "${_tv_d}/trivy_${_tv_num}_Linux-64bit.tar.gz" "${_tv_base}/trivy_${_tv_num}_Linux-64bit.tar.gz" 2>/dev/null \
        || ! ( cd "$_tv_d" && grep " trivy_${_tv_num}_Linux-64bit.tar.gz\$" cs.txt | sha256sum -c - >/dev/null 2>&1 ); then
       echo "  ✗  Trivy binary failed verification against the checksums file." >&2
       rm -rf "$_tv_d"; return 1
     fi
-    tar -xzf "${_tv_d}/t.tgz" -C "$_tv_d" trivy 2>/dev/null \
-      && install -m 0755 "${_tv_d}/trivy" /usr/local/bin/trivy 2>/dev/null \
+    tar -xzf "${_tv_d}/trivy_${_tv_num}_Linux-64bit.tar.gz" -C "$_tv_d" trivy 2>/dev/null \
+      && install -m 0755 "${_tv_d}/trivy" "${WASP_TRIVY_BIN:-/usr/local/bin/trivy}" 2>/dev/null \
       && echo "  ✔  Trivy ${TRIVY_VER} installed and CHECKSUM-VERIFIED" \
       || { echo "  ⚠  Trivy install failed — scans will be skipped"; rm -rf "$_tv_d"; return 1; }
     rm -rf "$_tv_d"
@@ -943,10 +968,266 @@ _check_component() {
   return 0
 }
 
+# ── Cleanup every exit path shares (10.40, 10.41) ─────────────────────────────
+# One handler for the update lock and the WordPress candidate's temporary
+# database account. Before 10.40 these were two traps on the same signals, and
+# the candidate's replaced the lock's: the lock was never removed, and the
+# handler ran after do_wp_update had returned, when its `local` account name no
+# longer existed, so the account was left behind after every successful
+# update and every failed validation. An INT or TERM handler that did not exit
+# also let Ctrl-C carry on with the update. State is global; every step is
+# idempotent and safe to run twice.
+#
+# A handler cannot run when the process is killed outright (kill -9, the OOM
+# killer, a power cut). What such a run leaves, the next update removes before
+# it makes its own account, and `update.sh candidate-sweep`, daily from cron,
+# removes it without waiting for one (_cand_sweep).
+#
+# 10.41: a drop is confirmed, not assumed. If the account cannot be confirmed
+# gone, that is said on stderr, sent as an event, and the run exits 5 even if
+# the update itself succeeded; the daily sweep retries it.
+_CAND_DB_USER="" _CAND_DB_HOST="" _CAND_ENV="" _CAND_PASS="" _CAND_LEFT="" _LOCK_MINE=0
+WP_DOCROOT="${WP_DOCROOT:-/home/wpuser/wp/html}"
+# Root SQL goes to MariaDB on stdin, so no password in it (the candidate's)
+# ever appears in the host's process list.
+_db_root() { podman exec -i mariadb sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -N -B' 2>/dev/null; }
+_cand_event() {
+  _ce="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+  [ -x "$_ce" ] && WASP_EVENT_SOURCE=update.sh "$_ce" "$@" >/dev/null 2>&1
+  return 0
+}
+_drop_cand_user() {
+  if [ -n "$_CAND_ENV" ]; then rm -f "$_CAND_ENV"; _CAND_ENV=""; fi
+  _CAND_PASS=""
+  [ -n "$_CAND_DB_USER" ] || return 0
+  _du="$_CAND_DB_USER"; _dh="${_CAND_DB_HOST:-%}"
+  _CAND_DB_USER=""; _CAND_DB_HOST=""      # once, even if the drop fails
+  printf "DROP USER IF EXISTS '%s'@'%s'; FLUSH PRIVILEGES;\n" "$_du" "$_dh" | _db_root >/dev/null || true
+  # Confirmed by asking, not assumed from the exit status.
+  _left=$(printf "SELECT COUNT(*) FROM mysql.user WHERE user = '%s';\n" "$_du" | _db_root) || _left=""
+  [ "$_left" = 0 ] && return 0
+  _CAND_LEFT="${_du}@${_dh}"
+  echo "✗  The temporary database account ${_du}@${_dh} could not be confirmed removed." >&2
+  echo "   It can only read, and only from an address the candidate no longer has. The" >&2
+  echo "   daily sweep tries again; now:  doas update.sh candidate-sweep" >&2
+  _cand_event update.candidate_account medium "Temporary candidate database account not removed: ${_du}@${_dh}" \
+    account="${_du}@${_dh}" result=left
+  return 0
+}
+_update_cleanup() {
+  _drop_cand_user
+  if [ "$_LOCK_MINE" = 1 ] && [ "$(cat "${LOCK_DIR}/pid" 2>/dev/null)" = "$$" ]; then
+    rm -rf "$LOCK_DIR"
+  fi
+  _LOCK_MINE=0
+}
+_update_exit() {
+  _update_cleanup
+  if [ -n "$_CAND_LEFT" ] && [ "$1" = 0 ]; then
+    echo "✗  The update itself finished, but its temporary database account (${_CAND_LEFT}) is still there: exit 5." >&2
+    exit 5
+  fi
+  exit "$1"
+}
+_update_traps() {
+  trap '_update_exit $?' EXIT
+  trap '_update_cleanup; exit 130' INT
+  trap '_update_cleanup; exit 143' TERM
+  trap '_update_cleanup; exit 129' HUP
+}
+
+# Accounts and env files left by an update that was killed outright. Run only
+# while holding the update lock, so nothing found can belong to a live update.
+_cand_sweep() {
+  _cs_list=$(printf '%s\n' "SELECT CONCAT(user, '@', host) FROM mysql.user WHERE user LIKE 'wp\\_cand\\_%';" | _db_root) || return 1
+  _cs_n=0; _cs_bad=0
+  for _cs_a in $_cs_list; do
+    if ! printf '%s' "$_cs_a" | grep -qE '^wp_cand_[0-9]+@[0-9.%]+$'; then _cs_bad=$((_cs_bad + 1)); continue; fi
+    printf "DROP USER IF EXISTS '%s'@'%s';\n" "${_cs_a%@*}" "${_cs_a#*@}" | _db_root >/dev/null || true
+    _cs_n=$((_cs_n + 1))
+  done
+  printf 'FLUSH PRIVILEGES;\n' | _db_root >/dev/null || true
+  rm -f "${WASP_CAND_ENV_DIR:-/run}"/wasp-cand-env.* 2>/dev/null
+  _cs_left=$(printf '%s\n' "SELECT COUNT(*) FROM mysql.user WHERE user LIKE 'wp\\_cand\\_%';" | _db_root) || _cs_left="?"
+  if [ "$_cs_n" -gt 0 ]; then
+    echo "  ⚠ Removed ${_cs_n} temporary database account(s) left by an update that was killed outright"
+    _cand_event update.candidate_account low "Removed ${_cs_n} stale candidate database account(s)" count="$_cs_n" result=swept
+  fi
+  if [ "$_cs_left" != 0 ]; then
+    echo "✗  ${_cs_left} temporary candidate account(s) remain$([ "$_cs_bad" -gt 0 ] && echo " (${_cs_bad} with an unexpected name)"):" >&2
+    printf '%s\n' "SELECT CONCAT(user, '@', host) FROM mysql.user WHERE user LIKE 'wp\\_cand\\_%';" | _db_root | sed 's/^/     /' >&2 || true
+    _cand_event update.candidate_account medium "Stale candidate database account(s) could not be removed" result=left
+    return 1
+  fi
+  return 0
+}
+
+# ── The candidate's read-only database account (10.40: fails closed) ─────────
+# The candidate reaches production's database only through a temporary
+# SELECT-only account. If that account cannot be made, bound and proven, the
+# update stops before production is touched.
+#
+# 10.41: production's own login is used only with --candidate-production-login
+# on the command line of that one run, confirmed at a terminal. It is not an
+# environment variable any more (10.40 read CANDIDATE_DB_READONLY), so nothing
+# in a profile, pinned.env or a wrapper can make it stick.
+_cand_db_prepare() {
+  CAND_DB_ARGS=""; CAND_ENV_FILE="$WP_ENV_FILE"; _CAND_PASS=""
+  if [ -n "${CANDIDATE_DB_READONLY:-}" ]; then
+    echo "  ⚠ CANDIDATE_DB_READONLY is no longer read (10.41). The candidate is read-only;" >&2
+    echo "    for one run with production's login: update.sh wp <tag> --candidate-production-login" >&2
+  fi
+  if ! printf 'SELECT 1;\n' | _db_root >/dev/null; then
+    echo "✗  MariaDB's root login does not work, so the candidate's read-only account" >&2
+    echo "   cannot be made. The update stops here; production was never touched." >&2
+    _cand_override_hint
+    return 1
+  fi
+  # Whatever a killed run left, before this run makes its own.
+  _cand_sweep || { echo "   The update stops here; production was never touched." >&2; return 1; }
+  if [ "${_CAND_PROD_LOGIN:-0}" = 1 ]; then
+    echo "  ⚠ --candidate-production-login: the candidate gets production's database login" >&2
+    echo "    and could write to the live database while it is checked." >&2
+    _cand_event update.candidate_account medium "Candidate validated with production's database login" result=override
+    return 0
+  fi
+  # Another way to production's login: the docroot the candidate mounts.
+  _cand_docroot_clean || return 1
+  _CAND_PASS=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  if ! printf '%s' "$_CAND_PASS" | grep -qE '^[0-9a-f]{64}$'; then
+    echo "✗  Could not make a password for the candidate's account. Production was never touched." >&2
+    return 1
+  fi
+  _CAND_ENV=$(mktemp "${WASP_CAND_ENV_DIR:-/run}/wasp-cand-env.XXXXXX") \
+    || { echo "✗  mktemp failed. Production was never touched." >&2; return 1; }
+  chmod 600 "$_CAND_ENV"
+  _CAND_DB_USER="wp_cand_$$"
+  # The candidate's own login goes in this file too, not on podman's command
+  # line, where the host's process list would show it.
+  { grep '^WORDPRESS_' "$WP_ENV_FILE" | grep -v -e '^WORDPRESS_DB_USER=' -e '^WORDPRESS_DB_PASSWORD=' || true
+    printf 'WORDPRESS_DB_USER=%s\nWORDPRESS_DB_PASSWORD=%s\n' "$_CAND_DB_USER" "$_CAND_PASS"; } > "$_CAND_ENV"
+  CAND_ENV_FILE="$_CAND_ENV"
+  CAND_DB_ARGS=""
+  echo "  → The candidate gets a temporary SELECT-only database account, bound to its own address"
+  return 0
+}
+_cand_override_hint() {
+  echo "   Fix MariaDB first (doas wp-health-check.sh). To check the candidate with" >&2
+  echo "   production's own database login instead, knowing it could write:" >&2
+  echo "     doas update.sh wp <tag> --candidate-production-login" >&2
+}
+# The candidate mounts the live docroot read-only. A wp-config.php with its own
+# database login, or the production password left in any file there (a
+# wp-config backup, a migration note, a plugin's settings export), would give
+# the candidate production's login whatever its environment says.
+_cand_docroot_clean() {
+  _pw=$(sed -n 's/^WORDPRESS_DB_PASSWORD=//p' "$WP_ENV_FILE" 2>/dev/null | head -1)
+  if [ -f "${WP_DOCROOT}/wp-config.php" ] \
+     && grep -qE "define\([[:space:]]*['\"]DB_(USER|PASSWORD)['\"][[:space:]]*,[[:space:]]*['\"]" "${WP_DOCROOT}/wp-config.php"; then
+    echo "✗  wp-config.php sets a database login of its own, so the candidate would use it" >&2
+    echo "   instead of its read-only account. Production was never touched." >&2
+    echo "   WASP's wp-config.php reads the login from the environment (getenv_docker)." >&2
+    return 1
+  fi
+  [ "${#_pw}" -ge 8 ] || return 0
+  _pf=$(mktemp) || return 1
+  chmod 600 "$_pf"; printf '%s\n' "$_pw" > "$_pf"; _pw=""
+  # Text-sized files only; media and archives are not where a password is written.
+  _hits=$(find "$WP_DOCROOT" -type f -size -2048k \
+            ! -iname '*.jpg' ! -iname '*.jpeg' ! -iname '*.png' ! -iname '*.gif' ! -iname '*.webp' \
+            ! -iname '*.svg' ! -iname '*.ico' ! -iname '*.pdf' ! -iname '*.mp4' ! -iname '*.mp3' \
+            ! -iname '*.woff*' ! -iname '*.ttf' ! -iname '*.eot' ! -iname '*.zip' ! -iname '*.gz' \
+            -exec grep -lF -f "$_pf" {} + 2>/dev/null | head -5)
+  rm -f "$_pf"
+  if [ -n "$_hits" ]; then
+    echo "✗  The production database password is written in file(s) the candidate can read:" >&2
+    printf '%s\n' "$_hits" | sed "s#^${WP_DOCROOT}#     #" >&2
+    echo "   Remove it from them (or rotate it: doas wp-rotate-secrets.sh db), then retry." >&2
+    echo "   Production was never touched." >&2
+    return 1
+  fi
+  return 0
+}
+# Once the candidate is on wp-db: the account, for the candidate's address only,
+# then proof from the candidate's own PHP, with its own login, that it reads
+# this database and is refused a write, and proof from production's container
+# that the account is refused anywhere else.
+_cand_db_grant() { # container
+  [ -n "$_CAND_DB_USER" ] || return 0      # production's login, by choice
+  _cg_ip=$(podman inspect --format '{{ (index .NetworkSettings.Networks "wp-db").IPAddress }}' "$1" 2>/dev/null | tr -d '[:space:]') || _cg_ip=""
+  if ! printf '%s' "$_cg_ip" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
+    echo "✗  Could not read the candidate's address on wp-db ('${_cg_ip}')." >&2
+    return 1
+  fi
+  _CAND_DB_HOST="$_cg_ip"
+  _cg_db=$(sed -n 's/^WORDPRESS_DB_NAME=//p' "$WP_ENV_FILE" 2>/dev/null | head -1 | tr -d '"'"'"'\r')
+  case "$_cg_db" in ''|*[!A-Za-z0-9_\$-]*) _cg_db=wordpress ;; esac
+  if ! printf "CREATE USER '%s'@'%s' IDENTIFIED BY '%s';\nGRANT SELECT ON \`%s\`.* TO '%s'@'%s';\nFLUSH PRIVILEGES;\n" \
+         "$_CAND_DB_USER" "$_cg_ip" "$_CAND_PASS" "$_cg_db" "$_CAND_DB_USER" "$_cg_ip" | _db_root >/dev/null; then
+    echo "✗  MariaDB refused the candidate's read-only account." >&2
+    return 1
+  fi
+  # Exit 0 read and refused a write; 2 no login; 3 no read; 4 a write allowed.
+  _cg_rc=0
+  _cg_out=$(podman exec --user www-data "$1" php -r '
+    mysqli_report(MYSQLI_REPORT_OFF);
+    $hp = explode(":", getenv("WORDPRESS_DB_HOST") ?: "mariadb", 2);
+    $c = @mysqli_connect($hp[0], getenv("WORDPRESS_DB_USER"), getenv("WORDPRESS_DB_PASSWORD"),
+                         getenv("WORDPRESS_DB_NAME"), isset($hp[1]) ? (int) $hp[1] : 3306);
+    if (!$c) { echo mysqli_connect_error(); exit(2); }
+    $r = @mysqli_query($c, "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() LIMIT 1");
+    $t = $r ? mysqli_fetch_row($r) : null;
+    if (!$t) { echo "it can log in but read nothing"; exit(3); }
+    if (@mysqli_query($c, "DELETE FROM `" . str_replace("`", "``", $t[0]) . "` WHERE 1 = 0")) { echo "a write was allowed"; exit(4); }
+    exit(0);' 2>&1) || _cg_rc=$?
+  case "$_cg_rc" in
+    0) : ;;
+    4) echo "✗  The candidate's account was ALLOWED to write. Not going on." >&2; return 1 ;;
+    *) echo "✗  The candidate could not use its read-only account: ${_cg_out:-no answer}" >&2; return 1 ;;
+  esac
+  # The same login from production's container, a different address on wp-db,
+  # must be refused. The password goes on stdin. 0 refused; 1 let in.
+  _cg_rc=0
+  _cg_out=$(printf '%s\n' "$_CAND_PASS" | podman exec -i --user www-data wordpress php -r '
+    mysqli_report(MYSQLI_REPORT_OFF);
+    $hp = explode(":", getenv("WORDPRESS_DB_HOST") ?: "mariadb", 2);
+    $c = @mysqli_connect($hp[0], $argv[1], trim(fgets(STDIN)), getenv("WORDPRESS_DB_NAME"), isset($hp[1]) ? (int) $hp[1] : 3306);
+    if ($c) { echo "let in"; exit(1); }
+    echo mysqli_connect_errno() === 1045 ? "refused" : "no answer: " . mysqli_connect_error();
+    exit(mysqli_connect_errno() === 1045 ? 0 : 2);' "$_CAND_DB_USER" 2>&1) || _cg_rc=$?
+  case "$_cg_rc" in
+    0) echo "  ✔  The candidate's account reads this database, was refused a write, and is refused"
+       echo "     from any address but the candidate's (${_cg_ip})"
+       return 0 ;;
+    1) echo "✗  Production's container could log in with the candidate's account: it is not bound" >&2
+       echo "   to the candidate's address. Not going on." >&2 ;;
+    *) echo "✗  Could not show the account is refused elsewhere: ${_cg_out:-no answer}" >&2 ;;
+  esac
+  return 1
+}
+
 do_wp_update() {
+  # 10.41: --candidate-production-login is read here, from this run's own
+  # arguments, and nowhere else; it starts off for every run.
+  _CAND_PROD_LOGIN=0
+  local _wa _wtag=""
+  for _wa in "$@"; do
+    case "$_wa" in
+      --candidate-production-login) _CAND_PROD_LOGIN=1 ;;
+      -*) echo "✗  Unknown option: ${_wa}" >&2; return 1 ;;
+      *) [ -z "$_wtag" ] && _wtag="$_wa" ;;
+    esac
+  done
+  set -- "$_wtag"
   local target_ver="${1:-${WP_TAG:-$PINNED_WP_VER}}"
   echo "── WordPress ──────────────────────────────────────────────────"
   [ -n "$1" ] && { validate_image_tag "$1" || return 1; }
+  if [ "$_CAND_PROD_LOGIN" = 1 ]; then
+    echo "  ⚠ --candidate-production-login: the candidate would be checked with production's"
+    echo "    own database login, and anything it does could write to the live database."
+    ask_yn "  Give the candidate production's database login for this one run?" \
+      || { echo "  Nothing changed."; return 1; }
+  fi
   echo "  Pinned  : tag=${WP_TAG:-none}  digest=${WP_DIGEST:-none}"
   echo "  Target  : ${WP_REGISTRY}:${target_ver}"
   echo "  Data    : /home/wpuser/wp/html (bind-mount — never removed)"
@@ -1032,30 +1313,19 @@ do_wp_update() {
   # plugins to skip write-on-init side effects; WordPress core itself
   # respects this env var per the WordPress developer docs.
   #
-  # RESIDUAL RISK (ChatGPT Finding 4 in the audit — Deliberately NOT fixed
-  # here): the candidate still authenticates to the LIVE production
-  # database with production credentials. ChatGPT's suggested full fix
-  # (spin up a temporary MariaDB, restore the daily dump into it, create
-  # temporary WordPress credentials, run the candidate against that copy,
-  # tear it all down) would double disk usage during every update, add
-  # minutes-per-GB of dump restore time to every image refresh, and
-  # introduce a new class of failure modes (temporary-DB startup, dump
-  # restore integrity, credential lifecycle) that themselves need careful
-  # rollback handling. That trade-off doesn't make sense for THIS
-  # script's purpose — the candidate's DB interactions are limited to
-  # what a health check needs (getent hosts mariadb, PHP mysqli connect,
-  # SELECT 1, plus whatever a GET / for an anonymous user triggers with
-  # DISABLE_WP_CRON=true, WP_ENVIRONMENT_TYPE=staging, and now a RO
-  # docroot). WordPress schema migrations are triggered by wp-admin/
-  # upgrade.php loaded WHILE authenticated, not by anonymous requests, so
-  # a version-mismatched candidate cannot silently migrate the live DB.
-  # The remaining exposure — an anonymous plugin init routine that
-  # opportunistically writes an options-table row on first request — is
-  # bounded, benign, and would happen against production on first real
-  # traffic anyway. Documented here rather than half-solved: an operator
-  # who needs full DB isolation for their compliance regime can bolt it
-  # on with a dump/restore step wrapping this function, but the base
-  # script does not pay that cost by default.
+  # DATABASE (10.40): the candidate reaches the live database only through a
+  # temporary SELECT-only account bound to its own wp-db address, made and
+  # proven by _cand_db_prepare and _cand_db_grant above, dropped on every exit
+  # path. If that cannot be done the update stops (fail closed); production's
+  # own login is used only with --candidate-production-login, confirmed.
+  #
+  # RESIDUAL RISK, deliberately not closed: the candidate READS production
+  # data, password hashes and form submissions included, so a malicious image
+  # could still read them. And a read-only candidate cannot prove a schema
+  # migration will succeed. Closing both needs a restored copy in a throwaway
+  # MariaDB for every update: double the disk and minutes per gigabyte each
+  # time. wasp-selftest.sh restore-test proves a dump restores, on its own
+  # schedule; a per-update copy is a candidate for an opt-in mode (TODO.md).
   local WP_CANDIDATE="wordpress-candidate"
   local candidate_ok=0 i
   podman rm -f "$WP_CANDIDATE" >/dev/null 2>&1 || true
@@ -1076,37 +1346,9 @@ do_wp_update() {
   #
   # Write failures in the candidate's log during this window are EXPECTED and
   # are the mechanism working, not a fault.
-  local CAND_DB_USER="" CAND_DB_PASS="" CAND_DB_ARGS=""
-  # Reachability is the real precondition, not a host variable that does not
-  # exist -- checking the latter silently disabled this feature entirely.
-  if [ "${CANDIDATE_DB_READONLY:-1}" = "1" ] \
-     && podman exec mariadb sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -e "SELECT 1"' >/dev/null 2>&1; then
-    CAND_DB_USER="wp_cand_$$"
-    CAND_DB_PASS=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
-    if podman exec mariadb sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -e "$1"' _ "
-          CREATE USER '${CAND_DB_USER}'@'%' IDENTIFIED BY '${CAND_DB_PASS}';
-          GRANT SELECT ON \`${WORDPRESS_DB_NAME:-wordpress}\`.* TO '${CAND_DB_USER}'@'%';
-          FLUSH PRIVILEGES;" >/dev/null 2>&1; then
-      CAND_DB_ARGS="-e WORDPRESS_DB_USER=${CAND_DB_USER} -e WORDPRESS_DB_PASSWORD=${CAND_DB_PASS}"
-      echo "  → Candidate will use a temporary SELECT-only database account"
-      echo "    (production data cannot be modified by the candidate)"
-    else
-      echo "  ⚠ Could not create the read-only candidate account — falling back to"
-      echo "    production credentials for the candidate, as before. Set"
-      echo "    CANDIDATE_DB_READONLY=0 to silence this." >&2
-      CAND_DB_USER=""
-    fi
-  fi
-  # Dropped on every exit path, including a failed candidate or Ctrl-C. A
-  # leftover account would be a standing credential nobody knows about.
-  _drop_cand_user() {
-    [ -n "$CAND_DB_USER" ] || return 0
-    podman exec mariadb sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -e "$1"' _ \
-      "DROP USER IF EXISTS '${CAND_DB_USER}'@'%'; FLUSH PRIVILEGES;" >/dev/null 2>&1 || \
-      echo "  ⚠ Could not drop temporary DB user ${CAND_DB_USER} — remove it by hand" >&2
-    CAND_DB_USER=""
-  }
-  trap '_drop_cand_user' EXIT INT TERM
+  local CAND_DB_ARGS="" CAND_ENV_FILE=""
+  _update_traps
+  _cand_db_prepare || return 1
 
   # FIX (first real `update.sh` run): the candidate used a bare
   #     --tmpfs /var/log/apache2:size=32M,noexec,nosuid,nodev
@@ -1144,7 +1386,7 @@ do_wp_update() {
     --security-opt no-new-privileges:true \
     --pids-limit 200 --memory=768m --cpu-shares=512 \
     --tmpfs /tmp:size=64M,noexec,nosuid,nodev \
-    --env-file "$WP_ENV_FILE" \
+    --env-file "$CAND_ENV_FILE" \
     -e WORDPRESS_DB_HOST=mariadb:3306 \
     -e WORDPRESS_DEBUG="" \
     -e WP_ENVIRONMENT_TYPE=staging \
@@ -1158,7 +1400,20 @@ do_wp_update() {
     -v /home/wpuser/wp/htaccess/.htaccess:/var/www/html/.htaccess:ro \
     ${RI_VOLS} \
     "${_UPD_PULL_REF}"; then
-    podman network connect wp-db "$WP_CANDIDATE" >/dev/null 2>&1 || true
+    if ! podman network connect wp-db "$WP_CANDIDATE" >/dev/null 2>&1; then
+      echo "✗  The candidate could not join wp-db, so it cannot reach the database." >&2
+      echo "   Production was never touched." >&2
+      podman rm -f "$WP_CANDIDATE" >/dev/null 2>&1 || true
+      _drop_cand_user
+      return 1
+    fi
+    if ! _cand_db_grant "$WP_CANDIDATE"; then
+      echo "   The update stops here; production was never touched." >&2
+      [ -n "$_CAND_DB_USER" ] && _cand_override_hint
+      podman rm -f "$WP_CANDIDATE" >/dev/null 2>&1 || true
+      _drop_cand_user
+      return 1
+    fi
   else
     echo "✗  Candidate failed to start — production WordPress was never touched."
     # Surface the reason rather than making the operator go hunting. Both
@@ -1185,7 +1440,7 @@ do_wp_update() {
   # through here. Falls back to the older bare check only if
   # wp-health-check.sh is somehow missing.
   echo "  → Validating candidate (HTTP + PHP + DB name resolution + DB auth + real query)…"
-  for i in $(seq 1 12); do
+  for i in $(seq 1 "${WASP_CANDIDATE_TRIES:-12}"); do
     if [ -x /usr/local/bin/wp-health-check.sh ]; then
       # PORT NAMESPACE (bug fixed here): WP_CANDIDATE_PORT is the HOST-side
       # published port from `-p 127.0.0.1:18080:80`. wp-health-check.sh does
@@ -1205,16 +1460,20 @@ do_wp_update() {
           >/dev/null 2>&1 && { candidate_ok=1; break; }
       fi
     fi
-    sleep 5
+    sleep "${WASP_CANDIDATE_WAIT:-5}"
   done
 
   if [ "$candidate_ok" != "1" ]; then
+    _drop_cand_user
     echo "✗  Candidate failed validation — production WordPress was never touched."
     echo "   Left running for inspection: podman logs ${WP_CANDIDATE}   (remove with: podman rm -f ${WP_CANDIDATE})"
+    echo "   (its temporary database account is already gone, so it no longer reaches the database)"
     return 1
   fi
   podman rm -f "$WP_CANDIDATE" >/dev/null 2>&1 || true
+  _drop_cand_user
   echo "  ✔  Candidate healthy (HTTP + PHP + DB confirmed) — swapping production to the new image now (brief downtime)…"
+  echo "     (it boots and reads this database; a database schema upgrade is not tested here: wasp-selftest.sh restore-test)"
 
   # ── CUTOVER: production is only ever touched from this point on ────────
   # Merges the production-safety line's checked rename/rollback (item 36)
@@ -2764,7 +3023,7 @@ acquire_lock() {
   mkdir -p /run/lock
   if mkdir "$LOCK_DIR" 2>/dev/null; then
     printf '%s\n' "$$" > "${LOCK_DIR}/pid" 2>/dev/null
-    trap 'rm -rf "$LOCK_DIR"' EXIT INT TERM HUP
+    _LOCK_MINE=1; _update_traps
     return 0
   fi
   # Lock dir already exists: either a live update holds it, or a previous
@@ -2777,7 +3036,7 @@ acquire_lock() {
       rm -rf "$LOCK_DIR"
       if mkdir "$LOCK_DIR" 2>/dev/null; then
         printf '%s\n' "$$" > "${LOCK_DIR}/pid" 2>/dev/null
-        trap 'rm -rf "$LOCK_DIR"' EXIT INT TERM HUP
+        _LOCK_MINE=1; _update_traps
         return 0
       fi
     fi
@@ -2878,9 +3137,45 @@ do_upstream_check() {
   return 0
 }
 
+# 10.31: an update window for a SIEM (docs/SIEM.md). The commands that change
+# images or packages run as a child of this one, so the start and end events
+# bracket it whatever way it ends: the update functions exit from deep inside,
+# set traps of their own, and rely on set -e, none of which a wrapper inside
+# this shell could survive or preserve.
+case "${1:-check}" in
+  os|wp|db|crowdsec|cs|squid|all|upgrade|upgrade-all)
+    _evb="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+    if [ -z "${WASP_UPDATE_INNER:-}" ] && [ -x "$_evb" ]; then
+      WASP_EVENT_SOURCE=update.sh "$_evb" update info "update.sh $* started" phase=start \
+        component="image:$1" targets="$*" window_secs=3600 >/dev/null 2>&1 || true
+      _urc=0; WASP_UPDATE_INNER=1 sh "$0" "$@" || _urc=$?
+      if [ "$_urc" = 0 ]; then
+        WASP_EVENT_SOURCE=update.sh "$_evb" update info "update.sh $* finished" phase=end \
+          component="image:$1" result=ok >/dev/null 2>&1 || true
+      else
+        WASP_EVENT_SOURCE=update.sh "$_evb" update medium "update.sh $* FAILED (exit ${_urc})" phase=end \
+          component="image:$1" result=fail rc="$_urc" >/dev/null 2>&1 || true
+      fi
+      exit "$_urc"
+    fi ;;
+esac
+
 case "${1:-check}" in
   os)          acquire_lock || exit 1; do_os_update ;;
-  wp)          acquire_lock || exit 1; do_wp_update "${2:-}" ;;
+  wp)          acquire_lock || exit 1; shift; do_wp_update "$@" ;;
+  candidate-sweep)
+    # Daily (cron): accounts left by an update that was killed outright. While
+    # another update holds the lock it is that update's business: skip.
+    if ! acquire_lock 2>/dev/null; then
+      [ "${2:-}" = --quiet ] || echo "  An update is running; the sweep is its business. Skipped."
+      exit 0
+    fi
+    _update_traps
+    if ! printf 'SELECT 1;\n' | _db_root >/dev/null; then
+      echo "✗  MariaDB's root login does not work; nothing could be checked." >&2; exit 1
+    fi
+    _cand_sweep || exit 1
+    [ "${2:-}" = --quiet ] || echo "  ✔  No temporary candidate database accounts" ;;
   db)          acquire_lock || exit 1; do_db_update "${2:-}" ;;
   crowdsec|cs) acquire_lock || exit 1; do_cs_update "${2:-}" ;;
   squid)       acquire_lock || exit 1; do_squid_update "${2:-}" ;;
@@ -2896,5 +3191,5 @@ case "${1:-check}" in
       [ -n "$running" ] && scan_image "$running"
     done ;;
   check|status|"") show_check_summary ;;
-  *) echo "Usage: update.sh [check|status|upstream|versions|upgrade|os|wp [VER]|db [VER]|crowdsec [VER]|squid [VER]|digest-check|all|trivy]"; exit 1 ;;
+  *) echo "Usage: update.sh [check|status|upstream|versions|upgrade|os|wp [VER] [--candidate-production-login]|db [VER]|crowdsec [VER]|squid [VER]|digest-check|all|trivy|candidate-sweep]"; exit 1 ;;
 esac

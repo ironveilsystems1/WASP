@@ -70,7 +70,8 @@ settings_change|Site address, admin email, open registration or default role cha
 content_spam|Spam links saved into a page, widget or menu (as saved; the weekly scan too)
 site_down|Host watch: the site stops serving, and when it recovers
 admin_db|Host watch: an administrator appears in or leaves the database
-integrity|Host watch: plugin files or WASP's own tools modified (weekly)"
+integrity|Host watch: plugin files or WASP's own tools modified (weekly)
+link_destinations|Host check: a link to another site now leads to gambling, adult content or a lapsed domain (daily)"
 _keys() { printf '%s\n' "$_EVENTS" | cut -d'|' -f1; }
 _is_key() { _keys | grep -qx "$1"; }
 

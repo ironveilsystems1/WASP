@@ -17,6 +17,11 @@ set -eu
 # nothing else.
 _OFFLOG=$(mktemp) || exit 1
 trap 'rm -f "$_OFFLOG"' EXIT INT TERM
+# 10.31: structured events for a SIEM (docs/SIEM.md). backup.local result=ok
+# every night is what lets a SIEM alert on a backup that STOPPED happening,
+# which no failure email can report.
+_ev() { _e="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+        [ -x "$_e" ] && WASP_EVENT_SOURCE=wp-db-backup "$_e" "$@" >/dev/null 2>&1; return 0; }
 # FORENSIC FIX (new-audit Medium finding, confirmed reasonable): no lock
 # existed, so a manual run while the scheduled 2am run was still going (or
 # any other double-invocation) could overlap two mariadb-dump processes
@@ -136,6 +141,8 @@ if [ "${BACKUP_OK}" != "1" ]; then
       "Database backup FAILED" "$_bb"
     rm -f "$_bb"
   fi
+  _ev backup.local high "Database backup FAILED; the previous backup was kept" result=fail \
+    reason="$(head -c 300 "${BACKUP_RAW}.err" 2>/dev/null)"
   rm -f "${BACKUP_RAW}" "${BACKUP_RAW}.err" "${BACKUP_GZ_TMP}" "${BACKUP_FILE}" 2>/dev/null || true
   # DELIBERATE: no rotation on failure. Yesterday's good backup stays.
   exit 1
@@ -143,6 +150,8 @@ fi
 
 rm -f "${BACKUP_RAW}" "${BACKUP_RAW}.err" 2>/dev/null || true
 logger -t wp-db-backup "OK — ${BACKUP_FILE} ($(du -sh "${BACKUP_FILE}" | cut -f1))"
+_ev backup.local info "Database backup verified" result=ok file="$(basename "${BACKUP_FILE}")" \
+  bytes="$(stat -c %s "${BACKUP_FILE}" 2>/dev/null)"
 
 # Replicate off this VM. Deliberately AFTER the local backup is verified and
 # rotation has run: a copy of a backup that failed verification is not worth
@@ -155,6 +164,7 @@ if [ "$_OFFMODE" = hypervisor ]; then
   # hypervisor (wasp-offsite-backup.sh hypervisor). Nothing to send, and not a
   # failure: this was "Off-VM backup copy FAILED", mailed after every backup.
   logger -t wp-db-backup "off-VM copies are made at the hypervisor; nothing sent from this VM"
+  _ev backup.offsite info "Off-VM copies are made at the hypervisor" result=hypervisor
   rm -f /etc/wp-install/offsite-last-error 2>/dev/null || true
 elif [ -x /usr/local/bin/wasp-offsite-backup.sh ]; then
   # NOTE the path. This block used to write to "$_OFFLOG" and then read from a
@@ -165,6 +175,8 @@ elif [ -x /usr/local/bin/wasp-offsite-backup.sh ]; then
   _LAST_OFF_ERR=/etc/wp-install/offsite-last-error
   if /usr/local/bin/wasp-offsite-backup.sh push "${BACKUP_FILE}" >"$_OFFLOG" 2>&1; then
     logger -t wp-db-backup "off-VM copy sent and size-verified"
+    _ev backup.offsite info "Off-VM backup copy sent and size-verified" result=ok \
+      file="$(basename "${BACKUP_FILE}")"
     rm -f "$_LAST_OFF_ERR"
     # Timestamp of the last SUCCESSFUL off-site copy. Its age is the only
     # signal that survives a silently-failing push -- an expired token keeps
@@ -173,6 +185,8 @@ elif [ -x /usr/local/bin/wasp-offsite-backup.sh ]; then
     date +%s > /etc/wp-install/offsite-last-ok 2>/dev/null || true
   else
     logger -t wp-db-backup "OFF-VM COPY FAILED — the local backup is fine, the remote copy is not"
+    _ev backup.offsite high "Off-VM backup copy FAILED; the local backup is fine" result=fail \
+      reason="$(tail -3 "$_OFFLOG" 2>/dev/null)"
     sed 's/^/  /' "$_OFFLOG" 2>/dev/null | logger -t wp-db-backup
 
     # PERSIST the reason. "The backup is not off-VM" is a symptom; the operator

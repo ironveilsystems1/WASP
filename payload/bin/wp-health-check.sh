@@ -125,7 +125,11 @@ fi
 # WordPress's own WORDPRESS_DB_* env vars (the exact values Apache/PHP
 # itself uses), proving both that MariaDB accepts these credentials and
 # that a real query succeeds — not just that a TCP socket opens.
+# mysqli_report off: since PHP 8.1 a refused login THROWS, which ended the
+# probe with no output and was reported as "PHP/mysqli unavailable" instead of
+# a failed connection (10.41).
 DB_CHECK=$(podman exec "$CONTAINER" php -r '
+mysqli_report(MYSQLI_REPORT_OFF);
 $host = getenv("WORDPRESS_DB_HOST");
 $user = getenv("WORDPRESS_DB_USER");
 $pass = getenv("WORDPRESS_DB_PASSWORD");

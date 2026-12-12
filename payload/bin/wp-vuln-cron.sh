@@ -125,8 +125,16 @@ if [ "${1:-}" = "--digest" ]; then
     printf 'OFF-VM BACKUPS\n'
     if [ -r "$OFFSITE_ETC/offsite-hypervisor" ] && [ ! -r "$OFFSITE_ETC/offsite-last-ok" ]; then
       printf '  Made at the hypervisor: %s\n' "$(sed -n 's/^note=//p' "$OFFSITE_ETC/offsite-hypervisor")"
-      printf '  (recorded %s; nothing on the VM can see those copies -- test a restore there)\n' \
-        "$(sed -n 's/^since=//p' "$OFFSITE_ETC/offsite-hypervisor")"
+      # 10.33: seen by this VM when Proxmox makes them (wasp-offsite-backup.sh proxmox).
+      _otool="${WASP_OFFSITE_TOOL:-/usr/local/bin/wasp-offsite-backup.sh}"
+      _hvr=0; _hvc=$("$_otool" hv-check 2>/dev/null) || _hvr=$?
+      _hvl=$("$_otool" status 2>/dev/null | sed -n 's/^  Last seen   : //p' | head -1)
+      case "$_hvr" in
+        0) printf '  %s\n' "$_hvl" ;;
+        1|2) printf '  %s\n' "$_hvl"; _attn="${_attn}no recent Proxmox backup of this VM; " ;;
+        *) printf '  (recorded %s; nothing on the VM can see those copies -- test a restore there)\n' \
+             "$(sed -n 's/^since=//p' "$OFFSITE_ETC/offsite-hypervisor")" ;;
+      esac
     elif [ -r "$OFFSITE_ETC/offsite-last-ok" ]; then
       _oo=$(cat "$OFFSITE_ETC/offsite-last-ok" 2>/dev/null)
       printf '  Last copy sent from this VM: %sh ago\n' "$(_age_h "${_oo:-0}")"

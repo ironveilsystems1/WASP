@@ -10,6 +10,9 @@
 #   wasp-offsite-backup.sh status        configuration summary
 #   wasp-offsite-backup.sh hypervisor "<where>"   offsite copies are made by
 #                                        the hypervisor, not this VM (| off)
+#   wasp-offsite-backup.sh proxmox       backed up by Proxmox (PBS or vzdump):
+#                                        this VM then sees each backup and checks it
+#   wasp-offsite-backup.sh proxmox drill "<what you did>"   record a restore test
 #
 # WHY THIS EXISTS
 #
@@ -202,6 +205,108 @@ _note() { printf '  %s\n' "$1"; }
 _hdr()  { printf '\n\033[1m%s\033[0m\n' "$1"; }   # section heading; added after `_hdr: not found` broke the restore drill on a live VM
 
 _configured() { [ "$OFFSITE_METHOD" != "none" ] && [ -n "${OFFSITE_DEST:-}" ]; }
+
+# ── Backed up by Proxmox: the evidence (10.33) ───────────────────────────────
+# `hypervisor "<where>"` (10.28) records the operator's word that the copies
+# are made at the hypervisor, and nothing here could check it, so every check
+# that asked about off-VM backups either failed or was skipped.
+#
+# A Proxmox backup of a VM with the QEMU guest agent freezes the guest's
+# filesystems for a moment, so the copy is consistent. The agent calls a hook
+# just before the freeze and just after the thaw (qemu-ga's fsfreeze-hook,
+# set in /etc/qemu/qemu-ga.conf). `proxmox` installs a hook that writes the
+# time of each one down. So the VM sees every backup Proxmox takes of it, and
+# "backed up by Proxmox" becomes a fact with a date that every check can test:
+# fresh, late, or never seen. The local database dumps are inside the disk
+# that is backed up, so they leave with it.
+#
+# What it cannot see: whether that copy is off the Proxmox host (the operator
+# says, and it is reported as said), and whether it restores (a drill at
+# Proxmox, which `proxmox drill "<what you did>"` records). A snapshot taken
+# with the guest agent freezes the filesystem too, so the wording is "backup or
+# snapshot" wherever that matters.
+HV_SEEN="${WASP_HV_SEEN:-/var/lib/wasp-backup/hypervisor-seen}"
+QGA_CONF="${WASP_QGA_CONF:-/etc/qemu/qemu-ga.conf}"
+FREEZE_HOOK="${WASP_FREEZE_HOOK:-/usr/local/bin/wasp-fsfreeze-hook.sh}"
+HV_DRILL_DAYS=90
+
+_hv() { sed -n "s/^$1=//p" "$HV_FILE" 2>/dev/null | tail -1; }
+_hv_set() {  # key value
+  [ -r "$HV_FILE" ] || return 1
+  { grep -v "^$1=" "$HV_FILE"; printf '%s=%s\n' "$1" "$2"; } > "${HV_FILE}.new" && mv -f "${HV_FILE}.new" "$HV_FILE"
+  chmod 644 "$HV_FILE"
+}
+_seen() { sed -n "s/^$1=//p" "$HV_SEEN" 2>/dev/null | tail -1; }
+_when() { date -d "@$1" '+%a %d %b %H:%M' 2>/dev/null || date -r "$1" '+%a %d %b %H:%M' 2>/dev/null || echo "$1"; }
+# The last thaw is the end of the last backup. A freeze newer than it is a
+# backup still running, or one that never thawed.
+_hv_last() { _seen thaw; }
+# Sets HVS (fresh|late|never|statement|none), HVA (hours since), HVM (limit).
+_hv_state() {
+  HVA=""; HVM=$(_hv max_hours); HVM=${HVM:-36}
+  if [ ! -r "$HV_FILE" ]; then HVS=none; return; fi
+  if [ "$(_hv kind)" != proxmox ]; then HVS=statement; return; fi
+  _l=$(_hv_last)
+  if [ -z "$_l" ]; then HVS=never; return; fi
+  HVA=$(( ( $(date +%s) - _l ) / 3600 ))
+  if [ "$HVA" -le "$HVM" ]; then HVS=fresh; else HVS=late; fi
+}
+_hv_line() {  # one line, for status and the other tools
+  _hv_state
+  case "$HVS" in
+    fresh) printf 'Proxmox backed this VM up %sh ago (%s)' "$HVA" "$(_when "$(_hv_last)")" ;;
+    late)  printf 'LATE: the last Proxmox backup seen was %sh ago (%s); the job runs every %sh or less' "$HVA" "$(_when "$(_hv_last)")" "$HVM" ;;
+    never) printf 'NO Proxmox backup seen yet (recorded %s)' "$(_hv since)" ;;
+    statement) printf 'recorded as made at the hypervisor (%s); nothing here can see the copies' "$(_hv note)" ;;
+    none) printf 'not recorded' ;;
+  esac
+}
+_drill_ok() {  # a drill recorded in the last HV_DRILL_DAYS days
+  _d=$(_hv drill_at); [ -n "$_d" ] || return 1
+  [ $(( ( $(date +%s) - _d ) / 86400 )) -le "$HV_DRILL_DAYS" ]
+}
+
+# Point qemu-ga at the hook: the one key in its config, kept with anything
+# else already there, then restart the agent so it reads it.
+_qga_hook_on() {
+  mkdir -p "$(dirname "$QGA_CONF")"
+  _cur=$(sed -n 's/^fsfreeze-hook=//p' "$QGA_CONF" 2>/dev/null | head -1)
+  if [ -n "$_cur" ] && [ "$_cur" != "$FREEZE_HOOK" ]; then
+    # Someone's own hook (a database flush, say). Theirs to keep: say how to
+    # add WASP's to it rather than replace it.
+    _bad "qemu-ga already runs a freeze hook: ${_cur}"
+    _note "Keep it, and have it also run:  ${FREEZE_HOOK} \"\$1\""
+    return 1
+  fi
+  [ "$_cur" = "$FREEZE_HOOK" ] && return 0
+  awk -v h="$FREEZE_HOOK" '
+    { print }
+    /^\[general\]/ && !done { print "fsfreeze-hook=" h; done = 1 }
+    END { if (!done) { print ""; print "# WASP (wasp-offsite-backup.sh proxmox): note each Proxmox backup";
+                       print "[general]"; print "fsfreeze-hook=" h } }' "$QGA_CONF" 2>/dev/null > "${QGA_CONF}.new" \
+    || { printf '# WASP (wasp-offsite-backup.sh proxmox): note each Proxmox backup\n[general]\nfsfreeze-hook=%s\n' "$FREEZE_HOOK" > "${QGA_CONF}.new"; }
+  mv -f "${QGA_CONF}.new" "$QGA_CONF"
+  rc-service qemu-guest-agent restart >/dev/null 2>&1
+  return 0
+}
+_qga_hook_off() {
+  [ -r "$QGA_CONF" ] && grep -q "^fsfreeze-hook=${FREEZE_HOOK}\$" "$QGA_CONF" || return 0
+  sed -i "\\#^fsfreeze-hook=${FREEZE_HOOK}\$#d; /^# WASP (wasp-offsite-backup.sh proxmox)/d" "$QGA_CONF"
+  rc-service qemu-guest-agent restart >/dev/null 2>&1
+  return 0
+}
+_qga_running() { pgrep -x qemu-ga >/dev/null 2>&1 || rc-service qemu-guest-agent status >/dev/null 2>&1; }
+_qga_port() { [ -e "${WASP_QGA_PORT:-/dev/virtio-ports/org.qemu.guest_agent.0}" ]; }
+_hook_on() { [ -x "$FREEZE_HOOK" ] && grep -q "^fsfreeze-hook=${FREEZE_HOOK}\$" "$QGA_CONF" 2>/dev/null; }
+
+_proxmox_side() {  # what to set on the Proxmox host, which this VM cannot
+  _note "On Proxmox (this VM cannot set these):"
+  _note "  1. VM > Options > QEMU Guest Agent: Enabled, with 'Freeze/thaw guest"
+  _note "     filesystems on backup' ticked. WASP creates VMs with the agent on."
+  _note "  2. Datacenter > Backup: a job that includes this VM, to your PBS storage."
+  _note "  3. Run it once now (Backup now, or on the host: vzdump <vmid> --storage <pbs>),"
+  _note "     then on this VM:  doas wasp-offsite-backup.sh verify"
+}
 
 _ssh_opts() {
   # BatchMode so a missing/rejected key fails immediately instead of hanging a
@@ -665,12 +770,33 @@ case "${1:-status}" in
     echo "Off-VM backup"
     echo "━━━━━━━━━━━━━"
     if ! _configured && [ -r "$HV_FILE" ]; then
-      echo "  MADE AT THE HYPERVISOR — this VM sends nothing itself."
-      sed -n 's/^note=/  Where       : /p; s/^since=/  Recorded    : /p; s/^by=/  By          : /p' "$HV_FILE"
-      echo "  Nothing on this VM can see those copies. Proving they restore is"
-      echo "  a job at the hypervisor (a restore test there), not here."
-      echo "  Undo:  doas wasp-offsite-backup.sh hypervisor off"
-      exit 0
+      _hv_state
+      if [ "$HVS" = statement ]; then
+        echo "  MADE AT THE HYPERVISOR — this VM sends nothing itself."
+        sed -n 's/^note=/  Where       : /p; s/^since=/  Recorded    : /p; s/^by=/  By          : /p' "$HV_FILE"
+        echo "  Nothing on this VM can see those copies. Proving they restore is"
+        echo "  a job at the hypervisor (a restore test there), not here."
+        echo "  Proxmox? Let this VM see each backup and check it:"
+        echo "    doas wasp-offsite-backup.sh proxmox"
+        echo "  Undo:  doas wasp-offsite-backup.sh hypervisor off"
+        exit 0
+      fi
+      echo "  BACKED UP BY PROXMOX — this VM sends nothing itself."
+      sed -n 's/^note=/  Where       : /p' "$HV_FILE"
+      if [ "$(_hv offsite)" = yes ]; then
+        echo "  Off-site    : yes, kept away from this Proxmox host (as recorded)"
+      else
+        echo "  Off-site    : NO — the copy is on or beside this Proxmox host."
+        echo "                It survives losing the VM, not losing the host."
+      fi
+      printf '  Last seen   : %s\n' "$(_hv_line)"
+      printf '  Expected    : every %sh or less\n' "$HVM"
+      if _drill_ok; then printf '  Restore test: %s (%s)\n' "$(_when "$(_hv drill_at)")" "$(_hv drill)"
+      else echo "  Restore test: none recorded in the last ${HV_DRILL_DAYS} days — wasp-offsite-backup.sh remote-restore-drill"; fi
+      echo "  The database dumps in ${BACKUP_DIR} are on the disk Proxmox copies,"
+      echo "  so each backup carries them too."
+      _hook_on || echo "  ⚠ The guest agent hook is not set up, so backups are not seen: doas wasp-offsite-backup.sh doctor"
+      case "$HVS" in fresh) exit 0 ;; *) exit 1 ;; esac
     fi
     if ! _configured; then
       echo "  NOT CONFIGURED — backups exist only on this VM."
@@ -725,12 +851,14 @@ case "${1:-status}" in
         if [ -r "$HV_FILE" ]; then
           echo "Offsite copies are made at the hypervisor:"
           sed 's/^/  /' "$HV_FILE"
+          printf '  %s\n' "$(_hv_line)"
         else
           echo "Not recorded. If the hypervisor copies this VM off-host:"
           echo "  doas wasp-offsite-backup.sh hypervisor \"Proxmox Backup Server, nightly, off-site\""
         fi ;;
       off|none|remove)
         rm -f "$HV_FILE"
+        _qga_hook_off
         _ok "No longer recorded as backed up by the hypervisor."
         _configured || _note "This VM sends nothing itself, so each backup reports that again." ;;
       *)
@@ -755,11 +883,130 @@ case "${1:-status}" in
           _note "restore at the hypervisor."
         fi ;;
     esac ;;
+  proxmox|pbs)
+    case "${2:-}" in
+      off|none|remove) exec sh "$0" hypervisor off ;;
+      status) exec sh "$0" status ;;
+      drill)
+        [ -r "$HV_FILE" ] && [ "$(_hv kind)" = proxmox ] || { _bad "Not recorded as backed up by Proxmox: doas wasp-offsite-backup.sh proxmox"; exit 1; }
+        _dn=$(printf '%s' "${3:-}" | tr -d '\r\n' | cut -c1-160)
+        if [ -z "$_dn" ]; then
+          [ -t 0 ] || { _bad "Say what was done: proxmox drill \"restored to VM 9001, site validated\""; exit 2; }
+          printf '  What did the restore test show? (e.g. restored to VM 9001, site came up, validate passed): '
+          read -r _dn
+          [ -n "$_dn" ] || { echo "  Nothing recorded."; exit 1; }
+        fi
+        _hv_set drill "$_dn"; _hv_set drill_at "$(date +%s)"
+        logger -t wasp-restore-drill "Proxmox restore drill recorded: ${_dn}" 2>/dev/null || true
+        _e="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
+        [ -x "$_e" ] && WASP_EVENT_SOURCE=wasp-offsite-backup "$_e" backup.drill info "Proxmox restore drill recorded" \
+          result=ok via=proxmox note="$_dn" by="${DOAS_USER:-${SUDO_USER:-root}}" >/dev/null 2>&1
+        _ok "Restore test recorded: ${_dn}"
+        _note "Next one due within ${HV_DRILL_DAYS} days." ;;
+      *)
+        # Set up: where, off-site or not, how often. Asked on a terminal,
+        # or given:  proxmox "<where>" [--offsite yes|no] [--daily|--weekly|--hours N]
+        shift
+        _pw=""; case "${1:-}" in ''|-*) ;; *) _pw="$1"; shift ;; esac
+        _po=""; _ph=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --offsite) _po="${2:-}"; shift ;;
+            --daily) _ph=36 ;; --weekly) _ph=192 ;;
+            --hours) _ph="${2:-}"; shift ;;
+          esac
+          shift
+        done
+        if [ -z "$_pw" ]; then
+          [ -t 0 ] || { _bad "Say where: proxmox \"PBS pbs01, datastore wasp\" --offsite yes --daily"; exit 2; }
+          _hdr "Backed up by Proxmox"
+          _note "For a VM that a Proxmox backup job copies, to a Proxmox Backup Server"
+          _note "or to other storage. Each backup freezes this VM's files for a moment"
+          _note "through the guest agent; from now on this VM writes down when, so its"
+          _note "checks show the last backup instead of trusting a note."
+          echo ""
+          printf '  Where do the backups go? (e.g. PBS pbs01, datastore wasp): '
+          read -r _pw
+          [ -n "$_pw" ] || { echo "  Cancelled."; exit 1; }
+        fi
+        if [ -z "$_po" ]; then
+          if [ -t 0 ]; then
+            printf '  Is that copy kept away from this Proxmox host (another site, a PBS sync or remote)? [y/N]: '
+            read -r _c; case "$_c" in y|Y|yes|YES) _po=yes ;; *) _po=no ;; esac
+          else _po=no; fi
+        fi
+        case "$_po" in yes|no) ;; *) _bad "--offsite is yes or no"; exit 2 ;; esac
+        if [ -z "$_ph" ]; then
+          if [ -t 0 ]; then
+            printf '  How often does the job run? 1) daily  2) weekly  [1]: '
+            read -r _c; case "$_c" in 2) _ph=192 ;; *) _ph=36 ;; esac
+          else _ph=36; fi
+        fi
+        case "$_ph" in ''|*[!0-9]*) _bad "--hours is a number"; exit 2 ;; esac
+        _hn=$(printf '%s' "$_pw" | tr -d '\r\n' | cut -c1-160)
+        _keep_drill=$(_hv drill); _keep_drill_at=$(_hv drill_at)
+        mkdir -p "$(dirname "$HV_FILE")"
+        { printf 'note=%s\n' "$_hn"
+          printf 'kind=proxmox\n'
+          printf 'offsite=%s\n' "$_po"
+          printf 'max_hours=%s\n' "$_ph"
+          printf 'since=%s\n' "$(date -u +%Y-%m-%d)"
+          printf 'by=%s\n' "${DOAS_USER:-${SUDO_USER:-$(id -un 2>/dev/null || echo root)}}"
+          [ -n "$_keep_drill_at" ] && printf 'drill=%s\ndrill_at=%s\n' "$_keep_drill" "$_keep_drill_at"
+        } > "$HV_FILE"
+        chmod 644 "$HV_FILE"
+        _configured || rm -f /etc/wp-install/offsite-last-error /etc/wp-install/offsite-last-ok 2>/dev/null || true
+        echo ""
+        _ok "Recorded: backed up by Proxmox (${_hn}), every ${_ph}h or less, off-site: ${_po}."
+        if [ ! -x "$FREEZE_HOOK" ]; then
+          _bad "${FREEZE_HOOK} is missing: this VM needs the 10.33 tools (wasp-upgrade.sh apply)."
+          exit 1
+        fi
+        if _qga_hook_on; then
+          _ok "The guest agent now tells this VM about each backup."
+        else
+          exit 1
+        fi
+        _qga_port || _bad "No guest agent channel on this VM: the agent is off in Proxmox (step 1 below)."
+        _qga_running || _bad "The guest agent is not running: doas rc-service qemu-guest-agent start"
+        [ "$_po" = yes ] || _note "Not off-site: a copy on this Proxmox host survives losing the VM, not the host."
+        echo ""
+        _proxmox_side
+        if _configured; then echo ""; _note "This VM also sends its own copies (${OFFSITE_METHOD}); that is unchanged."; fi ;;
+    esac ;;
+  hv-check)
+    # For the other tools: one line, and the exit status. 0 a recent Proxmox
+    # backup, 1 late, 2 none seen yet, 3 recorded but cannot be seen, 4 no record.
+    _hv_state
+    printf 'state=%s age_h=%s max_h=%s offsite=%s drill=%s last=%s\n' "$HVS" "${HVA:-}" "$HVM" "$(_hv offsite)" \
+      "$(_drill_ok && echo yes || echo no)" "$(_hv_last)"
+    case "$HVS" in fresh) exit 0 ;; late) exit 1 ;; never) exit 2 ;; statement) exit 3 ;; *) exit 4 ;; esac ;;
   restore)    shift 2>/dev/null || true; do_restore "$@" ;;
   push)   _configured || { _bad "Off-VM backup is not configured"; exit 1; }
           push_one "${2:-}" ;;
 
   verify)
+    if ! _configured && [ -r "$HV_FILE" ]; then
+      _hv_state
+      case "$HVS" in
+        fresh)
+          _ok "$(_hv_line)."
+          _note "The database dumps in ${BACKUP_DIR} are on that disk, so they went with it."
+          if [ "$(_hv offsite)" = yes ]; then
+            _ok "Kept away from this Proxmox host: $(_hv note) (as recorded)."
+          else
+            _bad "That copy is on or beside this Proxmox host ($(_hv note)): not off-site."
+            _note "It survives losing the VM, not the host. If a PBS sync or remote does copy it"
+            _note "away:  doas wasp-offsite-backup.sh proxmox \"$(_hv note)\" --offsite yes"
+            exit 1
+          fi ;;
+        late)  _bad "$(_hv_line)."; _note "Has the job stopped, or left this VM out? doas wasp-offsite-backup.sh doctor"; exit 1 ;;
+        never) _bad "$(_hv_line)."; _note "Why not: doas wasp-offsite-backup.sh doctor"; exit 1 ;;
+        *)     _bad "Copies are recorded as made at the hypervisor, and nothing here can see them."
+               _note "Proxmox? Let this VM see each backup:  doas wasp-offsite-backup.sh proxmox"; exit 1 ;;
+      esac
+      exit 0
+    fi
     _configured || { _bad "Off-VM backup is not configured"; exit 1; }
     _f=$(ls -1t "$BACKUP_DIR"/*.sql.gz 2>/dev/null | head -1)
     [ -n "$_f" ] || { _bad "No local backup to compare against"; exit 1; }
@@ -866,6 +1113,36 @@ case "${1:-status}" in
     # Answers "why is nothing off-VM" in one command, in the order the
     # questions actually arise. Added because an operator reasonably suspected
     # Squid, and nothing on the box could confirm or rule that out.
+    if ! _configured && [ -r "$HV_FILE" ]; then
+      _hdr "Backed up by Proxmox: why is a backup seen, or not"
+      _hv_state; _dr=0
+      if [ "$HVS" = statement ]; then
+        _bad "Recorded as made at the hypervisor, without the hook that lets this VM see backups."
+        _note "Proxmox?  doas wasp-offsite-backup.sh proxmox"
+        exit 1
+      fi
+      _ok "Recorded: $(_hv note), every $(_hv max_hours)h or less, off-site: $(_hv offsite)"
+      if _qga_port; then _ok "The guest agent channel is there (the agent is on in Proxmox)"
+      else _bad "No guest agent channel: in Proxmox, VM > Options > QEMU Guest Agent is off"; _dr=1; fi
+      if _qga_running; then _ok "The guest agent is running"
+      else _bad "The guest agent is not running:  doas rc-service qemu-guest-agent start"; _dr=1; fi
+      if _hook_on; then _ok "It runs ${FREEZE_HOOK} at each freeze and thaw"
+      else _bad "The agent is not set to run the hook:  doas wasp-offsite-backup.sh proxmox \"$(_hv note)\""; _dr=1; fi
+      _fz=$(_seen freeze); _th=$(_seen thaw); _cn=$(_seen count)
+      if [ -n "$_th" ]; then
+        _ok "Backups seen: ${_cn:-1}, the last $(_when "$_th")"
+      else
+        _bad "No backup seen since this was set up"; _dr=1
+      fi
+      [ -n "$_fz" ] && [ -n "$_th" ] && [ "$_fz" -gt "$_th" ] \
+        && _bad "A freeze at $(_when "$_fz") has no thaw after it: a backup still running, or one that failed"
+      case "$HVS" in late) _bad "$(_hv_line)"; _dr=1 ;; esac
+      grep -q 'guest-fsfreeze called' /var/log/messages 2>/dev/null \
+        && _note "(The agent's own log shows freezes: Proxmox is asking. If none were seen, it is the hook.)"
+      echo ""
+      _proxmox_side
+      exit "$_dr"
+    fi
     _configured || { _bad "Off-VM backup is not configured. Run: doas wasp-offsite-backup.sh init"; exit 1; }
     _hdr "Off-VM backup diagnosis"
 
@@ -980,7 +1257,15 @@ case "${1:-status}" in
     ;;
 
 
-  list)   _configured || { _bad "Not configured"; exit 1; }
+  list)   if ! _configured && [ -r "$HV_FILE" ]; then
+            echo ""
+            echo "  The copies are kept by Proxmox, not here: $(_hv note)"
+            echo "  See them on the PBS web interface (Datastore, Content), or on the"
+            echo "  Proxmox host:  pvesm list <storage> --vmid <this VM's id>"
+            printf '  %s\n' "$(_hv_line)"
+            exit 0
+          fi
+          _configured || { _bad "Not configured"; exit 1; }
           echo ""; echo "Remote backups:"; list_remote | sed 's/^/  /' ;;
 
   remote-restore-drill)
@@ -994,6 +1279,25 @@ case "${1:-status}" in
     #
     # It deliberately does NOT use any local copy: the whole point is to test
     # the remote path an operator would depend on after losing the VM.
+    if ! _configured && [ -r "$HV_FILE" ]; then
+      # Copies this VM cannot reach: the drill is done at Proxmox, and recorded.
+      _hdr "Restore drill — at Proxmox, since that is where the copies are"
+      _note "1. On the Proxmox host, restore the newest backup of this VM to a NEW"
+      _note "   VM ID, with its network on a bridge that goes nowhere (or unplugged):"
+      _note "     qmrestore <storage>:backup/<this backup> 9001 --unique 1"
+      _note "   (PBS: Datastore, Content, the newest snapshot, Restore.)"
+      _note "2. Start it, and on its console:  validate-wordpress.sh"
+      _note "   and  wasp-selftest.sh restore-test   (the database dump restores too)."
+      _note "3. Time it: that is your real recovery time. Then destroy VM 9001."
+      _note "4. Record it here:  doas wasp-offsite-backup.sh proxmox drill \"restored to 9001, validate passed\""
+      echo ""
+      if _drill_ok; then
+        _ok "Last restore test recorded $(_when "$(_hv drill_at)"): $(_hv drill)"
+        exit 0
+      fi
+      _bad "No restore test recorded in the last ${HV_DRILL_DAYS} days."
+      exit 1
+    fi
     _configured || { _bad "Off-VM backup is not configured"; exit 1; }
     shift 2>/dev/null || true
     _dk=""; while [ $# -gt 0 ]; do case "$1" in --key-file) _dk="${2:-}"; shift 2 ;; *) shift ;; esac; done

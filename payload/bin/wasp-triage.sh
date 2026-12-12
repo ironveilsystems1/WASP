@@ -186,18 +186,33 @@ if [ -x /usr/local/bin/wp-notify.sh ]; then
   fi
 fi
 
+# yes when a WordPress version is at or above the floor every older one fails
+# (7.0.4: CVE-2026-64638 and CVE-2026-65640 fixed). Numeric, field by field,
+# so 7.10 is above 7.9; "7.2" is 7.2.0; a pre-release (7.2-RC1) counts as its
+# version. Anything not a version is "no".
+_wp_floor_ok() {
+  printf '%s\n' "${1%%-*}" | awk -F. -v floor="${WASP_WP_FLOOR:-7.0.4}" '
+    !/^[0-9]+(\.[0-9]+)*$/ { print "no"; exit }
+    { n = split(floor, f, "."); for (i = 1; i <= 3; i++) {
+        a = (i <= NF) ? $i + 0 : 0; b = (i <= n) ? f[i] + 0 : 0
+        if (a > b) { print "yes"; exit } if (a < b) { print "no"; exit } }
+      print "yes" }'
+}
+
 # ── 4. Is the WordPress being SERVED the one that is pinned? ────────────────
 # From 2026.08.12c: the image can be updated while the docroot keeps the old
 # core, because the official image only extracts when the docroot is empty.
 _wpver=$(podman exec wordpress sh -c 'sed -n "s/^[[:space:]]*\$wp_version[[:space:]]*=[[:space:]]*[\x27\"]\([^\x27\"]*\)[\x27\"].*/\1/p" /var/www/html/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null)
 if [ -n "$_wpver" ]; then
-  case "$_wpver" in
-    7.0.4|7.0.5|7.1*) _pass "WordPress core being served: ${_wpver}" ;;
-    *)
+  # 10.36: compared as a version, not a list. The list (7.0.4, 7.0.5, 7.1.x)
+  # called WordPress 7.2, and 7.0.6 onwards, CRITICAL "known vulnerabilities".
+  if [ "$(_wp_floor_ok "$_wpver")" = yes ]; then
+    _pass "WordPress core being served: ${_wpver}"
+  else
       _finding CRIT "WordPress core ${_wpver} is serving KNOWN VULNERABILITIES." \
         "7.0.3 fixed CVE-2026-64638 (CVSS 8.9, pre-auth XSS on the LOGIN page). 7.0.4 fixed CVE-2026-65640 (CVSS 8.8, Author+ RCE via upload). Anything below 7.0.4 has one or both." \
-        "doas update.sh wp 7.1-php8.4-apache   then confirm with: doas wp-plugins.sh core-version" ;;
-  esac
+        "doas update.sh upgrade   (offers the newest WordPress on this VM's PHP line), then confirm with: doas wp-plugins.sh core-version"
+  fi
 fi
 
 # ── 5. Was MFA requested but never actually installed? ──────────────────────
@@ -217,7 +232,19 @@ fi
 _offhv=""
 [ -x /usr/local/bin/wasp-offsite-backup.sh ] && [ "$(/usr/local/bin/wasp-offsite-backup.sh mode 2>/dev/null)" = hypervisor ] \
   && _offhv=$(sed -n 's/^note=//p' /etc/wp-install/offsite-hypervisor 2>/dev/null)
-if [ -n "$_offhv" ]; then
+_hvc=""; _hvr=4
+[ -n "$_offhv" ] && { _hvr=0; _hvc=$(/usr/local/bin/wasp-offsite-backup.sh hv-check 2>/dev/null) || _hvr=$?; }
+if [ -n "$_offhv" ] && [ "$_hvr" = 0 ]; then
+  _pass "Backed up by Proxmox (${_offhv}): $(/usr/local/bin/wasp-offsite-backup.sh status 2>/dev/null | sed -n 's/^  Last seen   : //p' | head -1)"
+elif [ -n "$_offhv" ] && [ "$_hvr" = 1 ]; then
+  _finding CRIT "The last Proxmox backup of this VM is late." \
+    "Recorded as backed up by Proxmox (${_offhv}), and the guest agent has not seen a backup within the job's interval." \
+    "doas wasp-offsite-backup.sh doctor"
+elif [ -n "$_offhv" ] && [ "$_hvr" = 2 ]; then
+  _finding WARN "No Proxmox backup of this VM has been seen yet." \
+    "Expected until the job first runs; after that, the guest agent, its hook, or the job." \
+    "doas wasp-offsite-backup.sh doctor"
+elif [ -n "$_offhv" ]; then
   _pass "Off-site copies are made at the hypervisor (recorded: ${_offhv}); not visible from this VM"
 elif [ -r /etc/wp-install/rclone.conf ] || grep -q '^OFFSITE_METHOD=' /etc/wp-install/vars.sh 2>/dev/null; then
   # Age of the last SUCCESSFUL copy, checked before the error file, because an

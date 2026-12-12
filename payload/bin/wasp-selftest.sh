@@ -270,7 +270,16 @@ restore_test() {
   fi
     fi
   elif [ -r /etc/wp-install/offsite-hypervisor ]; then
-    _i "Off-VM copies are made at the hypervisor ($(sed -n 's/^note=//p' /etc/wp-install/offsite-hypervisor)): not visible from here; test a restore there"
+    # 10.33: with the Proxmox hook this VM sees each backup, and the dump just
+    # restored is on the disk that backup copied.
+    _hvl=$(/usr/local/bin/wasp-offsite-backup.sh status 2>/dev/null | sed -n 's/^  Last seen   : //p' | head -1)
+    _hvr=0; /usr/local/bin/wasp-offsite-backup.sh hv-check >/dev/null 2>&1 || _hvr=$?
+    case "$_hvr" in
+      0) _p "${_hvl}: the dump just restored is on the disk it copied" ;;
+      1) _f "${_hvl}" "Proxmox has not backed this VM up when it should have. doas wasp-offsite-backup.sh doctor" ;;
+      2) _i "No Proxmox backup of this VM seen yet: doas wasp-offsite-backup.sh doctor" ;;
+      *) _i "Off-VM copies are made at the hypervisor ($(sed -n 's/^note=//p' /etc/wp-install/offsite-hypervisor)): not visible from here; test a restore there" ;;
+    esac
   else
     _i "Off-VM backup not configured — this backup dies with the VM"
   fi
