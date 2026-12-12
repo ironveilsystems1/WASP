@@ -344,10 +344,10 @@ grep -q MARIADB "$Z/etc/wp.env" \
   && _f "wp.env gained a MariaDB value" "$(cat "$Z/etc/wp.env")" || _p "wp.env still holds no root password"
 [ "$(stat -c %a "$Z/etc/wp.env")" = 600 ] \
   && _p "wp.env stays private" || _f "wp.env mode" "$(stat -c %a "$Z/etc/wp.env")"
-grep -qF "$_new" "$Z/calls" \
-  && _f "the new password reached a process list" "$(grep -F "$_new" "$Z/calls" | head -2)" \
+grep -qF -e "$_new" "$Z/calls" \
+  && _f "the new password reached a process list" "$(grep -F -e "$_new" "$Z/calls" | head -2)" \
   || _p "the new password stayed off the process list"
-grep -qF "$_new" "$Z/sql" && _p "the new password went to MariaDB over stdin" || _f "MariaDB never got it" "$(cat "$Z/sql")"
+grep -qF -e "$_new" "$Z/sql" && _p "the new password went to MariaDB over stdin" || _f "MariaDB never got it" "$(cat "$Z/sql")"
 grep -q 'podman restart' "$Z/calls" \
   && _f "podman restart keeps the old environment" "$(cat "$Z/calls")" || _p "WordPress is not merely restarted"
 _seq=$(grep -nE 'rc-service wp-container stop|podman rm -f wordpress|rc-service wp-container start|^health' "$Z/calls" | sed 's/^[0-9]*://' | head -4 | tr '\n' '|')

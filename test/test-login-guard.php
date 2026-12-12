@@ -134,5 +134,26 @@ for($i=0;$i<WPVM_LOGIN_MAX_ATTEMPTS;$i++){ login($evil,'wrong'); }
 check('the lockout mail was sent', count($GLOBALS['mail'])===1, count($GLOBALS['mail']).' mail(s), lock='.var_export(wpvm_login_lock_remaining($evil),true));
 check('the username in that mail is cleaned', !preg_match('/\nClick|<now>/', $GLOBALS['mail'][0] ?? ''), $GLOBALS['mail'][0] ?? '');
 
+// 10.31: a lockout reaches the SIEM event log as fields, beside the error_log
+// line CrowdSec reads; failures that do not lock are not copied.
+$evlog = tempnam(sys_get_temp_dir(), 'wasp-ev');
+define('WASP_EVENT_LOG', $evlog);
+require (getenv('WASP_TEST_REPO') ?: dirname(__DIR__)) . '/payload/mu-plugins/09-wasp-events.php';
+reset_case(); file_put_contents($evlog, '');
+login('alice','wrong');
+check('a single failure writes no event', trim(file_get_contents($evlog)) === '', file_get_contents($evlog));
+for($i=1;$i<WPVM_LOGIN_MAX_ATTEMPTS;$i++){ login('alice','wrong'); }
+for($i=0;$i<WPVM_LOGIN_MAX_ATTEMPTS;$i++){ login($evil,'wrong'); }
+$ev = array_values(array_filter(array_map('json_decode', array_filter(explode("\n", file_get_contents($evlog)))),
+      function ($e) { return $e && $e->wasp->type === 'login.lockout'; }));
+$a = null; foreach ($ev as $e) { if ($e->wasp->user === 'alice') { $a = $e; } }
+check('a lockout is a login.lockout event', $a !== null, file_get_contents($evlog));
+check('...with the client address as top-level srcip', $a && $a->srcip === '203.0.113.9', json_encode($a));
+check('...severity high, source wp-login-guard', $a && $a->wasp->severity === 'high' && $a->wasp->source === 'wp-login-guard', json_encode($a));
+check('...and the lockout number and duration as fields', $a && $a->wasp->lockout_number === '1' && ctype_digit($a->wasp->duration), json_encode($a));
+$e2 = null; foreach ($ev as $e) { if ($e->wasp->user !== 'alice') { $e2 = $e; } }
+check('a hostile username is cleaned in the event too', $e2 && strpos($e2->wasp->user, "\n") === false && strpos($e2->wasp->msg, '<now>') === false, json_encode($e2));
+@unlink($evlog);
+
 if($fail>0){ echo "Login guard: $fail FAILED\n"; exit(1); }
 echo "Login guard: all $pass checks passed\n";

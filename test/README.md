@@ -60,6 +60,137 @@ which does what:
   alone. `test/check-no-signing-tool.py` fails if the release-signing tool,
   which stays with the key, is anywhere in the repository. The CISA exploited
   list is covered in `test/test-vuln-scan.sh`.
+  `test/test-users-wordpress.sh` runs `wasp-users.sh` against a real
+  WordPress with WASP's login guard and MFA enforcement mu-plugins and, with
+  `WASP_TEST_TWOFACTOR`, the real Two Factor plugin (10.33). It checks the
+  result in the database: a temporary password that really signs in and ends
+  the sessions; a reset link WordPress accepts; the reset email, and the
+  offer of a link when it cannot send; lockouts cleared by the login guard's
+  own keys, found from its log lines; the setup time from now; and a lost-device
+  reset that leaves the enforcement plugin agreeing there is no factor. It also
+  checks that a name containing PHP is treated as a name, and that on a terminal
+  a wrong login typed back changes nothing.
+  Two Factor 0.17.0 needs WordPress 7.0 or later: point `WASP_TEST_WP` at a
+  7.x checkout (CI clones 7.2); given an older one, the test says so.
+  `test/test-downloads-wordpress.sh` (10.37) runs the contact handler's
+  downloads in real WordPress served by PHP's web server: the lead email, the
+  signed link and the file it serves, every way of changing the link, the
+  file-name rules even with a valid signature, the folder's .htaccess, the
+  honeypot, both rate limits, the lead email off or failing, the `return`
+  path, and the plain enquiry as before. PHP's web server ignores .htaccess,
+  so that Apache refuses a direct request is `wp-downloads.sh check`'s job,
+  covered by `test/test-downloads-tool.sh` (host shell and BusyBox).
+  `test/test-alpine-image.sh` (10.43) checks the disk image `install.sh`
+  now builds from Alpine's packages: the options `lib/alpine-image.sh`
+  passes the vendored `alpine-make-vm-image` (qcow2 at the VM's size, the
+  branch, an HTTPS mirror, linux-lts, BIOS, a serial console, the packages),
+  `lib/02` against a stand-in tool (a failed build stops with the log's end
+  and leaves no image), a bad branch never reaching the tool, `lib/04`
+  reading the exact release from the image, and the vendored file matching
+  its recorded sha256. Since 10.44 it also checks that the builder gets
+  WASP's own copy of Alpine's keys (and that copy matches the script's), that
+  only tested branches and `https://` mirrors pass, the build record written
+  from a stand-in image root, and that the exit handler deletes a left work
+  image. `test/ci-boot-alpine-image.sh` is CI's `base-image` job, not part of
+  this suite: it needs root, the network, nbd, QEMU and ssh. It builds the
+  real image with the same functions, writes the build record, boots it on
+  the hardware Proxmox gives a WASP VM (i440fx with SeaBIOS, virtio-scsi,
+  virtio NIC, serial console) to a login on linux-lts, then logs in over SSH
+  and checks the release, the services, and that the record lists exactly
+  what apk has installed.
+  `test/test-firewall-reload.sh` (10.42) loads the ruleset `lib/03`
+  generates, for a WordPress VM and for a Hive, into a private network
+  namespace (`unshare -n`) that already holds stand-ins for Podman's
+  (netavark), iptables-nft's and the CrowdSec bouncer's tables, reloads it,
+  and checks those tables and the bouncer's ban survive and WASP's own rules
+  are replaced rather than doubled. It also shows the old `flush ruleset`
+  file removing them, and runs the 10.42 upgrade step on old files (host
+  shell and BusyBox): rewritten, the previous file kept, 0600 kept, a second
+  run a no-op, a result `nft -c` refuses put back. Skipped without root,
+  nft and a network namespace.
+  `test/test-update-wp-e2e.sh` (10.41) runs the real `update.sh wp`, from its
+  own command line through the candidate, both health checks and the cutover,
+  inside a private mount namespace (`unshare -m`) so the system paths it uses
+  are scratch copies. MariaDB, `wp-health-check.sh`, PHP and the shell (host,
+  then BusyBox) are real; podman is a small state machine whose `exec` runs
+  the container's command here with that container's environment, and whose
+  candidate reaches MariaDB from a different address than production's
+  container. It covers the good path and every way the candidate's read-only
+  account can fail closed, a failed candidate, Ctrl-C, TERM, `kill -9` of the
+  update and of its parent, a drop that cannot be confirmed, the daily sweep,
+  and the override. It needs root, `unshare`, `mariadbd` and PHP with mysqli;
+  it changes nothing outside its own temporary directory.
+  `test/test-seo-wordpress.sh` (10.39) runs `11-wasp-seo.php` in real
+  WordPress with pretty permalinks (PHP's web server and a router stand in for
+  Apache's rewrite), with what Yoast, Rank Math, All in One SEO and SEOPress
+  store put there their way: carried titles and descriptions with their
+  placeholders, escaping, sharing tags, JSON-LD parsed back, noindex and the
+  sitemap, attachment and old-sitemap redirects, the editor's box and its
+  save, nothing while an SEO plugin is active, `switch` and the redirect
+  import, and the check. `test/test-seo-tool.sh` covers `wasp-seo.sh` under
+  the host shell and BusyBox and, where apache2 is installed, serves the
+  generated redirect block through a real Apache inside a virtual host.
+  `test/test-site-wordpress.sh` (10.38) runs `10-wasp-site.php` in real
+  WordPress, its settings written by the real `wasp-site.sh`: comments off
+  (the post, the form, `wp-comments-post.php`, the comment feed, pingbacks,
+  editor support; the comment still in the database, and back with comments
+  on), WebP uploads (JPEG and PNG shown as WebP with WebP copies, the
+  original kept, smaller; JPEG again when off), the maintenance page (503,
+  `Retry-After`, escaped message, nothing loaded from elsewhere, login, REST
+  and admin-post open, a signed-in editor seeing the site, preview for
+  editors only) and the Umami tag (on public pages, not for editors unless
+  asked, nothing printed from a hand-edited setting). It needs php-gd.
+  `test/test-site-tool.sh` covers the tool itself under the host shell and
+  BusyBox, with the security-header tool stood in. Set
+  `WASP_TEST_KEEP_PAGE=<file>` to keep the maintenance page and look at it.
+  `test/test-triage-core.sh` checks `wasp-triage.sh`'s WordPress floor as a
+  version comparison (10.36: the list it replaced called 7.2 vulnerable).
+  `test/test-trivy-refresh.sh` drives `update.sh`'s Trivy install with the
+  download stood in: an older copy WASP installed is replaced and verified, a
+  failed refresh keeps the working copy, apk's copy is left alone, and the
+  10.36 upgrade hook moves the version and its anchor together.
+  **PHP 8.5.** Production images run PHP 8.5 from 10.36; CI runs Ubuntu's PHP.
+  Before a release, run the PHP tests and the real-WordPress tests under 8.5
+  too: a prebuilt PHP for Ubuntu is published by the php-builder project
+  (`github.com/shivammathur/php-builder`, release `8.5`), unpacked and pointed
+  at with `PHPRC` and `LD_LIBRARY_PATH` (10.36: all passed on PHP 8.5.13 with
+  every deprecation reported).
+  `test/test-link-destinations.sh` drives `wp-links.sh destinations` (10.34)
+  under the host shell and BusyBox with the content scanner, `nslookup` (as
+  BusyBox prints it) and the Hive's verdicts stood in: adult and malware told
+  apart, a domain that no longer exists, a firewall answering DNS itself
+  reported as "not usable" and never as clean, a parking or sale service's
+  nameservers (10.35: the path a registrar's own auction takes), the finding's
+  page, words, date and fix, one SIEM event per new domain, the weekly mail, and `clean --links`
+  vouching for flagged domains only. `test/test-linkcheck.py` checks the Hive
+  side: DNS-over-HTTPS and RDAP in their documented shapes, pages from a real
+  local web server (the church that became a casino, a parked domain, a meta
+  refresh to a casino, a poker night that is not one), redirects into the
+  network and other ports refused, and the round trip through the Hive's
+  ingest to the warning state.
+  `test/test-menu-guided.py` drives the real `wasp-menu.sh` on a
+  pseudo-terminal against stand-in tools, under the host shell and BusyBox:
+  `g` opens the first step, a letter runs that check's command, the result is
+  recorded and shown (passed, or failed with its exit code), a declined `[!]`
+  check neither runs nor records, an unknown letter says so, and Enter walks
+  every step to the summary (10.32).
+  `test/test-siem-events.sh` checks the security event log a SIEM reads
+  (10.31), under the host shell and BusyBox: `wasp-event.sh` writing one valid
+  JSON object per line from hostile input (quotes, newlines, escape codes,
+  long and multibyte values), `srcip` only ever an address, reserved fields
+  that an extra field cannot overwrite, and never failing its caller;
+  `wp-notify.sh` copying every alert with no relay configured, severity by
+  tag; `wp-hardening.sh siem-allow` opening 1514-1515 to one address only
+  through the real `wasp-fw-rule.sh`, refusing networks, names and loopback,
+  `siem-deny` and `siem-status`, and each change recorded with its result;
+  and `wp-plugins.sh update-plugins` bracketed by start and end events that
+  name each version change, a failed update included.
+  `test/test-siem-events.php` does the same for the WordPress half
+  (`09-wasp-events.php`) and checks `07-wasp-alerts.php` copies every change,
+  emailed or not. The lockout event is checked in `test-login-guard.php`,
+  malware and acceptance events in `test-malware-accept.sh`, exploited
+  findings in `test-vuln-scan.sh`, and the import window in
+  `test-import-separate-db.sh`.
   `test/test-import-separate-db.sh` drives the real `wp-import.sh` with a
   host-style `site.tar.gz` and `site.sql.gz`, under the host shell and
   BusyBox: `add-db`, `restore --db`, pairing the two in the inbox, the
@@ -127,7 +258,7 @@ which does what:
   subsystem of ARCHITECTURE.md's map, in two, or no longer ships.
   The same suite runs in CI (`.github/workflows/checks.yml`) on every push:
   on Ubuntu as root with BusyBox, in an Alpine container, and against real
-  WordPress 6.8.3 without Elementor; the Elementor pass stays a manual step.
+  WordPress 6.9.12 without Elementor; the Elementor pass stays a manual step.
   `test/test-remoteip-fix.sh` also covers a VM provisioned before 10.6: the
   image's own remoteip.conf live and no mask in wp-run-extra.env (found on a
   10.4 VM upgraded to 10.20).

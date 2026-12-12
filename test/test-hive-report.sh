@@ -126,6 +126,19 @@ else
     && _p "CrowdSec: LAPI, bans, alerts and top scenario" || _f "crowdsec" "$(_q .crowdsec)"
   [ "$(_q '.backups.offsite_configured') $(_q '.backups.local_at > 0') $(_q '.backups.offsite_at')" = "true true $((NOW - 7200))" ] \
     && _p "backup markers" || _f "backups" "$(_q .backups)"
+  # 10.33: backed up by Proxmox and seen by the VM, with the copy kept off the
+  # host: that is the off-VM backup, dated by the last backup seen.
+  _cfgbak=$(mktemp); cp "$T/etc/offsite.conf" "$_cfgbak"; rm -f "$T/etc/offsite.conf"
+  printf 'note=PBS\nkind=proxmox\noffsite=yes\nmax_hours=36\n' > "$T/etc/offsite-hypervisor"
+  printf 'freeze=%s\nthaw=%s\ncount=3\n' "$((NOW - 3600))" "$((NOW - 3590))" > "$T/hv-seen"
+  JP=$(WASP_HV_SEEN="$T/hv-seen" _rep show)
+  [ "$(printf '%s' "$JP" | jq -r '[.backups.offsite_configured, .backups.offsite_at, .backups.offsite_via] | @tsv')" = "$(printf 'true\t%s\tproxmox' "$((NOW - 3590))")" ] \
+    && _p "Proxmox seen, copy off the host: off-VM backup configured, dated by the last backup" || _f "proxmox report" "$(printf '%s' "$JP" | jq -c .backups)"
+  printf 'note=PBS\nkind=proxmox\noffsite=no\nmax_hours=36\n' > "$T/etc/offsite-hypervisor"
+  JP=$(WASP_HV_SEEN="$T/hv-seen" _rep show)
+  [ "$(printf '%s' "$JP" | jq -r '[.backups.offsite_configured, .backups.offsite_via] | @tsv')" = "$(printf 'false\tproxmox')" ] \
+    && _p "...kept on the Proxmox host: reported as Proxmox, not as off-VM" || _f "proxmox not offsite" "$(printf '%s' "$JP" | jq -c .backups)"
+  rm -f "$T/etc/offsite-hypervisor"; cp "$_cfgbak" "$T/etc/offsite.conf"; rm -f "$_cfgbak"
   [ "$(_q '.egress.temporary[0].domain') $(_q '.egress.temporary[0].tag')" = ".dropbox.com fileshare" ] \
     && _p "temporary egress from the ledger" || _f "egress" "$(_q .egress)"
   [ "$(_q '[.controls.mfa_enforce,.controls.login_slug,.controls.admin_ip_restricted,.controls.wordfence_feed,.controls.smtp_alerts,.controls.release_signature] | @csv')" = 'true,true,true,true,true,"verified"' ] \
@@ -183,6 +196,45 @@ else _p "the token never appears on a command line (ps would show it)"; fi
 _o=$(_rep send); _rc=$?
 [ "$_rc" = 0 ] && [ "$(_db "SELECT COUNT(*) FROM reports")" = 2 ] && _p "send (the cron job) delivers again" || _f "send" "rc=$_rc"
 
+# 10.34: the list of linked domains goes once (newer than the last sent), the
+# Hive keeps it per VM, and its answer about them is kept for wp-links.sh.
+mkdir -p "$T/links"
+cat > "$T/links/inventory.json" <<JSON
+{"site":"www.example.com","at":$NOW,"domains":[{"domain":"stmarys-church.example","url":"https://stmarys-church.example/","text":"St Mary's","where":"page \"Community\"","id":10,"linked_by":1505908800,"count":2},{"domain":"192.0.2.9","url":"http://192.0.2.9/"}]}
+JSON
+printf 'stmarys-church.example\n' > "$T/links/flagged"
+printf '{"filter":{"family":"usable","public":"usable"}}\n' > "$T/links/destinations.json"
+_o=$(WASP_LINKS_STATE="$T/links" _rep send); _rc=$?
+_lb=$(_db "SELECT body FROM reports ORDER BY rowid DESC LIMIT 1")
+{ [ "$_rc" = 0 ] && [ "$(printf '%s' "$_lb" | jq -c '.links | [.count, .flagged_local, .filter, has("domains")]')" = '[2,1,"usable",false]' ] \
+  && [ "$(_db "SELECT body FROM links_inventory WHERE node='wp-test-hive'" | jq -r '[.[].domain] | join(",")')" = stmarys-church.example ]; } \
+  && _p "links: the list reaches the Hive and is kept per VM (an address is not a domain), not in the report" \
+  || _f "links inventory" "rc=$_rc $_o $(printf '%s' "$_lb" | jq -c .links)"
+{ [ "$(jq -r '.enabled, .domains, .pending' "$T/links/hive-verdicts.json" | tr '\n' ' ')" = "false 1 1 " ] \
+  && [ "$(jq -r '.at' "$T/links/hive-verdicts.json")" -ge "$NOW" ] && [ "$(cat "$T/state/links-sent")" = "$(stat -c %Y "$T/links/inventory.json")" ]; } \
+  && _p "links: the Hive's answer is kept for wp-links.sh destinations; the list is marked delivered" \
+  || _f "links answer" "$(cat "$T/links/hive-verdicts.json" 2>/dev/null) sent=$(cat "$T/state/links-sent" 2>/dev/null)"
+J3=$(WASP_LINKS_STATE="$T/links" _rep show)
+printf '%s' "$J3" | jq -e '.links | has("domains") | not' >/dev/null \
+  && _p "links: the next report carries only the summary" || _f "links resent" "$(printf '%s' "$J3" | jq -c .links)"
+
+# 10.39: the daily search-engine check, summarised; nothing invented without it.
+mkdir -p "$T/seo"
+printf 'at=%s\nindexing=discouraged\nplugin=Yoast SEO\npages=40\nmissing_desc=12\ndup_titles=2\nnoindex=3\nsitemap=200\nbusiness=unset\nold_redirects=14\nredirects=0\n' "$NOW" > "$T/seo/last-check"
+_js=$(WASP_SEO_STATE="$T/seo" _rep show | jq -c '.seo')
+[ "$_js" = "{\"at\":$NOW,\"indexing\":\"discouraged\",\"plugin\":\"Yoast SEO\",\"business\":\"unset\",\"pages\":40,\"missing_desc\":12,\"dup_titles\":2,\"noindex\":3,\"old_redirects\":14,\"redirects\":0}" ] \
+  && _p "seo: the daily check reaches the report" || _f "seo report" "$_js"
+printf 'at=x\nindexing=$(id)\nplugin=<b>x</b>"\n' > "$T/seo/last-check"
+_js=$(WASP_SEO_STATE="$T/seo" _rep show | jq -c '[.seo.at, .seo.indexing, .seo.plugin]')
+[ "$_js" = '[0,"unknown","bxb"]' ] && _p "seo: a damaged state file gives unknown values, never its text as it is" || _f "seo damaged" "$_js"
+_js=$(WASP_SEO_STATE="$T/none" _rep show | jq -c '[.seo.at, .seo.indexing]')
+[ "$_js" = '[0,"unknown"]' ] && _p "seo: not checked yet is unknown" || _f "seo none" "$_js"
+python3 -c "import sqlite3; c=sqlite3.connect('$T/hive/data/hive.db'); c.execute('DELETE FROM links_inventory'); c.commit()"
+WASP_LINKS_STATE="$T/links" _rep send >/dev/null
+[ ! -e "$T/state/links-sent" ] && _p "links: a Hive that has lost the list gets it again with the next report" || _f "links not resent" "$(cat "$T/state/links-sent")"
+WASP_LINKS_STATE="$T/links" _rep send >/dev/null
+[ "$(_db "SELECT COUNT(*) FROM links_inventory")" = 1 ] && _p "...and does" || _f "links resend" ""
+
 # The Hive's key changes: a re-keyed Hive, or a machine in the middle.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -keyout "$T/hive/key" -out "$T/hive/crt" \
   -subj /CN=hive.test >/dev/null 2>&1
@@ -192,8 +244,9 @@ for _i in 1 2 3 4 5 6 7 8 9 10; do
   curl -sk "https://127.0.0.1:$PORT/api/v1/ping" 2>/dev/null | grep -q wasp-hive && break; sleep 0.3
 done
 : > "$T/log"
+_nrep=$(_db "SELECT COUNT(*) FROM reports")
 _o=$(_rep send); _rc=$?
-{ [ "$_rc" != 0 ] && [ "$(_db "SELECT COUNT(*) FROM reports")" = 2 ]; } \
+{ [ "$_rc" != 0 ] && [ "$(_db "SELECT COUNT(*) FROM reports")" = "$_nrep" ]; } \
   && _p "a Hive with a different key gets nothing (report withheld)" || _f "pin not enforced" "rc=$_rc"
 grep -q 'does NOT match the pinned key' "$T/log" && _p "and that is logged as a pin mismatch, not a network error" \
   || _f "pin mismatch not named" "$(cat "$T/log")"
@@ -216,7 +269,7 @@ _c=$(curl -sk -o /dev/null -w '%{http_code}' -H @"$T/h" -H 'Content-Type: applic
 printf 'Authorization: Bearer %s\nX-Hive-Node: wp-test-hive\n' "$TOKEN" > "$T/h"
 _c=$(curl -sk -o /dev/null -w '%{http_code}' -H @"$T/h" -H 'Content-Type: application/json' --data-binary @"$T/forged.json" "https://127.0.0.1:$PORT/api/v1/report")
 _stored=$(python3 -c "import sqlite3,json; c=sqlite3.connect('$T/hive/data/hive.db'); b=json.loads(c.execute(\"SELECT body FROM reports ORDER BY rowid DESC LIMIT 1\").fetchone()[0]); print(b['node'], '_hive' in b)")
-[ "$_c" = 204 ] && [ "$_stored" = "wp-test-hive False" ] \
+[ "$_c" = 200 ] && [ "$_stored" = "wp-test-hive False" ] \
   && _p "the token, not the body, decides the node; a VM cannot claim Hive-side evidence" || _f "body trusted" "HTTP $_c $_stored"
 
 # ── The path to the Hive: wasp-egress.sh hive ───────────────────────────────

@@ -130,6 +130,12 @@ class Engine(unittest.TestCase):
         self.assertEqual(s(r), "critical")
         r = json.loads(json.dumps(self.rep)); r["crowdsec"]["lapi_ok"] = False
         self.assertEqual(s(r), "warning")
+        r = json.loads(json.dumps(self.rep)); r["seo"] = {"indexing": "discouraged"}
+        self.assertEqual(s(r), "warning", "a site hidden from search engines is a warning")
+        self.assertEqual(hs.summarise(r, self.now - 60, self.now, 45)["seo_indexing"], "discouraged")
+        r["seo"]["indexing"] = "public"
+        self.assertEqual(s(r), "ok")
+        self.assertTrue(hs.validate_report({"schema": 1, "seo": "x"}), "seo must be an object")
 
     def test_appsec_evidence(self):
         cis = lambda r: {c["id"]: c for c in hs.evaluate(COMPLIANCE, r, self.now)["cis8"]["controls"]}  # noqa: E731
@@ -212,7 +218,8 @@ class Http(unittest.TestCase):
         self.assertEqual(self.ingest(b"{not json")[0].status, 400)
         self.assertEqual(self.ingest({"schema": 9})[0].status, 400)
         small = {"schema": 1, "sent_at": int(time.time())}
-        self.assertEqual(self.ingest(small)[0].status, 204)
+        r = self.ingest(small)
+        self.assertEqual(r[0].status, 200, "10.34: the answer carries what the Hive knows about this VM's links")
 
     def test_api_needs_a_session(self):
         for p in ("/api/v1/fleet", "/api/v1/node/n1", "/api/v1/compliance/cis8", "/api/v1/me"):

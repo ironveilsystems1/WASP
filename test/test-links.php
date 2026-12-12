@@ -199,5 +199,49 @@ t(wcs_post_is_spam('About', '', $article . '<div style="display:none">online cas
 t(wcs_post_is_spam('About', '', '<p><span data-sheets-root="1">' . strip_tags($article) . '</span></p>', '', array('shop.example')) === 'content',
   'wording pasted from a Google Sheet still is, however long');
 
+// 10.34: every other site the content links to, where from and since when --
+// the list `wp-links.sh destinations` checks for domains that changed hands.
+echo "\n  outbound inventory (10.34)\n";
+$church = wcs_analyze(array(
+    'siteurl' => 'https://school.example',
+    'posts' => array(
+        array(10, 'page', 'publish', 'Our community', 'community',
+              '<p>We meet at <a href="https://www.stmarys-church.example/visit">St Mary&#039;s Church</a>. '
+              . '<a href="https://school.example/about/">About us</a> <a href="mailto:office@school.example">mail</a> '
+              . '<a href="http://192.0.2.10/old">old link</a></p>', 'owner', '2019-05-01 09:00:00'),
+        array(11, 'post', 'publish', 'Harvest festival', 'harvest',
+              '<a href="https://stmarys-church.example/">the church</a>', 'owner', '2017-09-20 12:00:00'),
+        array(12, 'page', 'publish', 'Clubs', 'clubs', '', 'owner', '2024-01-10 08:00:00'),
+    ),
+    'elementor' => array(12 => json_encode(array(el_section(array(
+        array('id' => 'btn1', 'elType' => 'widget', 'widgetType' => 'button',
+              'settings' => array('text' => 'Chess club', 'link' => array('url' => 'https://chessclub.example/join')))))))),
+    'meta' => array(12 => array(array('_fl_builder_data', 'a:1:{s:4:"link";s:28:"https://scouts-group.example";}'))),
+    'menus' => array(array(900, 'https://pta-shop.example/', 'PTA shop')),
+    'widgets' => array(),
+));
+$ol = array();
+foreach ($church['outlinks'] as $o) { $ol[$o['domain']] = $o; }
+t(isset($ol['stmarys-church.example']), 'the church is in the inventory');
+$c = $ol['stmarys-church.example'] ?? array();
+t(($c['count'] ?? 0) === 2, 'linked from two places, counted once per link', json_encode($c));
+t(($c['linked_by'] ?? 0) === strtotime('2017-09-20 12:00:00 UTC'), 'linked_by is the oldest edit of a page carrying it (2017)', json_encode($c));
+t(($c['where'] ?? '') === 'page "Our community"' && ($c['text'] ?? '') === "St Mary's Church" && ($c['id'] ?? 0) === 10,
+  'first place, its words and the page id are kept', json_encode($c));
+t(($c['url'] ?? '') === 'https://www.stmarys-church.example/visit', 'the link itself is kept');
+t(!isset($ol['school.example']), 'the site\'s own links are not outbound');
+t(!isset($ol['192.0.2.10']), 'a link to a bare address is not a domain to look up');
+t(isset($ol['chessclub.example']) && $ol['chessclub.example']['where'] === 'page "Clubs"', 'an Elementor button link is found', json_encode($ol['chessclub.example'] ?? null));
+t(isset($ol['scouts-group.example']), 'a builder setting\'s URL (no <a href>) is found');
+t(isset($ol['pta-shop.example']) && $ol['pta-shop.example']['linked_by'] === 0 && $ol['pta-shop.example']['where'] === 'menu item "PTA shop"',
+  'a menu link is found; its date is unknown, not guessed', json_encode($ol['pta-shop.example'] ?? null));
+t($church['items'] === array(), '...and none of this is spam to the spam check');
+t(!isset($r['outlinks'][0]) || $r['outlinks'][0]['domain'] !== '', 'the spam fixture still produces an inventory');
+$again = wcs_analyze(array('siteurl' => 'https://school.example', 'posts' => array()));
+t($again['outlinks'] === array(), 'each scan starts a fresh inventory');
+t(wcs_ctx() === null, 'outside a scan nothing is recorded');
+wcs_post_is_spam('x', '', '<a href="https://revision-only.example/">x</a>', '', array('school.example'));
+t(wcs_outlinks() === array(), '...so revisions checked by the cleaner add nothing');
+
 echo "\n  links (php): {$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

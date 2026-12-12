@@ -47,6 +47,11 @@ if command -v php >/dev/null 2>&1; then
   else
     echo "  test-csp-report.php MISSING"; rc=1
   fi
+  if [ -f test/test-siem-events.php ]; then
+    php test/test-siem-events.php || rc=1
+  else
+    echo "  test-siem-events.php MISSING"; rc=1
+  fi
   if [ -f test/test-wpress-reader.php ]; then
     php test/test-wpress-reader.php || rc=1
   else
@@ -92,7 +97,20 @@ if command -v python3 >/dev/null 2>&1; then
 else
   echo "  python3 missing: WASP Hive server tests NOT run"; rc=1
 fi
-for _t in test-vuln-scan.sh test-import-source.sh test-import-findings.sh test-egress-temporary.sh test-egress-reconcile.sh test-threats.sh test-notify.sh test-hive-report.sh test-appsec.sh test-hive-role.sh test-updraft-import.sh test-import-separate-db.sh test-remoteip-fix.sh test-embeds.sh test-headers.sh test-smtp-config.sh test-malware-scan.sh test-malware-accept.sh test-tls-check.sh test-offsite-hypervisor.sh test-boot-wait.sh test-alerts.sh test-verify-integrity.sh test-links.sh test-links-wordpress.sh test-mail-wordpress.sh test-upgrade.sh test-busybox-run.sh; do
+if command -v python3 >/dev/null 2>&1 && [ -f test/test-linkcheck.py ]; then
+  echo ""; echo "  test-linkcheck.py (where links to other sites lead, Hive side)"
+  _lc_rc=0; _lc=$(python3 -W ignore::ResourceWarning test/test-linkcheck.py 2>&1) || _lc_rc=$?
+  printf '%s\n' "$_lc" | grep -E '^(Ran|OK|FAILED|FAIL:|ERROR:)' | sed 's/^/  /'
+  [ "$_lc_rc" = 0 ] || rc=1
+else
+  echo "  test-linkcheck.py NOT run (python3 or the file missing)"; rc=1
+fi
+if [ -f test/test-menu-guided.py ]; then
+  python3 test/test-menu-guided.py || rc=1
+else
+  echo "  test-menu-guided.py MISSING"; rc=1
+fi
+for _t in test-vuln-scan.sh test-import-source.sh test-import-findings.sh test-egress-temporary.sh test-egress-reconcile.sh test-threats.sh test-notify.sh test-hive-report.sh test-appsec.sh test-hive-role.sh test-updraft-import.sh test-import-separate-db.sh test-remoteip-fix.sh test-embeds.sh test-headers.sh test-smtp-config.sh test-malware-scan.sh test-malware-accept.sh test-tls-check.sh test-offsite-hypervisor.sh test-boot-wait.sh test-alerts.sh test-verify-integrity.sh test-links.sh test-link-destinations.sh test-triage-core.sh test-trivy-refresh.sh test-downloads-tool.sh test-site-tool.sh test-seo-tool.sh test-firewall-reload.sh test-alpine-image.sh test-update-wp-e2e.sh test-links-wordpress.sh test-mail-wordpress.sh test-users-wordpress.sh test-downloads-wordpress.sh test-site-wordpress.sh test-seo-wordpress.sh test-upgrade.sh test-siem-events.sh test-busybox-run.sh; do
   if [ -f "test/${_t}" ]; then
     bash "test/${_t}" || rc=1
   else

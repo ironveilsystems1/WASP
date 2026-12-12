@@ -96,7 +96,9 @@ sed -e "s#/usr/local/bin/wp-plugins.sh#$T/wp-plugins.sh#g" \
 printf '#!/bin/sh\necho "$2" >> %s/notify\ncat "$3" >> %s/notify\n' "$T" "$T" > "$T/notify.sh"
 chmod +x "$T/notify.sh" "$T/wp-plugins.sh"
 
-_scan() { PATH="$T/bin:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" ${WASP_TEST_SH:-sh} "$T/wp-plugins.sh" vulns "$@" 2>&1; }
+_scan() { PATH="$T/bin:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" WASP_EVENT="$REPO/payload/bin/wasp-event.sh" \
+          WASP_EVENT_LOG="$T/events.log" WASP_EVENT_OWNER="$(id -u):$(id -g)" WASP_VARS="$T/none" \
+          ${WASP_TEST_SH:-sh} "$T/wp-plugins.sh" vulns "$@" 2>&1; }
 _cron() { PATH="$T/bin:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" ${WASP_TEST_SH:-sh} "$T/cron.sh" 2>&1; }
 _reset() { rm -rf "$T/cache"/* "$T/cache"/.[a-z]* "$T/wf.json" "$T/kev.json" "$T/api"/* "$T/plugin-updates.csv" "$T/theme-updates.csv"; : > "$T/requests"; : > "$T/notify"; : > "$T/sleeps"; rm -f "$T/syslog" "$T/etc/vuln-sources.conf"; }
 _conf() { printf '%s\n' "$@" > "$T/etc/vuln-sources.conf"; }
@@ -404,7 +406,15 @@ _reset; _conf 'WPVULNERABILITY=1'
 _kev '{"cveID":"CVE-2026-7100","dateAdded":"2026-10-01","knownRansomwareCampaignUse":"Known"},{"cveID":"CVE-2026-7300","dateAdded":"2026-09-12","knownRansomwareCampaignUse":"Unknown"}'
 api plugin-elementor 0 "$(vuln 'Exploited RCE' ge 1.0.0 lt 3.5.0 0 CVE-2026-7100 6.4 m),$(vuln 'Not exploited' ge 1.0.0 lt 3.5.0 0 CVE-2026-7200 9.8 c)"
 api plugin-contact-form 0 "$(vuln 'Exploited low' ge 1.0 lt 3.0 0 CVE-2026-7300 3.1 l)"
+: > "$T/events.log"
 o=$(_scan); rc=$?
+if command -v jq >/dev/null 2>&1; then
+  _e=$(jq -r 'select(.wasp.type == "vuln.finding") | [.wasp.component, .wasp.cve, .wasp.severity, .wasp.exploited, .wasp.kev_date] | join(" ")' "$T/events.log" | sort | tr '\n' '|')
+  [ "$_e" = "contact-form CVE-2026-7300 critical yes 2026-09-12|elementor CVE-2026-7100 critical yes 2026-10-01|elementor CVE-2026-7200 critical no |" ] \
+    && _p "SIEM: vuln.finding for the CRITICAL one and every exploited one (critical, with the date listed)" || _f "vuln events" "$_e"
+  _e=$(jq -r 'select(.wasp.type == "vuln.scan") | [.wasp.severity, .wasp.vulnerable, .wasp.exploited, .wasp.result] | join(" ")' "$T/events.log")
+  [ "$_e" = "critical 2 2 complete" ] && _p "SIEM: then vuln.scan critical, 2 vulnerable, 2 exploited, complete" || _f "vuln.scan" "$_e"
+fi
 printf '%s\n' "$o" | grep -E '^  \[MEDIUM\] elementor 3.0.0 +ACTIVELY EXPLOITED$' >/dev/null \
   && _p "a MEDIUM on CISA's list: the finding line says ACTIVELY EXPLOITED" || _f "marked" "$o"
 printf '%s\n' "$o" | grep -A4 'Exploited RCE' | grep -q "on CISA's list since 2026-10-01, used in ransomware campaigns" \

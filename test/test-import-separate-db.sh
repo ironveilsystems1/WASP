@@ -56,7 +56,10 @@ exit 0
 STUB
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/logger"
 chmod +x "$T/bin/"*
-_imp() { env PATH="$T/bin:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" ${WASP_TEST_SH:-sh} "$T/wp-import.sh" "$@" 2>&1; }
+_imp() { env PATH="$T/bin:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" WASP_EVENT="$REPO/payload/bin/wasp-event.sh" \
+         WASP_EVENT_LOG="$T/events.log" WASP_EVENT_OWNER="$(id -u):$(id -g)" WASP_VARS="$T/none" \
+         ${WASP_TEST_SH:-sh} "$T/wp-import.sh" "$@" 2>&1; }
+_upd() { grep '"type":"update"' "$T/events.log" 2>/dev/null | sed -n 's/.*"phase":"\([a-z]*\)".*"component":"\([a-z]*\)".*/\1 \2/p;' | tr '\n' '|'; }
 _latest() { cat "$T/staging/.latest" 2>/dev/null; }
 _staged() { find "$T/staging" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 _reset() { rm -rf "$T/inbox"/* "$T/staging"/* "$T/staging/.latest" "$T/staging/import-log.txt" "$T/staging/scan-log.txt" \
@@ -98,14 +101,22 @@ o=$(_imp add-db "$ID" site-db.sql.gz); rc=$?
 [ "$rc" = 0 ] && [ -f "$S/db/site-db.sql.gz" ] && printf '%s' "$o" | grep -q 'dumped 2026-11-20 10:00:00' \
   && _p "add-db stages the dump, and says when it was dumped" || _f "add-db" "rc=$rc $o"
 grep -qx "$T/inbox/site-db.sql.gz" "$S/meta/sources.txt" && _p "the dump is recorded as a source of the set (clean-up removes it)" || _f "sources" "$(cat "$S/meta/sources.txt")"
+rm -f "$T/events.log"
 o=$(printf 'IMPORT\n' | _imp apply "$ID"); rc=$?
 [ "$rc" = 1 ] && printf '%s' "$o" | grep -q 'database dump was added after this set was scanned' && [ ! -s "$T/sql-in" ] \
   && _p "apply refuses until the set is scanned again" || _f "rescan gate" "rc=$rc $o"
+[ -z "$(_upd)" ] && _p "SIEM: a refused import opens no update window" || _f "refused window" "$(_upd)"
 o=$(_imp scan "$ID"); rc=$?
 printf '%s' "$o" | grep -q 'Not imported, so not scanned: wordfence wps-hide-login limit-login-attempts-reloaded' \
   && printf '%s' "$o" | grep -q 'site-db.sql.gz' && _p "the scan reads the added dump and names what it does not scan" || _f "scan" "rc=$rc $o"
 o=$(printf 'IMPORT\n' | _imp apply "$ID"); rc=$?
 grep -q 'NEW DUMP' "$T/sql-in" 2>/dev/null && _p "apply loads the separate dump" || _f "apply db" "rc=$rc $(printf '%s' "$o" | tail -6)"
+_w=$(_upd)
+case "$_w" in
+  "start import|end import|") grep '"phase":"end"' "$T/events.log" | grep -q '"result":"ok"' \
+                                && _p "SIEM: the import is bracketed by update start and end, result ok" || _f "end result" "$(cat "$T/events.log")" ;;
+  *) _f "import window" "$_w" ;;
+esac
 [ -f "$T/html/wp-content/plugins/akismet/akismet.php" ] && [ ! -e "$T/html/wp-content/plugins/wordfence" ] \
   && [ ! -e "$T/html/wp-content/plugins/wps-hide-login" ] && [ ! -e "$T/html/wp-content/plugins/limit-login-attempts-reloaded" ] \
   && _p "the withheld plugins never reach the site" || _f "copied" "$(ls "$T/html/wp-content/plugins")"

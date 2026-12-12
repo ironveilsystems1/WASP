@@ -262,6 +262,22 @@ t(substr_count(json_encode($S2), 'casino-vegas') === 1,
   'nothing else links there any more, page 226 included (its HTML copy and its Elementor data); only the cache is left alone',
   (string) substr_count(json_encode($S2), 'casino-vegas'));
 
+echo "\nContent clean-up: a domain flagged by `destinations` (10.34)\n";
+$ch = $site;
+$ch['posts'][] = array('ID' => 700, 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Our community', 'post_name' => 'community',
+    'post_content' => '<p>Sunday services are held at <a href="https://www.stmarys-church.example/visit">St Mary&#039;s Church</a> on the green.</p>',
+    'post_parent' => 0, 'post_date_gmt' => '2019-05-01 09:00:00');
+$r = run($ch, array('links=stmarys-church.example', 'apply'));
+t($r['rc'] === 1 && strpos($r['text'], 'has not flagged it') !== false && strpos($r['text'], 'destinations --flag stmarys-church.example') !== false
+  && post($r['S'], 700)['post_content'] === post($ch, 700)['post_content'],
+  'an innocent-looking name is refused unless the VM flagged it, with the way to flag it', $r['text']);
+$r = run($ch, array('links=stmarys-church.example', 'flagged=stmarys-church.example', 'apply'));
+t($r['rc'] === 0 && post($r['S'], 700)['post_content'] === "<p>Sunday services are held at St Mary&#039;s Church on the green.</p>",
+  'flagged: the link goes, the sentence and the church\'s name stay', post($r['S'], 700)['post_content'] . ' / ' . $r['text']);
+$r = run($ch, array('links=stmarys-church.example,supplier.example', 'flagged=stmarys-church.example'));
+t($r['rc'] === 1 && strpos($r['text'], 'supplier.example does not read as a spam domain') !== false,
+  'flagging one domain vouches for that one only', $r['text']);
+
 echo "\nContent clean-up: links= removal, for any builder (the functions)\n";
 require_once dirname(__DIR__) . '/payload/php-tools/wasp-content-clean.php';
 $hre = wcc_host_re(array('casino-spam.example', 'slots-vip.example'));

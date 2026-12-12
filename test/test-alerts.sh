@@ -36,7 +36,7 @@ BB="${BUSYBOX:-$(command -v busybox 2>/dev/null || true)}"
 # ── the two event lists agree ───────────────────────────────────────────────
 _php_keys=$(sed -n "/function wasp_alerts_events/,/^}/p" "$PLUGIN" | sed -n "s/^[[:space:]]*'\([a-z_]*\)'[[:space:]]*=>.*/\1/p" | sort)
 _sh_keys=$(sed -n '/^_EVENTS="/,/"$/p' "$TOOL" | sed 's/^_EVENTS="//' | cut -d'|' -f1 \
-           | grep -vE '^(site_down|admin_db|integrity)$' | sort)
+           | grep -vE '^(site_down|admin_db|integrity|link_destinations)$' | sort)
 [ -n "$_php_keys" ] && [ "$_php_keys" = "$_sh_keys" ] \
   && _p "wasp-alerts.sh offers exactly the mu-plugin's WordPress events" \
   || _f "event lists differ" "php: $(echo $_php_keys) | sh: $(echo $_sh_keys)"
@@ -87,7 +87,7 @@ EOF
   [ "$rc" = 0 ] && [ ! -e "$INI" ] && _p "$L: no operator email at install: nothing written, nothing guessed" \
     || _f "$L: setup without an address" "rc=$rc $(cat "$INI" 2>/dev/null)"
   _a setup --quiet >/dev/null
-  { grep -qx 'to = ops@example.com' "$INI" && [ "$(grep -c ' = on$' "$INI")" = 11 ] \
+  { grep -qx 'to = ops@example.com' "$INI" && [ "$(grep -c ' = on$' "$INI")" = 12 ] \
     && [ "$(stat -c %a "$INI")" = 440 ]; } \
     && _p "$L: setup writes the operator email, every event on, mode 0440" \
     || _f "$L: setup" "$(cat "$INI"; stat -c %a "$INI")"

@@ -1743,6 +1743,7 @@ for _c in "1 upstream https://10.20.0.5/" "1 upstream http://10.20.0.5/" "0 upst
   [ "$_r" = "|" ] && _p "nothing added for: egress=$1 mode=$2 $3" || _f "LAPI rule added for egress=$1 mode=$2 $3" "$_r"
 done
 
+
 echo ""
 echo "──────────────────────────────────────────────────────"
 printf "  passed %d   failed %d\n" "$PASS" "$FAIL"
