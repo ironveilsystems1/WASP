@@ -217,7 +217,7 @@ _verify() {
   fi
   awk '{ p = $2; sub(/^\*/, "", p); print p }' "$_man" | sort > "${_WORK}/listed"
   ( cd "$REL" && find payload -type f ! -path '*/__pycache__/*' | sort ) > "${_WORK}/present"
-  _extra=$(awk 'NR == FNR { m[$0] = 1; next } !($0 in m)' "${_WORK}/listed" "${_WORK}/present")
+  _extra=$(awk 'FILENAME == ARGV[1] { m[$0] = 1; next } !($0 in m)' "${_WORK}/listed" "${_WORK}/present")
   [ -z "$_extra" ] || { _bad "Files the manifest does not list:"; printf '%s\n' "$_extra" | head -10 | sed 's/^/       /'
                         _die "Not using this release." "" 2; }
   _ok "$(grep -c . "${_WORK}/listed") files match the signed manifest; nothing unlisted"
@@ -329,13 +329,13 @@ _plan() {
       _cron_lines "${STAGED}/${_src}" > "${_WORK}/co"
       _cron_lines "$CRONTAB" > "${_WORK}/ct"
       if [ "$_dest" = if-present ]; then
-        _hit=$(awk 'NR == FNR { m[$0] = 1; next } ($0 in m)' "${_WORK}/ct" "${_WORK}/cn" "${_WORK}/co" 2>/dev/null | head -1)
+        _hit=$(awk 'FILENAME == ARGV[1] { m[$0] = 1; next } ($0 in m)' "${_WORK}/ct" "${_WORK}/cn" "${_WORK}/co" 2>/dev/null | head -1)
         [ -n "$_hit" ] || continue
       fi
       # Removed: shipped before (staged copy, or the retired list), not now, installed exactly.
-      { awk 'NR == FNR { m[$0] = 1; next } !($0 in m)' "${_WORK}/cn" "${_WORK}/co"
+      { awk 'FILENAME == ARGV[1] { m[$0] = 1; next } !($0 in m)' "${_WORK}/cn" "${_WORK}/co"
         _cron_lines "${REL}/payload/upgrade/cron-retired.txt"; } | sort -u > "${_WORK}/gone"
-      awk 'NR == FNR { m[$0] = 1; next } ($0 in m)' "${_WORK}/ct" "${_WORK}/gone" >> "${_WORK}/cron.del"
+      awk 'FILENAME == ARGV[1] { m[$0] = 1; next } ($0 in m)' "${_WORK}/ct" "${_WORK}/gone" >> "${_WORK}/cron.del"
       # Added: shipped now, not installed exactly. Same command, other schedule
       # = changed on this VM: left alone, said.
       while IFS= read -r _line; do
@@ -356,7 +356,7 @@ _plan() {
   # Configuration written at build time: staged, reported, not replaced.
   ( cd "${REL}/payload" && find . -type f ! -path './stages/*' ! -path './upgrade/*' ! -path '*/__pycache__/*' \
       ! -name install-wordpress.sh | sed 's#^\./##' | sort ) > "${_WORK}/all"
-  awk 'NR == FNR { m[$0] = 1; next } !($0 in m)' "${_WORK}/covered" "${_WORK}/all" > "${_WORK}/buildtime"
+  awk 'FILENAME == ARGV[1] { m[$0] = 1; next } !($0 in m)' "${_WORK}/covered" "${_WORK}/all" > "${_WORK}/buildtime"
   : > "${_WORK}/cfg"
   while IFS= read -r _f; do
     case "$_f" in bin/*|mu-plugins/*|php-tools/*|cron/*) continue ;; esac
@@ -498,7 +498,7 @@ _apply_files() {
   # Cron: drop retired lines, append new ones under a dated header.
   if [ -s "${_WORK}/cron.del" ] || [ -s "${_WORK}/cron.add" ]; then
     _ct="${_WORK}/crontab.new"; : > "$_ct"
-    [ -r "$CRONTAB" ] && awk 'NR == FNR { d[$0] = 1; next } !($0 in d)' "${_WORK}/cron.del" "$CRONTAB" > "$_ct"
+    [ -r "$CRONTAB" ] && awk 'FILENAME == ARGV[1] { d[$0] = 1; next } !($0 in d)' "${_WORK}/cron.del" "$CRONTAB" > "$_ct"
     if [ -s "${_WORK}/cron.add" ]; then
       printf '# Added by wasp-upgrade.sh %s → %s on %s\n' "$CUR_VER" "$REL_VER" "$(date -u +%Y-%m-%d)" >> "$_ct"
       cat "${_WORK}/cron.add" >> "$_ct"

@@ -34,7 +34,7 @@ BB="${BUSYBOX:-$(command -v busybox 2>/dev/null || true)}"
 _o=$(php "$REPO/test/test-links.php" 2>&1); _rc=$?
 [ "$_rc" = 0 ] && _p "content scanner: $(printf '%s' "$_o" | sed -n 's/.*links (php): //p')" \
   || _f "content scanner scenarios failed" "$(printf '%s' "$_o" | grep -A2 FAIL | head -20)"
-_o=$(php "$REPO/test/test-links-clean.php" 2>&1); _rc=$?
+_o=$(WASP_CLEAN_BATCH=2 php "$REPO/test/test-links-clean.php" 2>&1); _rc=$?
 [ "$_rc" = 0 ] && _p "content clean-up: $(printf '%s' "$_o" | sed -n 's/.*links clean (php): //p')" \
   || _f "content clean-up scenarios failed" "$(printf '%s' "$_o" | grep -A2 FAIL | head -20)"
 

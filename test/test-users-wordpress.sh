@@ -251,5 +251,28 @@ o=$(env WASP_WP_CMD="php $WPCLI --allow-root --path=$T/wp" WASP_LOG_DIR="$T/logs
   && _p "...the right login, and it is done" || _f "tty confirm" "$o"
 
 echo ""
+echo "── add (10.45)"
+o=$(U add roth roth@msp.example)
+printf '%s' "$o" | grep -q 'add --yes once you have confirmed' && ! W user get roth >/dev/null 2>&1 \
+  && _p "add, not on a terminal and without --yes: refused, nothing created" || _f "add tty" "$o"
+o=$(U add roth roth@msp.example --yes)
+printf '%s' "$o" | grep -q 'Account roth created' && [ "$(W user get roth --field=roles)" = administrator ] \
+  && printf '%s' "$o" | grep -q 'wp-login.php?action=rp&key=' && printf '%s' "$o" | grep -q 'No password was set that anyone knows' \
+  && _p "add roth: an administrator by default, and a one-time link to set the password" || _f "add" "$o"
+grep -q '"type":"account.created"' "$T/logs/wasp-events.log" && grep '"account.created"' "$T/logs/wasp-events.log" | grep -q '"severity":"high"' \
+  && ! grep '"account.created"' "$T/logs/wasp-events.log" | grep -q 'key=' \
+  && _p "...recorded as a high event, without the link" || _f "add event" "$(grep account.created "$T/logs/wasp-events.log")"
+o=$(U add roth other@msp.example --yes)
+printf '%s' "$o" | grep -q 'already taken' && _p "the same login again: refused" || _f "dup login" "$o"
+o=$(U add sam roth@msp.example --yes)
+printf '%s' "$o" | grep -q 'already uses' && _p "an email another account has: refused" || _f "dup email" "$o"
+o=$(U add 'bad login!' x@msp.example --yes)
+printf '%s' "$o" | grep -q 'not a valid login' && _p "a login WordPress would rewrite: refused, not changed silently" || _f "bad login" "$o"
+o=$(U add ed ed@msp.example --role editor --yes)
+[ "$(W user get ed --field=roles 2>/dev/null)" = editor ] && _p "--role editor" || _f "role" "$o"
+o=$(U add zed zed@msp.example --role emperor --yes)
+printf '%s' "$o" | grep -q 'no such role' && _p "a role that does not exist: refused" || _f "bad role" "$o"
+
+echo ""
 printf '  passed %d   failed %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

@@ -381,6 +381,10 @@ DISK="20G"
 # from the built image.
 # shellcheck source=lib/alpine-image.sh
 . "${REPO_DIR}/lib/alpine-image.sh"
+# shellcheck source=lib/proxmox-backup.sh
+. "${REPO_DIR}/lib/proxmox-backup.sh"
+# shellcheck source=lib/logo.sh
+. "${REPO_DIR}/lib/logo.sh"
 ALPINE_BRANCH="${WASP_ALPINE_BRANCH:-$WASP_ALPINE_BRANCH_DEFAULT}"
 wasp_alpine_branch_ok "$ALPINE_BRANCH" \
   || msg_error "WASP_ALPINE_BRANCH='${ALPINE_BRANCH}' is not an Alpine release WASP has been tested on (${WASP_ALPINE_BRANCHES_TESTED})."

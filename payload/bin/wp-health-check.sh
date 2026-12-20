@@ -77,9 +77,10 @@ HTTP_CODE=$(podman exec --user www-data "$CONTAINER" php -r '
     "header"         => "User-Agent: wp-health-check/1.0\r\n",
   ]]);
   @file_get_contents("http://127.0.0.1:'"${HTTP_PORT}"'/", false, $ctx);
+  $hdr = function_exists("http_get_last_response_headers") ? (http_get_last_response_headers() ?: []) : ($http_response_header ?? []);
   $code = "none";
-  if (isset($http_response_header[0]) &&
-      preg_match("#HTTP/[0-9.]+ ([0-9]{3})#", $http_response_header[0], $m)) {
+  if (isset($hdr[0]) &&
+      preg_match("#HTTP/[0-9.]+ ([0-9]{3})#", $hdr[0], $m)) {
     $code = $m[1];
   }
   echo $code;

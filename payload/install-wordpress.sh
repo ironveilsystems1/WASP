@@ -242,9 +242,20 @@ REPOS
 
   ts "Clock sync"
   apk add --no-cache chrony >/dev/null
+  # Bounded (10.45): chronyd -q waits until it has samples, with no limit of
+  # its own. On the first 10.44 install chronyd (which drops to its own user)
+  # could not read resolv.conf -- /etc was built 0750 -- so it never resolved a
+  # server and the install sat at "Clock sync" until chronyd was killed by
+  # hand. -t gives it 20s per server; timeout(1) is there in case -t is not
+  # honoured. A clock left unset is said, and the chronyd service started
+  # below keeps trying.
+  _synced=0
   for s in pool.ntp.org time.cloudflare.com time.google.com; do
-    chronyd -q "server $s iburst maxsamples 4" >/dev/null 2>&1 && break || true
+    if timeout 30 chronyd -q -t 20 "server $s iburst maxsamples 4" >/dev/null 2>&1; then
+      _synced=1; break
+    fi
   done
+  [ "$_synced" = 1 ] || warn "Clock not synchronised at install (no NTP server answered in 20s); chronyd keeps trying in the background"
   hwclock --systohc 2>/dev/null || true
   rc-update add chronyd default 2>/dev/null || true
   rc-service chronyd start      2>/dev/null || true

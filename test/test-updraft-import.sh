@@ -103,6 +103,20 @@ if mode == "spam":
     ap = ('a:2:{i:0;a:7:{s:4:"uuid";s:4:"6f6c";s:6:"app_id";s:0:"";s:4:"name";s:6:"Zapier";s:8:"password";s:14:"$P$Bsecrethash";'
           's:7:"created";i:1770000000;s:9:"last_used";N;s:7:"last_ip";N;}i:1;a:3:{s:4:"uuid";s:4:"7a7b";s:4:"name";s:4:"seo1";s:8:"password";s:13:"$P$Bothrhash";}}')
     sql += ("INSERT INTO `wp_usermeta` VALUES (5,2,'_application_passwords','%s');\n" % sqlq(ap)).encode()
+if mode == "field":
+    # 10.45, the first 10.44 import: TablePress's stylesheet and a host panel's
+    # maintenance.php at the top of wp-content, theme files world-writable,
+    # spam links only in comments Akismet caught, and the options table as one
+    # INSERT line with the site's own address after the cron option.
+    with zipfile.ZipFile(f"{d}/{p}-others.zip", "a") as f:
+        f.writestr("tablepress-combined.min.css", ".tablepress{color:red}")
+        f.writestr("maintenance.php", "<?php header('HTTP/1.0 503');")
+    with zipfile.ZipFile(f"{d}/{p}-themes.zip", "a") as f:
+        zi = zipfile.ZipInfo("themes/twentytwentyfive/header.php"); zi.external_attr = 0o100666 << 16
+        f.writestr(zi, "<?php // header\n")
+    cron = 'a:2:{i:1765000000;a:1:{s:16:\\"wp_version_check\\";a:0:{}}s:7:\\"version\\";i:2;}'
+    sql = ("CREATE TABLE `wp_options` (option_id int);\nINSERT INTO `wp_options` VALUES (1,'cron','%s','yes'),(2,'siteurl','https://old.example.com','yes'),(3,'home','https://old.example.com','yes');\n" % cron).encode()
+    sql += b"INSERT INTO `wp_comments` VALUES (322,1,'spammer','','https://twincasino-spam.example/','192.0.2.4','2026-11-01 10:00:00','2026-11-01 10:00:00','Great <a href=\"https://twincasino-spam.example/\">site</a>',0,'spam','','comment',0,0);\n"
 if mode == "crypt":
     open(f"{d}/{p}-db.gz.crypt", "wb").write(b"encrypted")
 elif mode != "nodb":
@@ -224,6 +238,22 @@ fi
 { [ -n "$_id" ] && [ ! -d "$S/files" ] && [ ! -d "$S/db" ] && [ -f "$S/meta/sources.txt" ]; } \
   && _p "and the staging copy is gone; the record of what was imported is kept" || _f "staging not cleaned" "$(ls "$S" 2>&1)"
 [ "$(cat "$T/outside/precious.txt" 2>/dev/null)" = "keep me" ] && _p "nothing outside the inbox was touched" || _f "outside file touched" ""
+
+# ── 10.45: the first 10.44 import's false alarms, and what it left behind ──
+_reset; rm -rf "$T/html"; mkdir -p "$T/html"; _mkset "$T/inbox" "$P" field
+_o=$(printf 'IMPORT\n' | _imp restore --force | sed 's/\x1b\[[0-9;]*m//g'); _rc=$?
+printf '%s' "$_o" | grep -q 'Scheduled-task (cron) option looks suspicious' \
+  && _f "the cron option was flagged over the site's own address on the same INSERT line" "$(printf '%s' "$_o" | grep -i cron)" \
+  || _p "a cron value without code or URLs is ordinary, whatever else shares its INSERT line"
+printf '%s' "$_o" | grep -q "in COMMENTS, not in page content" && printf '%s' "$_o" | grep -q 'No links to gambling, pharmacy or adult sites in pages' \
+  && ! printf '%s' "$_o" | grep -q 'spam link(s) in page content' \
+  && _p "spam links only in comments are said to be in comments, not in page content" || _f "comments" "$(printf '%s' "$_o" | sed -n '/Content:/,/Verdict/p')"
+[ -f "$T/html/wp-content/tablepress-combined.min.css" ] && [ ! -e "$T/html/wp-content/maintenance.php" ] \
+  && printf '%s' "$_o" | grep -q 'Not imported from the top of wp-content: .*maintenance.php' \
+  && _p "a plugin's stylesheet at the top of wp-content comes over; PHP there does not, and is named" || _f "top level" "$(ls -a "$T/html/wp-content"; printf '%s' "$_o" | grep -i 'top of')"
+_ww=$(find "$T/html/wp-content" ! -type l -perm -o+w 2>/dev/null | head -3)
+[ -f "$T/html/wp-content/themes/twentytwentyfive/header.php" ] && [ -z "$_ww" ] \
+  && _p "nothing imported is left writable by others (a theme file came in 0666)" || _f "world-writable" "${_ww:-header.php missing}"
 
 # --keep-files leaves everything for later; clean <id> then removes it.
 _reset; _mkset "$T/inbox" "$P"

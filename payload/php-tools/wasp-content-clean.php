@@ -105,6 +105,30 @@ function wcc_host_re(array $hosts) {
 }
 function wcc_mentions($s, $hre) { return is_string($s) && $s !== '' && (bool) preg_match('#' . $hre . '#i', $s); }
 
+// Rows a few hundred at a time, in key order (10.45). The --links search and
+// the report read every post, every post meta and every option with one
+// get_results each, and wpdb keeps a second copy of the last result: on the
+// first 10.44 import (WooCommerce orders, Smush data on 900 images) PHP ran
+// out of its 256 MB in class-wpdb.php before anything was found. A batch is
+// read, yielded and released before the next; a row updated while the loop
+// runs is not read twice, because the key only moves forward.
+// $sql must end in a WHERE clause; $key is the column to page by (p.ID,
+// m.meta_id, option_id), which the SELECT must return.
+function wcc_rows($sql, $key, $size = 250) {
+    global $wpdb;
+    $env = (int) getenv('WASP_CLEAN_BATCH');   // tests: small batches, so several are read
+    if ($env > 0) { $size = $env; }
+    $prop = preg_replace('/^.*\./', '', $key);
+    $last = 0;
+    do {
+        $rows = $wpdb->get_results($sql . " AND {$key} > " . (int) $last . " ORDER BY {$key} LIMIT " . (int) $size);
+        if (method_exists($wpdb, 'flush')) { $wpdb->flush(); }
+        $n = is_array($rows) ? count($rows) : 0;
+        foreach ((array) $rows as $r) { $last = (int) $r->$prop; yield $r; }
+        unset($rows);
+    } while ($n === (int) $size);
+}
+
 /** Nothing left but spam (or nothing at all) once the link is out? */
 function wcc_spam_only($html) {
     $t = html_entity_decode(strip_tags(preg_replace('#<!--.*?-->#s', '', (string) $html)), ENT_QUOTES, 'UTF-8');
@@ -466,19 +490,19 @@ if ($o['report']) {
     $add = function ($v, $where) use (&$hosts, $site_hosts) {
         foreach (wcc_spam_hosts_in($v, $site_hosts) as $h) { $hosts[$h][$where] = true; }
     };
-    foreach ($wpdb->get_results("SELECT ID, post_type, post_content FROM {$wpdb->posts}
-                                  WHERE post_type NOT IN ({$content_types}) AND post_status NOT IN ('auto-draft','trash')") as $p) {
+    foreach (wcc_rows("SELECT ID, post_type, post_content FROM {$wpdb->posts}
+                                  WHERE post_type NOT IN ({$content_types}) AND post_status NOT IN ('auto-draft','trash')", 'ID') as $p) {
         $add($p->post_content, wcs_type_label($p->post_type) . ' ' . $p->ID);
     }
-    foreach ($wpdb->get_results("SELECT m.post_id, m.meta_key, m.meta_value FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id
+    foreach (wcc_rows("SELECT m.meta_id, m.post_id, m.meta_key, m.meta_value FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id
                                   WHERE p.post_type NOT IN ({$content_types}) AND p.post_status NOT IN ('auto-draft','trash')
-                                    AND m.meta_value LIKE '%http%'") as $m) {
+                                    AND m.meta_value LIKE '%http%'", 'm.meta_id') as $m) {
         if ($m->meta_key === '_elementor_data' || !wcs_meta_skip($m->meta_key)) { $add(maybe_unserialize($m->meta_value), 'post ' . $m->post_id); }
     }
     foreach ($wpdb->get_results("SELECT m.post_id, m.meta_value FROM {$wpdb->postmeta} m WHERE m.meta_key = '_menu_item_url'") as $m) {
         $add($m->meta_value, 'menu item ' . $m->post_id);
     }
-    foreach ($wpdb->get_results("SELECT option_name, option_value FROM {$wpdb->options} WHERE option_value LIKE '%http%'") as $op) {
+    foreach (wcc_rows("SELECT option_id, option_name, option_value FROM {$wpdb->options} WHERE option_value LIKE '%http%'", 'option_id') as $op) {
         if (!wcc_option_skip($op->option_name)) { $add(maybe_unserialize($op->option_value), 'setting ' . $op->option_name); }
     }
     foreach ($hosts as $h => $w) {
@@ -510,8 +534,8 @@ if ($o['links']) {
                 $units ? sprintf(', %d spam-only unit(s) removed whole', $units) : '', $extra));
         };
         // Post content, as stored: no content filter runs over the rest of the page.
-        foreach ($wpdb->get_results("SELECT ID, post_type, post_title, post_content FROM {$wpdb->posts}
-                                      WHERE post_type NOT IN ({$content_types}) AND post_status NOT IN ('auto-draft','trash')") as $p) {
+        foreach (wcc_rows("SELECT ID, post_type, post_title, post_content FROM {$wpdb->posts}
+                                      WHERE post_type NOT IN ({$content_types}) AND post_status NOT IN ('auto-draft','trash')", 'ID') as $p) {
             if (!wcc_mentions($p->post_content, $hre)) { continue; }
             $n = 0; $u = 0; $new = wcc_scrub_text($p->post_content, $hre, $n, $u);
             if ($new === $p->post_content) { continue; }
@@ -519,10 +543,10 @@ if ($o['links']) {
             $tell(wcs_type_label($p->post_type) . ' ' . $p->ID . ' "' . wcs_clip($p->post_title, 40) . '" (content)', $n, $u);
         }
         // Builder data and every other post meta: Elementor widget by widget, the rest by value.
-        foreach ($wpdb->get_results("SELECT m.meta_id, m.post_id, m.meta_key, m.meta_value FROM {$wpdb->postmeta} m
+        foreach (wcc_rows("SELECT m.meta_id, m.post_id, m.meta_key, m.meta_value FROM {$wpdb->postmeta} m
                                       JOIN {$wpdb->posts} p ON p.ID = m.post_id
                                       WHERE p.post_type NOT IN ({$content_types}) AND p.post_status NOT IN ('auto-draft','trash')
-                                        AND m.meta_key NOT IN ('_menu_item_url','_edit_lock','_edit_last','_wp_attachment_metadata')") as $m) {
+                                        AND m.meta_key NOT IN ('_menu_item_url','_edit_lock','_edit_last','_wp_attachment_metadata')", 'm.meta_id') as $m) {
             if (in_array($m->meta_key, array('_menu_item_url', '_edit_lock', '_edit_last', '_wp_attachment_metadata'), true)) { continue; }
             if (!wcc_mentions(wcs_normalize($m->meta_value), $hre) && !wcc_mentions($m->meta_value, $hre)) { continue; }
             $n = 0; $u = 0; $pid = (int) $m->post_id;
@@ -568,7 +592,7 @@ if ($o['links']) {
             $tell('menu item ' . $m->post_id . ' (deleted)', 1, 1);
         }
         // Theme and Customizer settings, sidebar widgets, any other setting.
-        foreach ($wpdb->get_results("SELECT option_name, option_value FROM {$wpdb->options}") as $op) {
+        foreach (wcc_rows("SELECT option_id, option_name, option_value FROM {$wpdb->options} WHERE 1=1", 'option_id') as $op) {
             if (wcc_option_skip($op->option_name) || (!wcc_mentions($op->option_value, $hre) && !wcc_mentions(wcs_normalize($op->option_value), $hre))) { continue; }
             $n = 0; $u = 0; $new = wcc_scrub(maybe_unserialize($op->option_value), $hre, $n, $u);
             if (!$n) { continue; }

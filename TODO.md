@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.44 (2026-12-11).*
+*As of 10.48 (2026-12-20).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -31,6 +31,8 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | Content spam found and removed with evidence | 2026-11-15, a client site: 8 links in 3 pages and 4 Elementor widgets removed by `wp-links.sh clean --links`, a spam title restored, 104 spam revisions and 6 IndexNow entries removed, evidence and a database backup saved first each time. The same run exposed the false spam count fixed in 10.23 |
 | Login events reach CrowdSec | Field fault found 2026-08-20 (acquisition watched the wrong log file), fixed; `crowdsec-doctor` checks the file PHP writes is acquired |
 | PHP patched against CVE-2026-109618 / 109619 | 2026-11-15: all three production VMs on PHP 8.4.27 with `session.upload_progress` off; `validate-wordpress.sh` checks both |
+| A VM built from Alpine 3.25's packages (10.43–10.44) | 2026-12-12, a client site on tispve: the image built (73 packages) and booted under SeaBIOS, the guest agent answered in 5 s, Podman 6.2 and every container came up. The faults that install found (registries format, `/etc` modes, the clock sync, the service's rebuild, stage 10's checks, the import's false alarms) are 10.45's fixes, proven in tests and still to be seen on the next install |
+| An UpdraftPlus import of a site with donations and forms | 2026-12-13, the same VM: five-part set, 20,042 files, prefix rewritten, the WPForms `.htaccess` and an installer-left `wp-config.php.pre-inject` quarantined, unused and closed plugins moved out, Contact Form 7 and TablePress updated through `wp-plugins.sh`. The spam "in content" was five Akismet-caught comments (10.45 now says so) |
 
 ## Proven in automated tests, not yet on hardware
 
@@ -70,7 +72,10 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | `wasp-egress reconcile` adding a VM's missing egress on upgrade (10.26) | `test/test-egress-reconcile.sh`, `test/test-upgrade.sh` | The next upgrade of a field VM running Ultimate Addons for Elementor: `support.brainstormforce.com` added, its denials stop |
 | `remoteip-fix` repairing a VM provisioned before 10.6 (10.21) | `test/test-remoteip-fix.sh` | The same repair ran by hand on a field VM; the tool's own run waits for the next such VM |
 | A failed second factor with a correct password reaches CrowdSec | None: needs a real Two Factor plugin | Fail a second factor on a VM and look for the event |
-| CI on Alpine (BusyBox native) | `.github/workflows/checks.yml`. Its first run (10.23) found four Alpine-only bugs, fixed in 10.24 | Its first green run; then drop its `continue-on-error` |
+| CI on Alpine (BusyBox native) | `.github/workflows/checks.yml`. Its first run (10.23) found four Alpine-only bugs, fixed in 10.24. 10.47 moves it from Alpine 3.20 and PHP 8.3 to 3.25 (what a VM is built on) and PHP 8.5 | Its first green run; then drop its `continue-on-error` |
+| WASP's PHP checked on the PHP production runs (10.47): the real-WordPress CI job inside `wordpress:7.2-php8.5-apache`, `-php8.4-` and `-php8.3-`; every shipped PHP file and PHP test with all error levels on (`test/test-php-compat.sh`); every PHP deprecation, warning and notice raised during the WordPress tests recorded and checked | The whole suite under PHP 8.5.14 built from `php-src`, with the image's error settings and the recorder: nothing raised by WASP's code once seven reads of `$http_response_header` were changed; the checks shown to fail on a deprecation `php -l` passes, on that read inside a `php -r` block, and on a log line from a WASP file | Its first run in GitHub's job containers (the images' Debian packages, MariaDB started by the tests, the php8.3 tag) |
+| A VM built on 10.26 upgraded by its own 10.26 tool; root's crontab kept whole (10.48) | `test/test-upgrade-from-old.sh` from the 10.26 release in the repository's history, behind a proxy and direct: every step from 10.28 to 10.48 ran once, in order; the service, registries.conf, the web root, tools, mu-plugins and cron as 10.48 has them; a second apply changes nothing | A throwaway 10.26 VM on TISPVE upgraded from GitHub once 10.48 is published there signed; then Melrose Park Fire |
+| The installer's seal (10.48) | `test/test-logo.sh`: drawn and plain, 256 and 24-bit colours, 79 columns | Seen in the Proxmox web shell (xterm.js) and over SSH |
 
 ## Awaiting client-environment validation
 
@@ -100,8 +105,10 @@ ticked once.
 | Elementor pass of the real-WordPress test is manual | CI runs `test-links-wordpress.sh` without Elementor (19 cases; 20 with) | Run it with `WASP_TEST_ELEMENTOR` before a release that touches the content tools |
 | Historical narrative in long file headers | Slows a first read | Partly: move field stories from headers over ~60 lines to `docs/design-notes.md`, keep decision rationale inline |
 | Existing VMs on Alpine 3.24 need moving to 3.25 in place | 3.24's community repository (Podman, crun, skopeo, the firewall bouncer) lost support when 3.25 came out. New VMs are built on 3.25 since 10.43, from Alpine's packages, so Alpine's Limine-only cloud images no longer matter | Planned: an OS step in `wasp-upgrade.sh` (Proxmox snapshot, `/etc/apk/repositories` to v3.25, `apk upgrade --available`, reboot, `validate-wordpress.sh`, the snapshot as rollback), proven on a throwaway VM, then one client VM; then the same move each May/June and November/December, with a Hive warning when a VM's branch has lost community support |
-| CI runs Ubuntu's PHP (8.3); production runs 8.5 | A PHP 8.5-only break would pass CI | Run the PHP and real-WordPress tests under PHP 8.5 before each release (test/README.md); in CI once a PHP 8.5 build can be fetched with a pinned checksum |
 | Rename the `standard` profile to `lab` and default to `production` | Clearer, but changes behaviour for existing automation | At a major version, with a migration note |
+| The Trivy database pre-seed failed on the first 3.25 install | Image scans wait for the first refresh instead of running at install | Not yet reproduced: read `/var/log/wp-install.log` on the next install, then `update.sh trivy` by hand |
+| The 10.45 fixes on a real install | The container rebuild, the backup-job question and the background first boot are proven against stand-ins | The next install, then `wp-rotate-secrets.sh db` on it (the rebuild path) and a first Proxmox backup seen by `wasp-offsite-backup.sh verify` |
+| VMs older than 10.45 still carry the doubled backslash until upgraded | A database password rotation or a removed container takes the site down | The 10.45 upgrade step rewrites the service; until then, `doas grep -c 'htaccess:rw\\\\$' /etc/init.d/wp-container` (1 means affected) before rotating |
 
 ## Not planned
 

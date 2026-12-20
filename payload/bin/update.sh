@@ -1512,28 +1512,13 @@ do_wp_update() {
   # existence, not whether it's currently running. netavark assigns the
   # new container a free address instead.
   # shellcheck disable=SC2086
-  if podman run -d --name wordpress --network wp-front -p 80:80 --restart always \
-    --label io.containers.autoupdate=image \
-    --cap-drop ALL --cap-add NET_BIND_SERVICE \
-    --cap-add SETUID --cap-add SETGID --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
-    --security-opt no-new-privileges:true \
-    --pids-limit 200 --memory=768m --cpu-shares=512 \
-    --tmpfs /tmp:size=64M,noexec,nosuid,nodev \
-    --env-file "$WP_ENV_FILE" \
-    -e WORDPRESS_DB_HOST=mariadb:3306 \
-    -e WORDPRESS_DEBUG="" \
-    -e WORDPRESS_CONFIG_EXTRA="${WP_CONFIG_EXTRA}" \
-    ${WP_EXTRA_VOLS} \
-    -v /home/wpuser/wp/html:/var/www/html \
-    -v /home/wpuser/wp/logs:/var/log/apache2 \
-    -v /home/wpuser/wp/apache-conf/wp-security.conf:/etc/apache2/conf-enabled/wp-security.conf:ro \
-    -v /home/wpuser/wp/php-conf/security.ini:/usr/local/etc/php/conf.d/wp-security.ini:ro \
-    -v /home/wpuser/wp/apache-mods/headers.load:/etc/apache2/mods-enabled/headers.load:ro \
-    -v /home/wpuser/wp/htaccess/.htaccess:/var/www/html/.htaccess:rw \
-    ${RI_VOLS} \
-    "${_UPD_PULL_REF}"; then
-
-    podman network connect wp-db wordpress 2>/dev/null || true
+  # 10.45: created by wasp-wp-run.sh, the one definition of this container
+  # (stage 06, the wp-container service and wp-geoip-setup.sh use it too).
+  # --no-ip: wordpress-old still holds 10.89.10.3 and 10.89.20.3 until it is
+  # removed after the health check, so netavark assigns free addresses.
+  # remoteip.conf is mounted when present, as RI_VOLS was; GeoIP's mounts are
+  # not, because this is the stock image -- GeoIP is re-applied below.
+  if WP_ENV_FILE="$WP_ENV_FILE" /usr/local/bin/wasp-wp-run.sh --image "${_UPD_PULL_REF}" --no-ip; then
     # BUG FIX (v7-6g): this was a bare `wget -qO-` check — the single most
     # dangerous place in the whole script for that, since HEALTHY directly
     # gates whether do_wp_update() keeps the new container or rolls back to

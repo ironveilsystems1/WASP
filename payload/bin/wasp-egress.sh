@@ -465,9 +465,10 @@ test)
         }
         $c = stream_context_create($o);
         $f = @file_get_contents($u, false, $c);
+        $hdr = function_exists("http_get_last_response_headers") ? (http_get_last_response_headers() ?: []) : ($http_response_header ?? []);
         $code = "000";
-        if (isset($http_response_header[0]) &&
-            preg_match("~ (\d{3}) ~x", $http_response_header[0], $m)) { $code = $m[1]; }
+        if (isset($hdr[0]) &&
+            preg_match("~ (\d{3}) ~x", $hdr[0], $m)) { $code = $m[1]; }
         echo $code;
       ' 2>/dev/null)
     case "$_hc" in

@@ -108,6 +108,30 @@ which does what:
   shell and BusyBox): rewritten, the previous file kept, 0600 kept, a second
   run a no-op, a result `nft -c` refuses put back. Skipped without root,
   nft and a network namespace.
+  `test/test-wp-run.sh` (10.45) checks `wasp-wp-run.sh`, the one definition
+  of the WordPress container: the mounts for the stock image, a proxy, the
+  GeoIP image and GeoIP's files beside the stock image; `--no-ip`; podman's
+  failure shown and returned. It renders the service stage 07 writes and runs
+  its `start()` against a stand-in podman, then does the same with the 10.44
+  service as a proxied GeoIP VM had it (`test/fixtures/wp-container-10.44.service`):
+  the old one fails as the field did and reports success, the 10.45 upgrade
+  step rewrites it, and the result creates the container with every mount
+  and tells OpenRC when podman fails. The same step moves an installer-left
+  `wp-config.php.pre-inject` out of the web root and rewrites a v1
+  `registries.conf`. It fails if any other script grows its own
+  `podman run --name wordpress`.
+  `test/test-field-fixes.sh` (10.45) runs the first-boot launcher with a
+  stand-in installer (it returns at once, holds a lock, does not start twice,
+  does not start after the install), extracts the banner's address logic and
+  runs it against a stand-in `ip`, sets up alerts with a relay login on the
+  site's own domain and elsewhere, and checks the bounded clock sync and
+  stage 10's port and bouncer checks.
+  `test/test-proxmox-backup.sh` (10.45) reads backup jobs from a stand-in
+  `pvesh` holding them as Proxmox VE returns them, adds a VM and reads the job
+  back, leaves "every VM", pool and excluded jobs alone and says so, maps
+  schedules to how late a backup may be, and runs the installer's question
+  with scripted answers and presets. Needs Perl with JSON::PP, as every
+  Proxmox host has.
   `test/test-update-wp-e2e.sh` (10.41) runs the real `update.sh wp`, from its
   own command line through the candidate, both health checks and the cutover,
   inside a private mount namespace (`unshare -m`) so the system paths it uses
@@ -149,12 +173,33 @@ which does what:
   download stood in: an older copy WASP installed is replaced and verified, a
   failed refresh keeps the working copy, apk's copy is left alone, and the
   10.36 upgrade hook moves the version and its anchor together.
-  **PHP 8.5.** Production images run PHP 8.5 from 10.36; CI runs Ubuntu's PHP.
-  Before a release, run the PHP tests and the real-WordPress tests under 8.5
-  too: a prebuilt PHP for Ubuntu is published by the php-builder project
-  (`github.com/shivammathur/php-builder`, release `8.5`), unpacked and pointed
-  at with `PHPRC` and `LD_LIBRARY_PATH` (10.36: all passed on PHP 8.5.13 with
-  every deprecation reported).
+  **PHP 8.5 (10.47).** Production images run PHP 8.5 from 10.36. CI's
+  real-WordPress job runs inside the WordPress image itself
+  (`wordpress:7.2-php8.5-apache`, the tag a VM pulls), and again in the
+  php8.4 and php8.3 images: 8.4 is what VMs built before 10.36 keep until
+  `update.sh wp` moves them. `test/test-php-compat.sh` lints every PHP file a
+  release ships and runs every PHP test (`test/*.php`) with all error levels
+  on, and fails on any deprecation, warning or notice from WASP's own code;
+  `php -l` alone passes a file that is deprecated but still parses.
+  It also lints the PHP inside the shell scripts (`php -r`, `wp eval`, the
+  PHP heredoc), which `test/extract-embedded-php.py` cuts out: that is where
+  the first 8.5 deprecation was, a plain read of `$http_response_header`,
+  which 8.5 reports while compiling, before `error_reporting(0)` inside the
+  block runs. `WASP_TEST_PHP_EXPECT=8.5` fails a run that got another PHP.
+  CI also records every deprecation, warning and notice raised while the
+  real-WordPress tests run: `test/php-error-recorder.php`, loaded with
+  `auto_prepend_file` from an ini file in the PHP's own scan directory (so a
+  process started with `env -i` loads it too), writes them to the file named
+  by the ini value `wasp_ci.error_log` and changes nothing else; moving PHP's
+  `error_log` instead took away the output several tests read.
+  `test-php-compat.sh --log FILE` checks the file: WASP's files, `php -r`
+  code and code its tools pass to `wp eval` fail it, WordPress's and
+  wp-cli's own are listed and counted. To do the same locally, put a PHP 8.5
+  first on `PATH` (built from `php-src`, tag `php-8.5.14`, or the php-builder
+  project's Ubuntu build), give it the CI's three ini lines (and, to match
+  the image, its `error-logging.ini` settings), and run `test/run-all-checks.sh`
+  (10.47: all passed on PHP 8.5.14, nothing raised by WASP's code once the
+  seven reads were changed).
   `test/test-link-destinations.sh` drives `wp-links.sh destinations` (10.34)
   under the host shell and BusyBox with the content scanner, `nslookup` (as
   BusyBox prints it) and the Hive's verdicts stood in: adult and malware told
@@ -241,6 +286,14 @@ which does what:
   after signing, unlisted files, `../` paths), the plan, an edited tool
   blocking it, the mu-plugins keeping the VM's own settings, cron reconciled,
   a second run changing nothing, and rollback restoring exactly what was there.
+  `test/test-upgrade-from-old.sh` (10.48) upgrades a VM laid out as an OLD
+  release's installer left it, with that VM's own upgrade tool, which is what
+  runs in the field. `WASP_TEST_FROM` names the old release tree (SKIPPED
+  without it); CI takes 10.26 from the repository's history (commit e2b900f),
+  so it needs a full clone. It found the emptied crontab (10.48).
+  `test/test-logo.sh` (10.48) checks the installer's seal: the plain title
+  wherever it cannot be drawn, 256 and 24-bit colours, 79 columns, the links.
+  `test/check-awk-two-file.py` (10.48) refuses awk's `NR == FNR` idiom.
   `test/test-links-wordpress.sh` runs the scan and `clean --links` against
   REAL WordPress and MariaDB, seeded the way each builder and theme stores
   spam (classic, blocks, Divi, WPBakery, Beaver, Elementor, a site-editor

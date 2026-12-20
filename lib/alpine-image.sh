@@ -73,7 +73,16 @@ wasp_build_alpine_image() {
   # --keys-dir: the packages are checked against the keys this release ships
   # (lib/vendor/alpine-keys, covered by the signed manifest), never against
   # whatever a host happens to have in /etc/apk/keys (10.44).
-  sh "$tool" \
+  #
+  # umask 022, in a subshell (10.45): install.sh runs under umask 027, and the
+  # builder inherited it, so every directory it made in the guest -- /etc
+  # included -- was 0750 and /etc/passwd 0640. On the first 10.44 install
+  # nobody but root could read /etc: scp said "unknown user 1000", id printed
+  # numbers, and chrony could not read resolv.conf. A root filesystem is built
+  # with the modes a distribution expects; the host's tighter umask still
+  # covers everything else install.sh writes.
+  ( umask 022
+  exec sh "$tool" \
     --keys-dir "$keys" \
     --image-format qcow2 \
     --image-size "$size" \
@@ -83,7 +92,27 @@ wasp_build_alpine_image() {
     --boot-mode BIOS \
     --serial-console \
     --packages "$WASP_ALPINE_PACKAGES" \
-    "$img" > "$log" 2>&1
+    "$img" > "$log" 2>&1 )
+}
+
+# wasp_alpine_root_modes_ok <root>
+#   The guest's root filesystem has the modes ordinary users need: /etc, /etc/apk
+#   and the other system directories world-readable and searchable, /etc/passwd,
+#   /etc/group, /etc/hosts and /etc/resolv.conf world-readable. Prints each one
+#   that is not; returns 1 if any. lib/04 refuses an image that fails (10.45).
+wasp_alpine_root_modes_ok() {
+  local root="$1" p m bad=0
+  for p in etc etc/apk usr usr/bin usr/lib bin lib sbin; do
+    [[ -d "${root}/${p}" ]] || continue
+    m=$(stat -c %a "${root}/${p}") || continue
+    (( (8#$m & 8#005) == 8#005 )) || { echo "/${p} is ${m} (others cannot read or enter it)"; bad=1; }
+  done
+  for p in etc/passwd etc/group etc/hosts etc/resolv.conf etc/apk/repositories; do
+    [[ -f "${root}/${p}" ]] || continue
+    m=$(stat -c %a "${root}/${p}") || continue
+    (( (8#$m & 8#004) == 8#004 )) || { echo "/${p} is ${m} (others cannot read it)"; bad=1; }
+  done
+  return "$bad"
 }
 
 # wasp_alpine_build_record <root> <branch> <image-sha256> <wasp-version>

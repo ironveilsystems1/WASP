@@ -312,7 +312,8 @@ _emb_live() {
     error_reporting(0);
     $c = stream_context_create(["http" => ["method" => "HEAD", "timeout" => 8, "follow_location" => 0, "ignore_errors" => true]]);
     @file_get_contents("http://127.0.0.1:80/", false, $c);
-    foreach ((array) $http_response_header as $h) {
+    $hdr = function_exists("http_get_last_response_headers") ? (http_get_last_response_headers() ?: []) : ($http_response_header ?? []);
+    foreach ($hdr as $h) {
       if (stripos($h, "Content-Security-Policy") === 0) { echo $h, "\n"; }
     }' 2>/dev/null
 }
@@ -488,6 +489,19 @@ _embeds() {
       _act="$1"; _d="${2:-}"; _o="${3:-}"
       _emb_dir_ok "$_d" || { echo "Usage: wp-hardening.sh embeds ${_act} <script-src|style-src|font-src|frame-src|connect-src|media-src> <https://host>" >&2; return 1; }
       _emb_origin_ok "$_o" || { echo "✗  '${_o}' is not an https origin (https://host, no path)." >&2; return 1; }
+      # Say what was there (10.45): a remove of an entry the settings did not
+      # hold printed "The header already matches these settings" and
+      # restarted WordPress, which read as though the remove had failed.
+      _had=0; grep -qx "custom ${_d} ${_o}" "$EMBEDS_STATE" 2>/dev/null && _had=1
+      if [ "$_act" = remove ] && [ "$_had" = 0 ]; then
+        echo "  ${_o} is not allowed for ${_d} in the settings: nothing to remove."
+        _emb_live | grep -q "${_o}" && echo "  ⚠  but the live header has it: doas wp-hardening.sh embeds apply"
+        return 0
+      fi
+      if [ "$_act" = add ] && [ "$_had" = 1 ]; then
+        echo "  ${_o} is already allowed for ${_d}."
+        return 0
+      fi
       _t=$(mktemp); grep -vx "custom ${_d} ${_o}" "$EMBEDS_STATE" > "$_t" || true
       [ "$_act" = add ] && echo "custom ${_d} ${_o}" >> "$_t"
       cat "$_t" > "$EMBEDS_STATE"; rm -f "$_t"
@@ -566,7 +580,8 @@ _hdr_live() {
     error_reporting(0);
     $c = stream_context_create(["http" => ["method" => "HEAD", "timeout" => 8, "follow_location" => 0, "ignore_errors" => true]]);
     @file_get_contents("http://127.0.0.1:80" . $argv[1], false, $c);
-    foreach ((array) $http_response_header as $h) {
+    $hdr = function_exists("http_get_last_response_headers") ? (http_get_last_response_headers() ?: []) : ($http_response_header ?? []);
+    foreach ($hdr as $h) {
       if (stripos($h, "HTTP/") === 0 || stripos($h, "Cross-Origin-") === 0) { echo $h, "\n"; }
     }' "$1" 2>/dev/null
 }

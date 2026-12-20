@@ -29,6 +29,9 @@ fin() {
 }
 trap fin EXIT
 REPO_DIR="$REPO"
+# Build as install.sh does: under its umask 027 (lib/00), so the build is
+# tested with the umask a real install has (10.45).
+umask 027
 # shellcheck source=lib/alpine-image.sh
 . "$REPO/lib/alpine-image.sh"
 BRANCH="${BRANCH:-$WASP_ALPINE_BRANCH_DEFAULT}"
@@ -57,6 +60,10 @@ done
 grep -q "^image_sha256=${IMG_SHA256}$" "$R" || fail "build record: image checksum"
 ok "build record: ${n} packages, $(grep '^alpine_release=' "$R")"
 grep -h "^repository=" "$R"
+# The modes lib/07 checks (10.45): built under install.sh's own umask, as a
+# real install is, /etc and the account files must still be world-readable.
+_modes=$(wasp_alpine_root_modes_ok "$MNT") || fail "root filesystem modes: ${_modes}"
+ok "root filesystem modes: /etc $(stat -c %a "$MNT/etc"), /etc/passwd $(stat -c %a "$MNT/etc/passwd")"
 # No key from the host: every key in the image is one WASP ships.
 for k in "$MNT"/etc/apk/keys/*; do
   cmp -s "$k" "$REPO/lib/vendor/alpine-keys/$(basename "$k")" || fail "image key $(basename "$k") is not one of lib/vendor/alpine-keys"
@@ -99,4 +106,10 @@ echo "$out" | grep -qE -- '-lts$' || fail "kernel over SSH"
 inst=$(echo "$out" | sed -n 's/^installed=\([0-9]*\) recorded=.*/\1/p'); rec=$(echo "$out" | sed -n 's/.* recorded=\([0-9]*\)$/\1/p')
 [ -n "$inst" ] && [ "$inst" = "$rec" ] || fail "the build record lists ${rec} packages, apk has ${inst} installed"
 ok "the build record matches what apk has installed (${inst} packages)"
+# As an ordinary user (10.45): on the first 10.44 install /etc was 0750, so
+# only root could resolve a name -- "scp: unknown user 1000", id printed numbers.
+nu=$($S 'adduser -D -u 1000 ciuser >/dev/null 2>&1; su ciuser -s /bin/sh -c "id -un; ls /etc >/dev/null && echo etc-readable; cat /etc/resolv.conf >/dev/null && echo resolv-readable"')
+echo "$nu" | grep -qx ciuser && echo "$nu" | grep -qx etc-readable && echo "$nu" | grep -qx resolv-readable \
+  || fail "an ordinary user cannot read /etc or resolve its own name: ${nu}"
+ok "an ordinary user resolves its own name and reads /etc"
 ok "Alpine ${BRANCH#v} built with WASP's options boots on Proxmox-like hardware and takes SSH"

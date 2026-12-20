@@ -30,7 +30,8 @@ if (($argv[1] ?? '') === '--run') {
     }
     class WP_Error { public $m; function __construct($m) { $this->m = $m; } function get_error_message() { return $this->m; } }
     function wcct_done($rc) {
-        file_put_contents($GLOBALS['argv'][3], json_encode(array('rc' => $rc, 'out' => $GLOBALS['OUT'], 'S' => $GLOBALS['S'])));
+        file_put_contents($GLOBALS['argv'][3], json_encode(array('rc' => $rc, 'out' => $GLOBALS['OUT'], 'S' => $GLOBALS['S'],
+            'batches' => isset($GLOBALS['wpdb']->batches) ? $GLOBALS['wpdb']->batches : 0)));
         exit(0);
     }
     class FakeWpdb {
@@ -42,10 +43,26 @@ if (($argv[1] ?? '') === '--run') {
             return 1; }
         function delete($t, $where) { foreach ($GLOBALS['S']['meta'] as $pid => $keys) { foreach ($keys as $k => $v) {
                 if (wcct_mid($pid, $k) === $where['meta_id']) { unset($GLOBALS['S']['meta'][$pid][$k]); } } } return 1; }
+        public $batches = 0;
+        function flush() {}
+        // The cleaner reads in batches since 10.45: "... AND <key> > N ORDER BY <key> LIMIT M".
+        // Honoured here, so the batching itself is what the scenarios run through.
         function get_results($q) {
+            if (preg_match('/ AND (\S+) > (\d+) ORDER BY \S+ LIMIT (\d+)$/', $q, $k)) {
+                $this->batches++;
+                $prop = preg_replace('/^.*\./', '', $k[1]);
+                $rows = $this->rows(substr($q, 0, -strlen($k[0])));
+                $rows = array_values(array_filter($rows, function ($r) use ($prop, $k) { return (int) $r->$prop > (int) $k[2]; }));
+                usort($rows, function ($a, $b) use ($prop) { return (int) $a->$prop - (int) $b->$prop; });
+                return array_slice($rows, 0, (int) $k[3]);
+            }
+            return $this->rows($q);
+        }
+        function rows($q) {
             $S = $GLOBALS['S']; $o = array();
             if (strpos($q, 'FROM wp_options') !== false) {
-                foreach ($S['options'] as $k => $v) { $o[] = (object) array('option_name' => $k, 'option_value' => maybe_serialize($v)); }
+                $i = 0;
+                foreach ($S['options'] as $k => $v) { $o[] = (object) array('option_id' => ++$i, 'option_name' => $k, 'option_value' => maybe_serialize($v)); }
                 return $o;
             }
             if (strpos($q, 'FROM wp_postmeta m') !== false) {
@@ -161,6 +178,7 @@ function run(array $S, array $args) {
     @unlink($in); @unlink($out);
     if (!is_array($r)) { return array('rc' => 99, 'out' => $o, 'S' => $S, 'text' => implode("\n", $o)); }
     $r['text'] = implode("\n", $r['out']);
+    $GLOBALS['BATCHES'] = (isset($GLOBALS['BATCHES']) ? $GLOBALS['BATCHES'] : 0) + (isset($r['batches']) ? (int) $r['batches'] : 0);
     return $r;
 }
 function ids_in($S, $pid) {
@@ -330,6 +348,10 @@ t($n === 0 && strpos($r, 'supplier.example') !== false && strpos($r, 'casino-spa
   'another host, a path that names the domain, and a longer domain that starts the same are left alone', $r);
 t(wcc_option_skip('_transient_x') && wcc_option_skip('cron') && !wcc_option_skip('theme_mods_astra') && !wcc_option_skip('widget_text'),
   'caches and WordPress plumbing are never rewritten; theme settings and widgets are');
+
+t(getenv('WASP_CLEAN_BATCH') === false || (isset($GLOBALS['BATCHES']) && $GLOBALS['BATCHES'] > 20),
+  'posts, post meta and settings are read in batches, not all at once (10.45: a real site ran PHP out of memory)',
+  'batches read: ' . (isset($GLOBALS['BATCHES']) ? $GLOBALS['BATCHES'] : 0));
 
 echo "\n  links clean (php): {$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

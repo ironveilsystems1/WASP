@@ -8,6 +8,9 @@
 #   wasp-users.sh unlock <who> [--ip <address>]
 #   wasp-users.sh mfa-grace <who> [days]  more time to set up two-factor
 #   wasp-users.sh mfa-reset <who>         lost their two-factor device: start again
+#   wasp-users.sh add <login> <email> [--role administrator|editor|author|...]
+#                                         a new account (default administrator), and
+#                                         a one-time link for them to set its password
 #
 #   <who> is a login, an email address or a user ID. Leave it out on a terminal
 #   and you are shown the accounts to pick from. A partial name lists matches.
@@ -62,7 +65,7 @@ _ev() { _e="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
 _audit() { logger -t wasp-users "$1" 2>/dev/null || true; }
 _by() { printf '%s' "${DOAS_USER:-${SUDO_USER:-root}}"; }
 _tty() { [ -t 0 ] && [ -t 1 ]; }
-_usage() { sed -n '4,14p' "$0" | sed 's/^# \{0,1\}//'; }
+_usage() { sed -n '4,17p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # ── wp-cli, in its own container ─────────────────────────────────────────────
 # As wasp-alerts.sh does it: the private folder mounted, so a reset email goes
@@ -207,6 +210,21 @@ case 'reset_email':
     $u = wu_need($in);
     $r = retrieve_password($u->user_login);
     wu_out(is_wp_error($r) ? array('status' => 'error', 'error' => $r->get_error_message()) : array('status' => 'ok'));
+case 'create':
+    // 10.45. No password is chosen here or shown: the account gets a random
+    // one nobody knows, and the person sets their own through a reset link.
+    $login = sanitize_user((string) $in['login'], true);
+    $email = sanitize_email((string) $in['email']);
+    $role  = (string) $in['role'];
+    if ($login === '' || $login !== (string) $in['login'] || !validate_username($login)) { wu_out(array('status' => 'error', 'error' => 'not a valid login: use letters, digits, - _ . @ only')); }
+    if (username_exists($login)) { wu_out(array('status' => 'error', 'error' => "the login {$login} is already taken")); }
+    if (!is_email($email)) { wu_out(array('status' => 'error', 'error' => 'not a valid email address')); }
+    if (email_exists($email)) { wu_out(array('status' => 'error', 'error' => "an account already uses {$email}")); }
+    if (!get_role($role)) { wu_out(array('status' => 'error', 'error' => "no such role: {$role}")); }
+    $id = wp_insert_user(array('user_login' => $login, 'user_email' => $email, 'role' => $role,
+                               'user_pass' => wp_generate_password(40, true, true), 'display_name' => $login));
+    if (is_wp_error($id)) { wu_out(array('status' => 'error', 'error' => $id->get_error_message())); }
+    wu_out(array('status' => 'ok', 'id' => (int) $id));
 case 'reset_link':
     $u = wu_need($in);
     $key = get_password_reset_key($u);
@@ -404,7 +422,7 @@ _do_grace() {  # days
 }
 
 # ── Commands ─────────────────────────────────────────────────────────────────
-YES=0; ALL=0; METHOD=""; KEEP=0; IP=""; WHO=""; DAYS=""
+YES=0; ALL=0; METHOD=""; KEEP=0; IP=""; WHO=""; DAYS=""; ROLE=administrator
 CMD="${1:-list}"; [ $# -gt 0 ] && shift
 case "$CMD" in -h|--help|help) _usage; exit 0 ;; --all) ALL=1; CMD=list ;; esac
 while [ $# -gt 0 ]; do
@@ -416,6 +434,8 @@ while [ $# -gt 0 ]; do
     --temp|--temporary) METHOD=temp ;;
     --keep-sessions) KEEP=1 ;;
     --ip) IP="${2:-}"; shift ;;
+    --role) ROLE="${2:-}"; shift ;;
+    --role=*) ROLE="${1#--role=}" ;;
     -*) echo "Unknown option: $1" >&2; _usage >&2; exit 2 ;;
     *) if [ -z "$WHO" ]; then WHO="$1"; else DAYS="$1"; fi ;;
   esac
@@ -441,6 +461,43 @@ case "$CMD" in
     done
     [ "$ALL" = 1 ] || { echo ""; echo "  Everyone, not just administrators: wasp-users.sh list --all"; }
     echo "  Help one of them:  wasp-users.sh password|unlock|mfa-grace|mfa-reset <login>" ;;
+
+  add|create)
+    # 10.45: the first 10.44 install needed wp-cli pasted from the runbook to
+    # give the operator an account. WHO is the login here, DAYS the email.
+    [ -n "$WHO" ] && [ -n "$DAYS" ] || { echo "✗ Usage: wasp-users.sh add <login> <email> [--role administrator]" >&2; exit 2; }
+    if [ "$YES" != 1 ]; then
+      _tty || { echo "✗ Not on a terminal: add --yes once you have confirmed who the account is for." >&2; exit 2; }
+      echo ""
+      printf '  Create %s%s%s (%s) as %s%s%s on this site?
+' "$B" "$WHO" "$R" "$DAYS" "$B" "$ROLE" "$R"
+      [ "$ROLE" = administrator ] && echo "  An administrator can change everything, including who else is one."
+      printf '  Type the login again to go ahead: '
+      read -r _c || exit 1
+      [ "$_c" = "$WHO" ] || { echo "  Not confirmed. Nothing changed."; exit 1; }
+    fi
+    _a=$(_q "$(jq -cn --arg l "$WHO" --arg e "$DAYS" --arg r "$ROLE" '{op:"create", login:$l, email:$e, role:$r}')")
+    [ "$(printf '%s' "$_a" | jq -r .status)" = ok ] || { _bad "$(printf '%s' "$_a" | jq -r .error)"; exit 1; }
+    _ok "Account ${WHO} created (user ID $(printf '%s' "$_a" | jq -r .id)), role ${ROLE}. No password was set that anyone knows."
+    _ev account.created "$([ "$ROLE" = administrator ] && echo high || echo low)" "Account ${WHO} created by hand as ${ROLE}" \
+      user="$WHO" role="$ROLE" by="$(_by)"
+    _audit "add ${WHO} ${ROLE} by $(_by)"
+    _a=$(_q "$(jq -cn --arg w "$WHO" '{op:"reset_link", who:$w}')")
+    if [ "$(printf '%s' "$_a" | jq -r .status)" = ok ]; then
+      echo ""
+      printf '  Link for %s to set their password, valid %s hours, usable once:
+
+' "$WHO" "$(printf '%s' "$_a" | jq -r .hours)"
+      printf '    %s%s%s
+
+' "$B" "$(printf '%s' "$_a" | jq -r .url)" "$R"
+      _note "Send it to them directly, not in a group chat: anyone holding it sets the password."
+      _note "The login page and this link answer only from the admin network (ADMIN_CIDR)."
+      [ "$ROLE" = administrator ] && _note "They are asked to set up two-factor when they first sign in."
+    else
+      _bad "The account exists, but no link was made: $(printf '%s' "$_a" | jq -r .error)"
+      _note "Make one:  wasp-users.sh password ${WHO} --link"
+    fi ;;
 
   show)
     _resolve "$WHO"; _card "$U"

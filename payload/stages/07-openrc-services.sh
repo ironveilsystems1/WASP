@@ -29,17 +29,9 @@ ok "mariadb-container service registered"
 
 # ── OpenRC: wp-container ──────────────────────────────────────────────────────
 ts "Creating wp-container service"
-# Determine remoteip volume mounts for the service script
-# headers.load is always mounted (mod_headers not pre-enabled in WP image).
-# remoteip.load is NOT mounted (already pre-enabled in WP image — would warn).
-# remoteip.conf only mounted if a trusted proxy was configured (file exists).
-SVC_HEADERS_VOL='-v /home/wpuser/wp/apache-mods/headers.load:/etc/apache2/mods-enabled/headers.load:ro -v /home/wpuser/wp/htaccess/.htaccess:/var/www/html/.htaccess:rw'
-SVC_REMOTEIP_VOLS=''
-if [ -f /home/wpuser/wp/apache-mods/remoteip.conf ]; then
-  SVC_REMOTEIP_VOLS='\\
-      -v /home/wpuser/wp/apache-mods/remoteip.conf:/etc/apache2/mods-enabled/remoteip.conf:ro'
-fi
-
+# The mounts (headers.load, the 8G .htaccess, remoteip.conf when a trusted
+# proxy was configured, GeoIP's when the image is the GeoIP build) are decided
+# by wasp-wp-run.sh when the container is created, not baked in here.
 cat > /etc/init.d/wp-container << ORCSVC_WP
 #!/sbin/openrc-run
 name="wp-container"
@@ -104,9 +96,10 @@ start() {
   fi
   mount --make-shared / 2>/dev/null || true
   if podman container exists wordpress 2>/dev/null; then
-    podman start wordpress >/dev/null 2>&1
+    podman start wordpress >/dev/null
+    _rc=\$?
     # Fix uploads ownership after every start (entrypoint creates dirs as root)
-    sleep 3 && podman exec wordpress chown -R www-data:www-data /var/www/html/wp-content >/dev/null 2>&1 || true
+    [ "\$_rc" = 0 ] && sleep 3 && { podman exec wordpress chown -R www-data:www-data /var/www/html/wp-content >/dev/null 2>&1 || true; }
   else
     podman rm -f wordpress 2>/dev/null || true
     # Prefer the live pin over the install-time WP_IMAGE snapshot above —
@@ -127,40 +120,18 @@ start() {
         fi
         ;;
     esac
-    # REGRESSION FIX: this service is what starts WordPress on EVERY BOOT, and
-    # it used to hardcode its own copy of the wp-config extras and volume
-    # list. That made it a third place constructing the same container --
-    # after stage 06 and wp-geoip-setup.sh -- so a site address or SMTP relay
-    # configured at install worked until the first reboot and then silently
-    # disappeared. It now reads the same record stage 06 writes, so all three
-    # paths share one definition. The literal default below is the historical
-    # value, kept only so a service file written before this change still
-    # starts if the record is missing.
-    WP_CONFIG_EXTRA='define("WP_DEBUG",false);define("DISALLOW_FILE_EDIT",true);define("WP_POST_REVISIONS",10);define("WP_AUTO_UPDATE_CORE","minor");define("WP_MEMORY_LIMIT","256M");define("WP_MAX_MEMORY_LIMIT","512M");define("DISABLE_WP_CRON",true);'
-    WP_EXTRA_VOLS=""
-    [ -r /etc/wp-install/wp-run-extra.env ] && . /etc/wp-install/wp-run-extra.env
-    podman run -d --name wordpress --network wp-front --ip 10.89.10.3 -p 80:80 --restart always \\
-      --label io.containers.autoupdate=image \\
-      --cap-drop ALL --cap-add NET_BIND_SERVICE \\
-      --cap-add SETUID --cap-add SETGID --cap-add CHOWN \\
-      --cap-add DAC_OVERRIDE --cap-add FOWNER \\
-      --security-opt no-new-privileges:true \\
-      --pids-limit 200 --memory=768m --cpu-shares=512 \\
-      --tmpfs /tmp:size=64M,noexec,nosuid,nodev \\
-      --env-file /etc/wordpress/wp.env \\
-      -e WORDPRESS_DB_HOST=mariadb:3306 \\
-      -e WORDPRESS_DEBUG="" \\
-      -e WORDPRESS_CONFIG_EXTRA="\$WP_CONFIG_EXTRA" \\
-      \$WP_EXTRA_VOLS \\
-      -v /home/wpuser/wp/html:/var/www/html \\
-      -v /home/wpuser/wp/logs:/var/log/apache2 \\
-      -v /home/wpuser/wp/apache-conf/wp-security.conf:/etc/apache2/conf-enabled/wp-security.conf:ro \\
-      -v /home/wpuser/wp/php-conf/security.ini:/usr/local/etc/php/conf.d/wp-security.ini:ro \\
-      ${SVC_HEADERS_VOL}${SVC_REMOTEIP_VOLS} \\
-      "\$_WP_RUN_IMAGE" >/dev/null 2>&1
-    podman network connect --ip 10.89.20.3 wp-db wordpress >/dev/null 2>&1 || true
+    # 10.45: created by wasp-wp-run.sh, the one definition stage 06,
+    # wp-geoip-setup.sh and update.sh also use. This service had its own copy
+    # (a third, then a fourth): a doubled backslash from the remoteip mount cut
+    # its podman run short, its output went to /dev/null, eend reported the
+    # network-connect line's success, and it had none of GeoIP's mounts. So a
+    # rebuild through here (a database password rotation, a removed container)
+    # took the site down and said it was running. Errors now reach the screen
+    # and OpenRC gets podman's own exit status.
+    /usr/local/bin/wasp-wp-run.sh --image "\$_WP_RUN_IMAGE"
+    _rc=\$?
   fi
-  eend \$?
+  eend \$_rc
 }
 
 stop() {

@@ -161,8 +161,13 @@ MFA_GRACE_DAYS=$(_vars_q "${MFA_GRACE_DAYS:-7}")
 APPSEC_MODE=$(_vars_q "${APPSEC_MODE:-off}")
 APPSEC_KEY=$(_vars_q "${APPSEC_KEY:-}")
 HIVE_ENROLL=$(_vars_q "${HIVE_ENROLL:-}")
+PVE_BACKUP_JOB=$(_vars_q "${PVE_BACKUP_JOB:-}")
+PVE_BACKUP_NOTE=$(_vars_q "${PVE_BACKUP_NOTE:-}")
+PVE_BACKUP_OFFSITE=$(_vars_q "${PVE_BACKUP_OFFSITE:-no}")
+PVE_BACKUP_HOURS=$(_vars_q "${PVE_BACKUP_HOURS:-36}")
 CTI_ENRICH_BANS=$(_vars_q "${CTI_ENRICH_BANS:-0}")
 WORDFENCE_API_KEY=$(_vars_q "${WORDFENCE_API_KEY:-}")
+WORDFENCE_API_KEY_2=$(_vars_q "${WORDFENCE_API_KEY_2:-}")
 CROWDSEC_WHITELIST=$(_vars_q "${CROWDSEC_WHITELIST:-}")
 RESTRICT_EGRESS=$(_vars_q "${RESTRICT_EGRESS:-0}")
 SMTP_HOST=$(_vars_q "${SMTP_HOST:-}")
@@ -356,10 +361,20 @@ msg_ok "install-wordpress.sh written ($(wc -l < "$MNT/root/install-wordpress.sh"
 
 # ─ First-boot launcher ────────────────────────────────────────────────────────
 mkdir -p "$MNT/etc/local.d"
+# In the background (10.45). It used to exec the installer in the foreground:
+# OpenRC's local service waited for it, the boot never finished, and the
+# serial and VGA consoles showed no login prompt for the whole install -- on
+# the first 10.44 install, a hung clock sync looked like a dead VM. The lock in
+# /run (a tmpfs, so a reboot clears it) stops a second copy if local is
+# restarted while it runs.
 cat > "$MNT/etc/local.d/01-wordpress.start" << 'LAUNCH'
 #!/bin/sh
+# WASP first-boot install (written by install.sh). Progress: tail -f /var/log/wp-install.log
 [ -f /var/log/wp-install.done ] && exit 0
 mkdir -p /var/log
-exec sh /root/install-wordpress.sh >> /var/log/wp-install.log 2>&1
+mkdir /run/wp-install.lock 2>/dev/null || exit 0
+if command -v setsid >/dev/null 2>&1; then _s=setsid; else _s=""; fi
+( $_s sh -c 'sh /root/install-wordpress.sh >> /var/log/wp-install.log 2>&1; rmdir /run/wp-install.lock' </dev/null >/dev/null 2>&1 & )
+exit 0
 LAUNCH
 chmod +x "$MNT/etc/local.d/01-wordpress.start"

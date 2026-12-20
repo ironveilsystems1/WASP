@@ -373,7 +373,6 @@ else
   warn "  Configure later on the VM with: wp-mail.sh setup"
 fi
 
-WP_VOL_ARGS="-v /home/wpuser/wp/html:/var/www/html"
 # ── SMTP transport mu-plugin (NEW) ───────────────────────────────────────────
 # REGRESSION FIX (caught by the new mail validation section on a real
 # install): this was originally installed inside the `if [ -n "$WP_ADMIN_SLUG" ]`
@@ -547,7 +546,6 @@ WP_EXTRA_VOLS="${WP_EXTRA_VOLS} -v /home/wpuser/wp/apache-conf/remoteip-masked.c
 WP_EXTRA_VOLS="${WP_EXTRA_VOLS} -v /home/wpuser/wp/php-conf/wasp-appsec.php:/usr/local/lib/wasp/wasp-appsec.php:ro"
 WP_EXTRA_VOLS="${WP_EXTRA_VOLS} -v /home/wpuser/wp/php-conf/wasp-appsec.ini:/usr/local/etc/php/conf.d/zz-wasp-appsec.ini:ro"
 
-WP_VOL_ARGS="${WP_VOL_ARGS} ${WP_EXTRA_VOLS}"
 
 # REGRESSION FIX (found in a real deployment): wp-geoip-setup.sh rebuilds
 # the WordPress container from scratch with its OWN hardcoded env and volume
@@ -564,58 +562,19 @@ mkdir -p /etc/wp-install
 } > /etc/wp-install/wp-run-extra.env
 chmod 600 /etc/wp-install/wp-run-extra.env
 
-WP_VOL_ARGS="${WP_VOL_ARGS} -v /home/wpuser/wp/logs:/var/log/apache2"
-WP_VOL_ARGS="${WP_VOL_ARGS} -v /home/wpuser/wp/apache-conf/wp-security.conf:/etc/apache2/conf-enabled/wp-security.conf:ro"
-WP_VOL_ARGS="${WP_VOL_ARGS} -v /home/wpuser/wp/php-conf/security.ini:/usr/local/etc/php/conf.d/wp-security.ini:ro"
-# Always mount headers.load (mod_headers not pre-enabled in wordpress image)
-WP_VOL_ARGS="${WP_VOL_ARGS} -v /home/wpuser/wp/apache-mods/headers.load:/etc/apache2/mods-enabled/headers.load:ro"
-# NOTE: remoteip.load is intentionally NOT mounted — mod_remoteip is already
-# pre-enabled in the WordPress Docker image. Mounting it again just generates
-# a harmless "already loaded" warning but we keep things clean.
-# Mount 8G Firewall .htaccess as :rw — WordPress updates permalink rules
-# inside the # BEGIN/END WordPress markers without touching the 8G section above.
-WP_VOL_ARGS="${WP_VOL_ARGS} -v /home/wpuser/wp/htaccess/.htaccess:/var/www/html/.htaccess:rw"
-# Only mount remoteip.conf if a trusted proxy IP was configured. Since 10.15 it
-# is a directive-free MASK over mods-enabled/remoteip.conf; the one live
-# declaration (RemoteIPInternalProxy, one address) is in wp-security.conf.
-if [ -f /home/wpuser/wp/apache-mods/remoteip.conf ]; then
-  WP_VOL_ARGS="${WP_VOL_ARGS} -v /home/wpuser/wp/apache-mods/remoteip.conf:/etc/apache2/mods-enabled/remoteip.conf:ro"
-fi
-
+# The rest of the mount list -- logs, wp-security.conf, security.ini,
+# headers.load, the 8G .htaccess, remoteip.conf when a trusted proxy was
+# configured -- and the run itself are wasp-wp-run.sh's (10.45). It is the one
+# definition every path that creates this container uses: this stage, the
+# wp-container service, wp-geoip-setup.sh and update.sh. Four hand-kept copies
+# drifted until a rebuild by the service took the site down (a doubled
+# backslash) and then came back without GeoIP's mounts.
 WEB_CHECK_PORT=80
 
 podman rm -f wordpress 2>/dev/null || true
-# shellcheck disable=SC2086
-podman run -d \
-  --name    wordpress \
-  --network wp-front \
-  --ip      10.89.10.3 \
-  -p 80:80 \
-  --restart always \
-  --label   io.containers.autoupdate=image \
-  --cap-drop ALL \
-  --cap-add  NET_BIND_SERVICE \
-  --cap-add  SETUID \
-  --cap-add  SETGID \
-  --cap-add  CHOWN \
-  --cap-add  DAC_OVERRIDE \
-  --cap-add  FOWNER \
-  --security-opt no-new-privileges:true \
-  --pids-limit 200 \
-  --memory=768m \
-  --cpu-shares=512 \
-  --tmpfs /tmp:size=64M,noexec,nosuid,nodev \
-  --env-file /etc/wordpress/wp.env \
-  -e WORDPRESS_DB_HOST=mariadb:3306 \
-  -e WORDPRESS_DEBUG="" \
-  -e WORDPRESS_CONFIG_EXTRA="${WP_CONFIG_EXTRA}" \
-  ${WP_VOL_ARGS} \
-  "${WP_IMAGE}"
-# wp-db (--internal) attached second — Podman's --network flag on `run` only
-# takes a static --ip for the primary network in this Podman/Alpine
-# combination, so wp-db is attached post-create via `network connect`, the
-# same pattern Podman's own docs recommend for multi-network containers.
-podman network connect --ip 10.89.20.3 wp-db wordpress
+if ! /usr/local/bin/wasp-wp-run.sh --image "${WP_IMAGE}"; then
+  err "The WordPress container could not be created — podman's error is above. Line it ran: wasp-wp-run.sh --image '${WP_IMAGE}' --print"
+fi
 
 # Wait for WordPress to pass full health validation — NOT just a non-500
 # HTTP response. BUG FIX (v7-6g): a bare HTTP check happily passes on
@@ -743,7 +702,14 @@ if [ -f "$_WPCFG" ] && [ -n "${WP_CONFIG_EXTRA:-}" ]; then
     warn "wp-config.php is missing defines that were passed to the container."
     warn "  The image writes that file only on first run, so a later rebuild"
     warn "  cannot add them. Injecting them now."
-    cp -a "$_WPCFG" "${_WPCFG}.pre-inject" 2>/dev/null || true
+    # 10.45: the copy is kept OUTSIDE the docroot. It used to sit beside
+    # wp-config.php as wp-config.php.pre-inject: the database password in a file
+    # Apache's wp-config rule does not match, so the web server could serve it
+    # as text. Found by the import's remediation on the first 10.44 install.
+    _WPCFG_BAK=/etc/wp-install/wp-config.php.pre-inject
+    mkdir -p /etc/wp-install
+    ( umask 077; cp "$_WPCFG" "$_WPCFG_BAK" 2>/dev/null ) || true
+    chmod 600 "$_WPCFG_BAK" 2>/dev/null || true
     # Insert before the marker the image itself writes.
     _tmp=$(mktemp) || _tmp=""
     if [ -n "$_tmp" ]; then
@@ -776,7 +742,7 @@ if [ -f "$_WPCFG" ] && [ -n "${WP_CONFIG_EXTRA:-}" ]; then
       chown 33:33 "$_WPCFG" 2>/dev/null || true
       chmod 640 "$_WPCFG" 2>/dev/null || true
       if grep -q WP_PROXY_HOST "$_WPCFG" 2>/dev/null || [ "${EGRESS_PROXY:-0}" != "1" ]; then
-        ok "  wp-config.php repaired (backup at ${_WPCFG}.pre-inject)"
+        ok "  wp-config.php repaired (backup at ${_WPCFG_BAK}, outside the web root)"
         podman restart wordpress >/dev/null 2>&1 || true
       else
         warn "  Injection did not take — inspect ${_WPCFG} by hand."

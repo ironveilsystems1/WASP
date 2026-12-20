@@ -19,7 +19,7 @@ no row below, or in two.
 
 | Subsystem | Responsibility | Components |
 |---|---|---|
-| **WASP Core** | Provisioning and lifecycle: build the VM, run it, update it, upgrade its tooling, check it is healthy | `install.sh`, `lib/00-preflight.sh`, `lib/01-interactive-setup.sh`, `lib/02-image-and-disk.sh`, `lib/03-dynamic-configs.sh`, `lib/04-nbd-mount-and-chroot.sh`, `lib/05-ssh-and-network-inject.sh`, `lib/06-vars-and-payload-inject.sh`, `lib/07-vm-create-and-start.sh`, `lib/alpine-image.sh`, `payload/install-wordpress.sh`, `stages/01-health-checks.sh`, `stages/02-kernel-and-runtime.sh`, `stages/03-wordpress-user-and-secrets.sh`, `stages/05-logging.sh`, `stages/06-containers-mariadb-wordpress.sh`, `stages/07-openrc-services.sh`, `stages/08-update-tooling.sh`, `update.sh`, `wasp-upgrade.sh`, `wasp-menu.sh`, `wp-cron-run.sh`, `wp-health-check.sh`, `mariadb-health-check.sh`, `validate-wordpress.sh`, `wasp-testreport.sh`, `wasp-capture.sh`, `wasp-triage.sh`, `wp-mail.sh`, `wp-notify.sh`, `01-wpvm-smtp.php`, `05-wasp-contact.php`, `wp-downloads.sh`, `10-wasp-site.php`, `wasp-site.sh`, `11-wasp-seo.php`, `wasp-seo.sh` |
+| **WASP Core** | Provisioning and lifecycle: build the VM, run it, update it, upgrade its tooling, check it is healthy | `install.sh`, `lib/00-preflight.sh`, `lib/01-interactive-setup.sh`, `lib/02-image-and-disk.sh`, `lib/03-dynamic-configs.sh`, `lib/04-nbd-mount-and-chroot.sh`, `lib/05-ssh-and-network-inject.sh`, `lib/06-vars-and-payload-inject.sh`, `lib/07-vm-create-and-start.sh`, `lib/alpine-image.sh`, `lib/proxmox-backup.sh`, `lib/logo.sh`, `payload/install-wordpress.sh`, `stages/01-health-checks.sh`, `stages/02-kernel-and-runtime.sh`, `stages/03-wordpress-user-and-secrets.sh`, `stages/05-logging.sh`, `stages/06-containers-mariadb-wordpress.sh`, `stages/07-openrc-services.sh`, `stages/08-update-tooling.sh`, `update.sh`, `wasp-upgrade.sh`, `wasp-menu.sh`, `wp-cron-run.sh`, `wp-health-check.sh`, `wasp-wp-run.sh`, `wasp-wp.sh`, `mariadb-health-check.sh`, `validate-wordpress.sh`, `wasp-testreport.sh`, `wasp-capture.sh`, `wasp-triage.sh`, `wp-mail.sh`, `wp-notify.sh`, `01-wpvm-smtp.php`, `05-wasp-contact.php`, `wp-downloads.sh`, `10-wasp-site.php`, `wasp-site.sh`, `11-wasp-seo.php`, `wasp-seo.sh` |
 | **WASP Security** | Hardening, detection and remediation: keep attackers out, contain a compromised site, notice change, clean up | `stages/04-apache-hardening.sh`, `stages/09-crowdsec-and-backup.sh`, `stages/10-security-tooling-and-validation.sh`, `wp-hardening.sh`, `wasp-egress.sh`, `wasp-fw-rule.sh`, `wasp-appsec.sh`, `wp-geoip-setup.sh`, `wp-plugins.sh`, `wp-vuln-cron.sh`, `wp-malware-scan.sh`, `wasp-threats.sh`, `wasp-alerts.sh`, `wasp-temp-access.sh`, `wasp-mfa-deferred.sh`, `wasp-users.sh`, `wp-rotate-secrets.sh`, `wp-links.sh`, `wp-forensics.sh`, `00-wpvm-login-slug.php`, `02-wpvm-login-guard.php`, `03-wpvm-mfa-enforce.php`, `06-wasp-username-privacy.php`, `07-wasp-alerts.php`, `08-wasp-csp-report.php`, `09-wasp-events.php`, `wasp-event.sh`, `wasp-content-scan.php`, `wasp-content-clean.php` |
 | **WASP Recovery** | Backup, restore and integrity: copies that restore, proven by drills, and tooling that is what was signed | `wp-db-backup.sh`, `wasp-offsite-backup.sh`, `wasp-fsfreeze-hook.sh`, `wasp-selftest.sh`, `wasp-verify-integrity.sh` |
 | **WASP Import** | Site migration and inspection: get another site's backup in, and say what is in it before it goes live | `wp-import.sh`, `wasp-wpress-reader.php` |
@@ -384,6 +384,34 @@ actually exited.
 container immediately, taking with it the only record of why. The logs,
 `cscli lapi status` and the exit code are now written to
 `/var/log/wasp-crowdsec-upgrade-failed.log` before the container goes.
+
+### 6.1a The WordPress container has one definition (10.45)
+
+The WordPress container is created in four situations: the install (stage 06),
+the `wp-container` service when no container exists (a reboot after one was
+removed, a database password rotation), `wp-geoip-setup.sh` when it swaps in
+the GeoIP image, and `update.sh` at cutover. Until 10.45 each had its own
+`podman run`, kept in step by hand and by `wp-run-extra.env`, and they drifted.
+The first 10.44 install found two of the results in one afternoon: the
+service's line, written by a heredoc, ended early on every VM with a reverse
+proxy (the remoteip mount brought a doubled backslash), its output went to
+`/dev/null` and OpenRC was told it had worked; once fixed by hand, the rebuilt
+container had the GeoIP image without GeoIP's mounts, so country filtering was
+silently off.
+
+So the list now lives in one script, `wasp-wp-run.sh`, and all four call it.
+It mounts the base set (docroot, logs, `wp-security.conf`, `security.ini`,
+`headers.load`, the 8G `.htaccess`), what the install recorded in
+`/etc/wp-install/wp-run-extra.env`, `remoteip.conf` when a proxy was configured,
+and GeoIP's three mounts only for a `localhost/wordpress-geoip` image — the
+stock image has no `mod_maxminddb`, and loading it there stops Apache. It shows
+podman's error and returns podman's status. `--print` and `--print-mounts` say
+what it would do; `wp-geoip-setup.sh` smoke-tests its image with the same
+mounts. `test/test-wp-run.sh` runs the 10.44 service as it was written on a
+proxied GeoIP VM, shows it failing the way the field did, applies the 10.45
+upgrade step, and checks the rewritten service creates the container with
+every mount and reports a failure; it also fails if any other script grows its
+own `podman run --name wordpress`.
 
 ### 6.2 Trivy stages through the cache directory, not `/tmp`
 

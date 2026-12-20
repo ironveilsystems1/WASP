@@ -33,6 +33,9 @@ if command -v php >/dev/null 2>&1; then
   done
   rm -f /tmp/.mulint.$$
   [ $pf = 0 ] && echo "  php -l: all mu-plugins OK"
+  # 10.47: every shipped PHP file and every PHP test with all error levels on.
+  # php -l above passes a file that is deprecated but still parses.
+  bash test/test-php-compat.sh || rc=1
   if [ -f test/test-mfa-enforcement.php ]; then
     php test/test-mfa-enforcement.php || rc=1
   fi
@@ -110,7 +113,7 @@ if [ -f test/test-menu-guided.py ]; then
 else
   echo "  test-menu-guided.py MISSING"; rc=1
 fi
-for _t in test-vuln-scan.sh test-import-source.sh test-import-findings.sh test-egress-temporary.sh test-egress-reconcile.sh test-threats.sh test-notify.sh test-hive-report.sh test-appsec.sh test-hive-role.sh test-updraft-import.sh test-import-separate-db.sh test-remoteip-fix.sh test-embeds.sh test-headers.sh test-smtp-config.sh test-malware-scan.sh test-malware-accept.sh test-tls-check.sh test-offsite-hypervisor.sh test-boot-wait.sh test-alerts.sh test-verify-integrity.sh test-links.sh test-link-destinations.sh test-triage-core.sh test-trivy-refresh.sh test-downloads-tool.sh test-site-tool.sh test-seo-tool.sh test-firewall-reload.sh test-alpine-image.sh test-update-wp-e2e.sh test-links-wordpress.sh test-mail-wordpress.sh test-users-wordpress.sh test-downloads-wordpress.sh test-site-wordpress.sh test-seo-wordpress.sh test-upgrade.sh test-siem-events.sh test-busybox-run.sh; do
+for _t in test-vuln-scan.sh test-import-source.sh test-import-findings.sh test-egress-temporary.sh test-egress-reconcile.sh test-threats.sh test-notify.sh test-hive-report.sh test-appsec.sh test-hive-role.sh test-updraft-import.sh test-import-separate-db.sh test-remoteip-fix.sh test-embeds.sh test-headers.sh test-smtp-config.sh test-malware-scan.sh test-malware-accept.sh test-tls-check.sh test-offsite-hypervisor.sh test-boot-wait.sh test-alerts.sh test-verify-integrity.sh test-links.sh test-link-destinations.sh test-triage-core.sh test-trivy-refresh.sh test-downloads-tool.sh test-site-tool.sh test-seo-tool.sh test-firewall-reload.sh test-wp-run.sh test-field-fixes.sh test-proxmox-backup.sh test-logo.sh test-alpine-image.sh test-update-wp-e2e.sh test-links-wordpress.sh test-mail-wordpress.sh test-users-wordpress.sh test-downloads-wordpress.sh test-site-wordpress.sh test-seo-wordpress.sh test-upgrade.sh test-upgrade-from-old.sh test-siem-events.sh test-busybox-run.sh; do
   if [ -f "test/${_t}" ]; then
     bash "test/${_t}" || rc=1
   else

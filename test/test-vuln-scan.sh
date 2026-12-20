@@ -29,14 +29,18 @@ mkdir -p "$T/bin" "$T/cache" "$T/etc" "$T/api" "$T/usr"
 
 cat > "$T/bin/curl" <<STUB
 #!/usr/bin/env bash
-url=""; out=/dev/null; hdr=/dev/null
+url=""; out=/dev/null; hdr=/dev/null; auth=""
 while [ \$# -gt 0 ]; do
-  case "\$1" in -o) out="\$2"; shift ;; -D) hdr="\$2"; shift ;; -w|-H|--max-time) shift ;; http*) url="\$1" ;; esac
+  case "\$1" in -o) out="\$2"; shift ;; -D) hdr="\$2"; shift ;; -H) auth="\$2"; shift ;; -w|--max-time) shift ;; http*) url="\$1" ;; esac
   shift
 done
 echo "\$url" >> "$T/requests"
 case "\$url" in
   *wordfence.com*)
+    # Which token asked for which feed (10.46), and a token-specific answer.
+    tok=\${auth#Authorization: Bearer }
+    echo "\${url##*/} \$tok" >> "$T/auth"
+    [ -f "$T/wf-code-\$tok" ] && { printf '%s' "\$(cat "$T/wf-code-\$tok")"; exit 0; }
     [ -f "$T/wf.json" ] || { printf 000; exit 7; }
     cp "$T/wf.json" "\$out"; printf 200; exit 0 ;;
   *cisa.gov*)
@@ -100,7 +104,7 @@ _scan() { PATH="$T/bin:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" WASP_EVENT="$
           WASP_EVENT_LOG="$T/events.log" WASP_EVENT_OWNER="$(id -u):$(id -g)" WASP_VARS="$T/none" \
           ${WASP_TEST_SH:-sh} "$T/wp-plugins.sh" vulns "$@" 2>&1; }
 _cron() { PATH="$T/bin:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" ${WASP_TEST_SH:-sh} "$T/cron.sh" 2>&1; }
-_reset() { rm -rf "$T/cache"/* "$T/cache"/.[a-z]* "$T/wf.json" "$T/kev.json" "$T/api"/* "$T/plugin-updates.csv" "$T/theme-updates.csv"; : > "$T/requests"; : > "$T/notify"; : > "$T/sleeps"; rm -f "$T/syslog" "$T/etc/vuln-sources.conf"; }
+_reset() { rm -rf "$T/cache"/* "$T/cache"/.[a-z]* "$T/wf.json" "$T/kev.json" "$T/api"/* "$T/plugin-updates.csv" "$T/theme-updates.csv" "$T"/wf-code-*; : > "$T/requests"; : > "$T/notify"; : > "$T/sleeps"; : > "$T/auth"; rm -f "$T/syslog" "$T/etc/vuln-sources.conf"; }
 _conf() { printf '%s\n' "$@" > "$T/etc/vuln-sources.conf"; }
 wf() { printf '%s' "$1" > "$T/wf.json"; }
 
@@ -464,6 +468,77 @@ grep -q cisa.gov "$T/requests" && _f "KEV=0" "fetched anyway" || _p "KEV=0: the 
 _hasnt "and nothing is marked" "$o" "ACTIVELY EXPLOITED"
 o=$(PATH="$T/bin:$PATH" ${WASP_TEST_SH:-sh} "$T/wp-plugins.sh" vuln-source kev on 2>&1)
 grep -q '^KEV=1$' "$T/etc/vuln-sources.conf" && ! grep -q '^KEV=0$' "$T/etc/vuln-sources.conf" && _p "vuln-source kev on|off sets it" || _f "vuln-source" "$o"
+
+echo ""
+echo "── A second Wordfence token for the production feed (10.46)"
+_reset; _conf 'WORDFENCE_API_KEY=first' 'WORDFENCE_API_KEY_2=second' 'WORDFENCE_FEED=both' 'WPVULNERABILITY=0' 'KEV=0'; wf '{}'
+o=$(_scan)
+grep -qx 'scanner first' "$T/auth" && grep -qx 'production second' "$T/auth" && [ "$(grep -c . "$T/auth")" = 2 ] \
+  && _p "both feeds: scanner with the first token, production with the second" || _f "tokens" "$(cat "$T/auth")"
+! grep -qx 60 "$T/sleeps" && _p "...and no 60s wait between them" || _f "no wait" "$(cat "$T/sleeps")"
+_has "the fetch says which token" "$o" "production feed (second token)"
+_reset; _conf 'WORDFENCE_API_KEY=first' 'WORDFENCE_API_KEY_2=second' 'WORDFENCE_FEED=both' 'WPVULNERABILITY=0' 'KEV=0'; wf '{}'
+printf 429 > "$T/wf-code-first"
+o=$(_scan)
+grep -qx 'production second' "$T/auth" && [ -f "$T/cache/wordfence-production.json" ] \
+  && _p "the first token refused (429): the production feed still comes, with the second" || _f "429 first" "$(cat "$T/auth") :: $o"
+_hasnt "...and the old 'skipping the production feed' is not said" "$o" "Skipping the production feed"
+_reset; _conf 'WORDFENCE_API_KEY=first' 'WORDFENCE_API_KEY_2=second' 'WORDFENCE_FEED=both' 'WPVULNERABILITY=0' 'KEV=0'; wf '{}'
+printf 401 > "$T/wf-code-second"
+o=$(_scan)
+_has "the second token rejected: said, by name" "$o" "rejected the second token (HTTP 401)"
+_has "...with how to replace or remove it" "$o" "set-key wordfence2 <token>"
+grep -qx 'production first' "$T/auth" && grep -qx 60 "$T/sleeps" && [ -f "$T/cache/wordfence-production.json" ] \
+  && _p "...and the production feed is fetched with the first token after 60s, as before" || _f "fallback" "$(cat "$T/auth") :: $(cat "$T/sleeps")"
+_reset; _conf 'WORDFENCE_API_KEY=first' 'WORDFENCE_FEED=both' 'WPVULNERABILITY=0' 'KEV=0'; wf '{}'
+o=$(_scan)
+grep -qx 'production first' "$T/auth" && grep -qx 60 "$T/sleeps" && _p "no second token: both with the first, 60s apart, unchanged" || _f "one token" "$(cat "$T/auth")"
+_reset; _conf 'WORDFENCE_API_KEY=first' 'WORDFENCE_API_KEY_2=second' 'WORDFENCE_FEED=scanner' 'WPVULNERABILITY=0' 'KEV=0'; wf '{}'
+o=$(_scan)
+[ "$(cat "$T/auth")" = 'scanner first' ] && _p "feed scanner: the second token is not used" || _f "scanner only" "$(cat "$T/auth")"
+_sk() { PATH="$T/bin:$PATH" ${WASP_TEST_SH:-sh} "$T/wp-plugins.sh" "$@" 2>&1; }
+_reset; _conf 'WORDFENCE_API_KEY=first' 'WORDFENCE_FEED=both'
+o=$(_sk set-key wordfence2 second)
+grep -qx 'WORDFENCE_API_KEY_2=second' "$T/etc/vuln-sources.conf" && [ "$(stat -c %a "$T/etc/vuln-sources.conf")" = 600 ] \
+  && _p "set-key wordfence2 stores it (0600)" || _f "set-key" "$o"
+o=$(_sk set-key wordfence2 first); rc=$?
+[ "$rc" != 0 ] && printf '%s' "$o" | grep -q 'That is the first token' && _p "the first token again: refused" || _f "same token" "rc=$rc $o"
+o=$(_sk set-key wordfence2 'bad token'); rc=$?
+[ "$rc" != 0 ] && _p "a value with spaces: refused" || _f "bad" "$o"
+o=$(_sk vuln-sources)
+_has "vuln-sources shows it in use" "$o" "set — fetches the production feed"
+o=$(_sk set-key wordfence2 none)
+! grep -q 'WORDFENCE_API_KEY_2' "$T/etc/vuln-sources.conf" && grep -q 'WORDFENCE_API_KEY=first' "$T/etc/vuln-sources.conf" \
+  && _p "set-key wordfence2 none removes only it" || _f "none" "$o"
+_conf 'WORDFENCE_API_KEY=first' 'WORDFENCE_FEED=scanner'
+o=$(_sk set-key wordfence2 second)
+_has "set on a VM whose feed is not 'both': it says the token is unused" "$o" "used only with 'both'"
+
+# The installer's questions, run with scripted answers.
+awk '/^WORDFENCE_FEED="scanner"$/ {p=1} p {print} p && /^  msg_warn "  Add later:  wp-plugins.sh set-key wordfence <token>"$/ {getline; print; exit}' \
+  "$REPO/lib/01-interactive-setup.sh" > "$T/wfq.sh"
+_wfq() { printf "$1" | bash -c 'msg_ok() { echo "OK: $*"; }; msg_warn() { echo "WARN: $*"; }; _sec_note() { :; }; _sec_head() { :; }
+  BLD=; CL=; YW=; . "$1"; echo "K1=$WORDFENCE_API_KEY K2=$WORDFENCE_API_KEY_2 FEED=$WORDFENCE_FEED"' _ "$T/wfq.sh" 2>&1; }
+o=$(_wfq 'first\n3\n\n')
+_has "install, feed 'both', Enter: the primary token for both feeds (the default)" "$o" "K1=first K2= FEED=both"
+_has "...said so, with the 429 note as before" "$o" "One Wordfence token fetches both feeds"
+_has "...(the note)" "$o" "may report 429"
+o=$(_wfq 'first\n3\n1\n')
+_has "...1: the primary for both" "$o" "K1=first K2= FEED=both"
+o=$(_wfq 'first\n3\n2\nsecond\n')
+_has "...2: two separate tokens, the second kept" "$o" "K1=first K2=second FEED=both"
+_has "...and said" "$o" "Two Wordfence tokens"
+o=$(_wfq 'first\n3\n2\n\n')
+_has "...2 with no second token entered: the primary for both, said" "$o" "No second token entered"
+o=$(_wfq 'first\n3\n2\nfirst\n')
+_has "...2 with the first token again: ignored" "$o" "K1=first K2= FEED=both"
+o=$(_wfq 'first\n1\n')
+_has "feed 'scanner': the question is not asked" "$o" "K1=first K2= FEED=scanner"
+case "$o" in *"Tokens?"*) _f "scanner asked about tokens" "$o" ;; *) _p "...(no token question)" ;; esac
+grep -q '^WORDFENCE_API_KEY_2=\$(_vars_q' "$REPO/lib/06-vars-and-payload-inject.sh" \
+  && grep -q "printf 'WORDFENCE_API_KEY_2=%s" "$REPO/payload/stages/08-update-tooling.sh" \
+  && grep -q 'WORDFENCE_API_KEY WORDFENCE_API_KEY_2' "$REPO/payload/bin/wasp-capture.sh" \
+  && _p "it reaches the VM (vars.sh), is stored in vuln-sources.conf, and is redacted from captures" || _f "wiring" ""
 
 echo ""
 printf '  passed %d   failed %d\n' "$PASS" "$FAIL"

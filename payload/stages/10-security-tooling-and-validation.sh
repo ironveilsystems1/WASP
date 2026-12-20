@@ -225,7 +225,9 @@ fi
 # After enrolment: visit https://app.crowdsec.net → Accept the engine.
 # Then restart CrowdSec: podman restart crowdsec
 # ════════════════════════════════════════════════════════════════════════════
+CS_ENROLLED=0
 if [ -n "${CROWDSEC_ENROLL_KEY}" ]; then
+  CS_ENROLL_TRIED=1
   ts "CrowdSec console auto-enrolment"
   CS_NAME=$(hostname 2>/dev/null || echo "wordpress-vm")
   if PRUN exec crowdsec cscli console enroll \
@@ -234,6 +236,7 @@ if [ -n "${CROWDSEC_ENROLL_KEY}" ]; then
        "${CROWDSEC_ENROLL_KEY}" 2>/dev/null; then
     ok "CrowdSec enrolled as '${CS_NAME}' — accept it at https://app.crowdsec.net"
     ok "  Then restart: podman restart crowdsec"
+    CS_ENROLLED=1
   else
     warn "CrowdSec enrolment failed — check key at app.crowdsec.net"
     warn "  Manual: podman exec crowdsec cscli console enroll <key>"
@@ -424,6 +427,21 @@ echo "    still there after five."
 echo ""
 
 
+# ── Backed up by Proxmox (10.45) ─────────────────────────────────────────────
+# The installer put this VM in the Proxmox backup job chosen at the questions
+# (PVE_BACKUP_JOB). Recorded here, so the guest agent tells the VM about each
+# backup and its checks show the last one, rather than "Off-VM backup is not
+# configured" until someone runs this by hand.
+if [ -n "${PVE_BACKUP_JOB:-}" ] && [ -x /usr/local/bin/wasp-offsite-backup.sh ]; then
+  ts "Recording the Proxmox backup job"
+  if /usr/local/bin/wasp-offsite-backup.sh proxmox "${PVE_BACKUP_NOTE:-Proxmox job ${PVE_BACKUP_JOB}}" \
+       --offsite "${PVE_BACKUP_OFFSITE:-no}" --hours "${PVE_BACKUP_HOURS:-36}" </dev/null; then
+    ok "Backed up by Proxmox job ${PVE_BACKUP_JOB}: the VM notes each backup (first one: the job's next run)"
+  else
+    warn "Could not record the Proxmox backup job — set it later: doas wasp-offsite-backup.sh proxmox"
+  fi
+fi
+
 ts "Running post-install validation"
 
 PASS=0; FAIL=0
@@ -477,13 +495,17 @@ check "MariaDB full health (query + InnoDB)" "$_MARIADB_FULL_CHECK"
 _WP_FULL_CHECK=$([ -x /usr/local/bin/wp-health-check.sh ] && /usr/local/bin/wp-health-check.sh wordpress 80 >/dev/null 2>&1 && echo ok || echo fail)
 check "WordPress full health (HTTP+PHP+DB)" "$_WP_FULL_CHECK"
 
-# Port 80 listening — ss (iproute2) isn't installed on stock Alpine and this
-# script never adds it, so this always read "0" regardless of real state.
-# Busybox's netstat ships by default and is a drop-in replacement here.
-check "Port 80 listening"   "$(netstat -tlnp 2>/dev/null | grep -c ':80 ' | tr -d ' ')" "1"
+# Port 80 published to WordPress. This asked netstat for a listener on :80,
+# which Podman 5 had (its port-reservation process). Podman 6 forwards
+# published ports in nftables alone, with no process holding the port, so on
+# Alpine 3.25 the check failed on every healthy install (10.45). Podman is
+# asked instead; the HTTP checks below and above prove the site answers.
+_p80=$(podman port wordpress 80/tcp 2>/dev/null | grep -c ':80$' | tr -d ' ')
+[ "${_p80:-0}" -ge 1 ] 2>/dev/null && _p80=1
+check "Port 80 published to WordPress"   "${_p80:-0}" "1"
 
 # WordPress HTTP response (should be 302 redirect to /wp-admin/install.php)
-HTTP_CODE=$(podman exec --user www-data wordpress php -r   'error_reporting(0);$r=@file_get_contents("http://127.0.0.1/",false,stream_context_create(["http"=>["timeout"=>5,"method"=>"GET","ignore_errors"=>true]]));$code=preg_match("/HTTP\/[0-9.]+ ([0-9]+)/",$http_response_header[0]??"",$m)?$m[1]:"0";echo($code>=200&&$code<500)?"ok":"fail:".$code;'   2>/dev/null || echo "skip")
+HTTP_CODE=$(podman exec --user www-data wordpress php -r   'error_reporting(0);$r=@file_get_contents("http://127.0.0.1/",false,stream_context_create(["http"=>["timeout"=>5,"method"=>"GET","ignore_errors"=>true]]));$hdr=function_exists("http_get_last_response_headers")?(http_get_last_response_headers()?:[]):($http_response_header??[]);$code=preg_match("/HTTP\/[0-9.]+ ([0-9]+)/",$hdr[0]??"",$m)?$m[1]:"0";echo($code>=200&&$code<500)?"ok":"fail:".$code;'   2>/dev/null || echo "skip")
 [ "$HTTP_CODE" = "skip" ] && ok "  SKIP  WordPress HTTP check (PHP network unavailable)"   || check "WordPress HTTP response (non-error)" "$HTTP_CODE"
 
 # uploads directory writable by www-data
@@ -498,8 +520,17 @@ check "Uploads dir writable (www-data)" "$UPLOADS_CHECK"
 # nftables loaded
 check "nftables active"   "$(nft list tables 2>/dev/null | grep -c filter | tr -d ' ')" "1"
 
-# CrowdSec bouncer connected
-check "CS firewall bouncer"   "$(rc-service cs-firewall-bouncer status 2>/dev/null | grep -c started | tr -d ' ')" "1"
+# CrowdSec bouncer connected -- where there is one. With CrowdSec enforcement
+# upstream (the reverse proxy's bouncer bans; this VM is an agent) no local
+# bouncer is installed, by design, and validate-wordpress.sh says so. Stage 10
+# asked for it on every VM and failed every upstream install (10.45).
+case "${CS_ENFORCEMENT:-local}" in
+  upstream)
+    _bn=$(rc-service cs-firewall-bouncer status 2>/dev/null | grep -c started | tr -d ' ')
+    check "No local CS firewall bouncer (enforcement upstream)"   "${_bn:-0}" "0" ;;
+  *)
+    check "CS firewall bouncer"   "$(rc-service cs-firewall-bouncer status 2>/dev/null | grep -c started | tr -d ' ')" "1" ;;
+esac
 
 # 8G firewall .htaccess present
 _8g=0
@@ -572,9 +603,14 @@ touch /var/log/wp-install.done
 # Retry IP detection — filter out Podman bridges (10.89.x.x) and loopback.
 # hostname -I can be empty briefly while DHCP completes, or contain only
 # a wp-front/wp-db gateway address which is useless as a published address.
-IP=""
+# 10.45: BusyBox's hostname has no -I, so on Alpine this always came back empty
+# and the banner printed the placeholder "<run: ip addr show eth0 | grep inet>".
+# The static address entered at install is used when there is one; otherwise
+# eth0's address, from ip(8).
+IP="${VM_STATIC_IP:-}"
 for _ip_try in $(seq 1 12); do
-  IP=$(hostname -I 2>/dev/null | tr ' ' '\n' \
+  [ -n "$IP" ] && break
+  IP=$(ip -4 -o addr show dev eth0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 \
     | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' \
     | grep -v '^10\.89\.' \
     | grep -v '^127\.' \
@@ -582,30 +618,37 @@ for _ip_try in $(seq 1 12); do
   [ -n "$IP" ] && break
   sleep 5
 done
-IP="${IP:-<run: ip addr show eth0 | grep inet>}"
+IP="${IP:-this-vm}"
+# The site itself, when it has a domain: that is the address an operator uses
+# (through the reverse proxy), not the VM's own.
+if [ -n "${WP_DOMAIN:-}" ]; then SITE="https://${WP_DOMAIN}"; else SITE="http://${IP}"; fi
 
 # Build ongoing login/admin URLs from custom slug if configured.
 # IMPORTANT: WordPress setup (/wp-admin/install.php) is ALWAYS at the
 # default path regardless of custom slug. The slug only applies AFTER
 # setup completes — for day-to-day login and admin access.
 if [ -n "${WP_ADMIN_SLUG}" ]; then
-  LOGIN_URL="http://${IP}/${WP_ADMIN_SLUG}"
-  ADMIN_URL="http://${IP}/${WP_ADMIN_SLUG}/"
+  LOGIN_URL="${SITE}/${WP_ADMIN_SLUG}"
+  ADMIN_URL="${SITE}/${WP_ADMIN_SLUG}/"
 else
-  LOGIN_URL="http://${IP}/wp-login.php"
-  ADMIN_URL="http://${IP}/wp-admin/"
+  LOGIN_URL="${SITE}/wp-login.php"
+  ADMIN_URL="${SITE}/wp-admin/"
 fi
 
 echo ""
+# Content lines have a left border only (10.45): the right border was padded
+# by hand and drifted wherever a value (an image tag, the site address, a
+# multi-byte character) had a different width, so the box printed ragged.
 echo "╔════════════════════════════════════════════════════════════╗"
-echo "║       WordPress VM Setup Complete!                         ║"
+echo "║       WordPress VM Setup Complete!"
 echo "╠════════════════════════════════════════════════════════════╣"
-echo "║  ★  STEP 1 — MUST DO FIRST (standard WP setup URL):       ║"
-echo "║     http://${IP}/wp-admin/install.php"
-echo "║     ^ This URL is ALWAYS /wp-admin/install.php             ║"
-echo "║     ^ Do NOT try /slug/install.php — that will 404         ║"
+echo "║  ★  STEP 1 — MUST DO FIRST (standard WP setup URL):"
+echo "║     ${SITE}/wp-admin/install.php"
+[ -n "${WP_DOMAIN:-}" ] && echo "║     (VM address: ${IP})"
+echo "║     ^ This URL is ALWAYS /wp-admin/install.php"
+echo "║     ^ Do NOT try /slug/install.php — that will 404"
 echo "╠════════════════════════════════════════════════════════════╣"
-echo "║  ★  STEP 2 — After setup, use your custom slug:           ║"
+echo "║  ★  STEP 2 — After setup, use your custom slug:"
 echo "║     Login : ${LOGIN_URL}"
 echo "║     Admin : ${ADMIN_URL}"
 echo "║  WP         : ${WP_IMAGE}"
@@ -614,23 +657,23 @@ echo "║  CrowdSec   : ${CROWDSEC_IMAGE}"
 echo "║  Digest pin : ${DIGEST_PIN_SUMMARY:-disabled}$([ "${DIGEST_PIN_COUNT:-0}" != "3" ] && [ "${DIGEST_PIN_SUMMARY:-}" != "disabled" ] && echo " — see ${DIGEST_PIN_LOG}")"
 echo "║  Kernel     : $(uname -r)"
 echo "╠════════════════════════════════════════════════════════════╣"
-echo "║  Credentials  : /root/.wp-credentials (chmod 600)        ║"
+echo "║  Credentials  : /root/.wp-credentials (chmod 600)"
 if [ "${ADMIN_USER_CREATED:-0}" = "1" ]; then
-echo "║  Admin login  : /root/.wp-admin-credentials (chmod 600)  ║"
+echo "║  Admin login  : /root/.wp-admin-credentials (chmod 600)"
 fi
-echo "║  Env file     : /etc/wordpress/env    (chmod 600)        ║"
-echo "║  DB backups   : /root/wp-db-backups/ (daily, 7-day keep)║"
+echo "║  Env file     : /etc/wordpress/env    (chmod 600)"
+echo "║  DB backups   : /root/wp-db-backups/ (daily, 7-day keep)"
 echo "╠════════════════════════════════════════════════════════════╣"
-echo "║  Security layers active:                                  ║"
-echo "║   L1  nftables       default-deny + wp-front/wp-db rules ║"
-echo "║   L2  Apache         ADMIN_CIDR + custom slug + 8G WAF   ║"
+echo "║  Security layers active:"
+echo "║   L1  nftables       default-deny + wp-front/wp-db rules"
+echo "║   L2  Apache         ADMIN_CIDR + custom slug + 8G WAF"
 if [ "${APPSEC_MODE:-off}" = "light" ]; then
-echo "║   L3  CrowdSec       logs + AppSec request inspection    ║"
+echo "║   L3  CrowdSec       logs + AppSec request inspection"
 else
-echo "║   L3  CrowdSec       logs: apache2 + wordpress (no WAF)  ║"
+echo "║   L3  CrowdSec       logs: apache2 + wordpress (no WAF)"
 fi
-echo "║   L4  Podman         cap-drop ALL, static IPs, DB=internal║"
-echo "║   L5  Kernel         rp_filter=2, syncookies, ip_forward ║"
+echo "║   L4  Podman         cap-drop ALL, static IPs, DB=internal"
+echo "║   L5  Kernel         rp_filter=2, syncookies, ip_forward"
 if [ "${ADMIN_USER_CREATED:-0}" = "1" ]; then
 echo "║   L6  SSH            root login disabled — admin: ${ADMIN_USER} (doas for root)"
 else
@@ -640,13 +683,22 @@ echo "║                      hand: adduser, addgroup <user> wheel,"
 echo "║                      apk add doas, permit persist :wheel"
 fi
 echo "╠════════════════════════════════════════════════════════════╣"
-echo "║  Tooling:                                                 ║"
-echo "║   update.sh status    — check + update all components    ║"
-echo "║   update.sh trivy     — scan running containers for CVEs ║"
-echo "║   wp-hardening.sh     — toggle security features         ║"
-echo "║   validate-wordpress.sh — health check all layers        ║"
-echo "║   wp-hardening.sh lynis — run Lynis security audit       ║"
+echo "║  Tooling:"
+echo "║   update.sh status    — check + update all components"
+echo "║   update.sh trivy     — scan running containers for CVEs"
+echo "║   wp-hardening.sh     — toggle security features"
+echo "║   validate-wordpress.sh — health check all layers"
+echo "║   wp-hardening.sh lynis — run Lynis security audit"
 echo "╠════════════════════════════════════════════════════════════╣"
-[ -n "${CROWDSEC_ENROLL_KEY}" ]   && echo "║  CrowdSec: ENROLLED — accept at https://app.crowdsec.net ║"   || echo "║  CrowdSec: podman exec crowdsec cscli console enroll <k> ║"
-echo "║  SSL: put behind NPM  OR  apk add certbot certbot-apache  ║"
+# 10.45: from what enrolment did, not from whether a key was given -- the
+# first 10.44 install said ENROLLED over a failed enrolment.
+if [ "${CS_ENROLLED:-0}" = 1 ]; then
+echo "║  CrowdSec: ENROLLED — accept at https://app.crowdsec.net"
+elif [ "${CS_ENROLL_TRIED:-0}" = 1 ]; then
+echo "║  CrowdSec: enrolment FAILED — new key from the console:"
+echo "║    doas podman exec crowdsec cscli console enroll <key>"
+else
+echo "║  CrowdSec: podman exec crowdsec cscli console enroll <k>"
+fi
+echo "║  SSL: put behind NPM  OR  apk add certbot certbot-apache"
 echo "╚════════════════════════════════════════════════════════════╝"

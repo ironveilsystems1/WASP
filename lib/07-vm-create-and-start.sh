@@ -19,6 +19,20 @@ for s in cloud-init-local cloud-init cloud-config cloud-final; do
   rm -f "$MNT/etc/runlevels/"{default,boot,sysinit}"/$s" 2>/dev/null || true
 done
 
+# ─ Root filesystem modes (10.45) ──────────────────────────────────────────────
+# Everything above ran under install.sh's umask 027. The files lib/05 writes
+# for the guest's own use are set to the modes a distribution ships, and the
+# result is checked: on the first 10.44 install /etc was 0750 and /etc/passwd
+# 0640, so no user but root could resolve a name ("scp: unknown user 1000").
+for _f in etc/hostname etc/hosts etc/resolv.conf etc/network/interfaces; do
+  [[ -f "$MNT/$_f" ]] && chmod 644 "$MNT/$_f"
+done
+if ! _modes=$(wasp_alpine_root_modes_ok "$MNT"); then
+  msg_error "The VM's root filesystem has modes ordinary users cannot read; the VM would not work as built:
+${_modes}"
+fi
+msg_ok "Root filesystem modes: /etc and the account files readable, as Alpine ships them"
+
 # ─ Unmount ────────────────────────────────────────────────────────────────────
 # /proc and /dev were bind-mounted much earlier (right after the root
 # password block) for the combined admin-account/doas/QEMU-agent chroot —
@@ -221,6 +235,20 @@ msg_ok "Disk imported"
 qm set "$VMID" --scsi0 "$DISK_OPTS" --boot order=scsi0 --serial0 socket 1>/dev/null
 msg_ok "Disk attached"
 
+# ── Proxmox backup job (10.45) ────────────────────────────────────────────────
+# The job chosen at the questions. The VM is in the job from its first night;
+# the VM itself records each backup through the guest agent (vars.sh carries
+# PVE_BACKUP_* to stage 10, which runs wasp-offsite-backup.sh proxmox).
+if [[ -n "${PVE_BACKUP_JOB:-}" ]]; then
+  _pvr=0; _pvo=$(wasp_pve_backup_add "$PVE_BACKUP_JOB" "$VMID") || _pvr=$?
+  case "$_pvr" in
+    0) msg_ok "Backup: ${_pvo}" ;;
+    2) msg_warn "Backup: ${_pvo}" ;;
+    *) msg_warn "Backup: ${_pvo}. Add VM ${VMID} to a job by hand: Datacenter > Backup." ;;
+  esac
+  unset _pvo _pvr
+fi
+
 # ── Start VM ──────────────────────────────────────────────────────────────────
 qm start "$VMID"
 msg_ok "VM ${VMID} started"
@@ -294,6 +322,8 @@ if [[ "${WASP_ROLE:-wordpress}" == "hive" ]]; then
   echo   "  ╚══════════════════════════════════════════════════════════════╝"
   printf "${CL}"
   echo ""
+  wasp_support_links
+  echo ""
   return 0
 fi
 printf "${GN}${BLD}"
@@ -359,5 +389,7 @@ echo   "  ╠══════════════════════�
   echo   "  ║  When done: http://<VM-IP>/wp-admin/install.php            ║"
 echo   "  ╚══════════════════════════════════════════════════════════════╝"
 printf "${CL}"
+echo ""
+wasp_support_links
 echo ""
 

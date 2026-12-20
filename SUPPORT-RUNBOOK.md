@@ -226,6 +226,55 @@ readiness wait in the service should cover this — if it is not, the wait may
 have been bypassed by a manual `podman start`); a corrupted image after an
 interrupted pull (`update.sh versions`, then re-pull the pinned tag).
 
+### The WordPress container is gone, or will not come back
+
+Something removed it (a database password rotation recreates it, so does
+`podman rm`), and the service is what makes it again:
+
+```sh
+doas rc-service wp-container start      # "already started"? doas rc-service wp-container zap, then start
+doas podman ps -a --format '{{.Names}}  {{.Status}}'
+doas wp-health-check.sh wordpress 80
+```
+
+Since 10.45 every path that creates this container — the installer, the
+`wp-container` service, `wp-geoip-setup.sh` and `update.sh` — goes through one
+script, `wasp-wp-run.sh`. It holds the one list of what the container mounts
+(the docroot, the logs, the Apache and PHP hardening, the 8G `.htaccess`, the
+proxy's `remoteip.conf` when there is one, GeoIP's module and database when the
+image is the GeoIP build, and what the install recorded in
+`/etc/wp-install/wp-run-extra.env`), shows podman's own error when it fails,
+and returns podman's exit status, so OpenRC is told. Before 10.45 each path had
+its own copy: on the first 10.44 install the service's copy ended early on
+every VM with a reverse proxy (a doubled backslash), reported success anyway,
+and once fixed by hand came back without GeoIP's mounts. To see the line it
+runs, or what it would mount:
+
+```sh
+doas wasp-wp-run.sh --image "$(doas podman inspect wordpress --format '{{.Config.Image}}' 2>/dev/null || echo IMAGE)" --print
+doas wasp-wp-run.sh --image localhost/wordpress-geoip:7.2-php8.5-apache --print-mounts
+```
+
+A VM older than 10.45 gets the service rewritten by its upgrade
+(`/etc/init.d/wp-container.bak-10.45` keeps the old one). Until then, check it
+before rotating anything: `doas grep -c 'htaccess:rw\\\\$' /etc/init.d/wp-container`
+prints 1 on a VM that has the doubled backslash.
+
+### wp-cli by hand
+
+```sh
+doas wasp-wp plugin list
+doas wasp-wp option get blogname
+doas wasp-wp db query "SELECT COUNT(*) FROM wp_posts"     # the table prefix is the VM's own
+```
+
+`wasp-wp` (10.45) runs wp-cli in its own container — it is not in the WordPress
+image — as the web server's user, with the site's database login and WASP's
+settings mounted read-only, so the must-use plugins behave as they do for the
+site. Each run is recorded in the security event log with the command and
+subcommand only, never the arguments. Use the tools for what they cover:
+updates through `wp-plugins.sh`, accounts through `wasp-users.sh`.
+
 ### `--check` stays CRITICAL after the obvious fixes
 
 Walk the four things it checks, by hand:
@@ -331,6 +380,7 @@ wasp-users.sh list              # every administrator and their two-factor state
 | "Too many failed attempts" | `wasp-users.sh unlock bob` | Clears the site's lockout for each address it came from, and the Two Factor plugin's wrong-code delay. Says if CrowdSec is also banning the address |
 | "Two-factor authentication is required" | `wasp-users.sh mfa-grace bob` | Gives them the usual number of days from now (or `mfa-grace bob 3`, up to 30), with the exact deadline to tell them |
 | Lost or wiped phone, no backup codes | `wasp-users.sh mfa-reset bob` | Removes the authenticator, its secret and the backup codes, signs them out, and starts a fresh setup window |
+| A new person needs an account | `wasp-users.sh add jo jo@example.com` | Makes the account (administrator unless `--role editor` and so on) with a random password nobody knows, and shows you a one-time link for them to set their own. Asks you to type the login back first |
 
 `<who>` can be a login, an email address or a user ID. Leave it out and you pick
 from a list; part of a name lists the matches. For an administrator each command
@@ -369,14 +419,14 @@ wp-cli container, which shares the site's network and environment:
 # On the VM console (qm terminal <VMID>), as root:
 wp-plugins.sh doctor    # confirm wp-cli can reach the site first
 
-# A small wrapper, so the rest of this section stays readable:
-wpcli() {
-  podman run --rm --network container:wordpress --user 33:33 \
-    --env-file /etc/wordpress/wp.env -e WORDPRESS_DB_HOST=mariadb:3306 \
-    -v /home/wpuser/wp/html:/var/www/html \
-    "$(sed -n 's/^WPCLI_IMAGE=//p' /etc/wp-install/pinned.env | tr -d '"')" \
-    wp --path=/var/www/html "$@"
-}
+# wasp-wp (10.45) is wp-cli against this site. On a VM older than 10.45, the
+# same as a function:
+#   wpcli() { podman run --rm --network container:wordpress --user 33:33 \
+#     --env-file /etc/wordpress/wp.env -e WORDPRESS_DB_HOST=mariadb:3306 \
+#     -v /home/wpuser/wp/html:/var/www/html \
+#     "$(sed -n 's/^WPCLI_IMAGE=//p' /etc/wp-install/pinned.env | tr -d '"')" \
+#     wp --path=/var/www/html "$@"; }
+alias wpcli=wasp-wp
 
 # Remove the user's two-factor providers. Replace <login> with their username.
 wpcli user meta delete <login> _two_factor_enabled_providers

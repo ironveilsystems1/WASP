@@ -96,6 +96,10 @@ if [ -n "${WORDFENCE_API_KEY:-}" ]; then
   # Feed choice lives beside the token: both are read by the same code, and
   # splitting them would create a second place to look when scanning misbehaves.
   printf 'WORDFENCE_FEED=%s\n' "${WORDFENCE_FEED:-scanner}" >> /etc/wp-install/vuln-sources.conf
+  # 10.46: the optional second token, for the production feed when the feed
+  # is 'both'. Beside the first, in the same 0600 file, for the same reason.
+  [ -n "${WORDFENCE_API_KEY_2:-}" ] && \
+    printf 'WORDFENCE_API_KEY_2=%s\n' "$WORDFENCE_API_KEY_2" >> /etc/wp-install/vuln-sources.conf
   chmod 600 /etc/wp-install/vuln-sources.conf
   ok "Wordfence token stored (0600) — daily vulnerability scans active"
 else
@@ -170,6 +174,8 @@ install -m 0755 "${PAYLOAD_DIR}/bin/wp-forensics.sh" /usr/local/bin/wp-forensics
 # 10.33: helping someone back in (passwords, lockouts, two-factor), and the
 # guest-agent hook that lets the VM see each Proxmox backup of itself.
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-users.sh" /usr/local/bin/wasp-users.sh
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-wp.sh" /usr/local/bin/wasp-wp.sh
+ok "wasp-wp.sh installed — wp-cli against this site: wasp-wp <command>"
 # 10.37: files the site hands out through a form (05-wasp-contact.php 1.1).
 install -m 0755 "${PAYLOAD_DIR}/bin/wp-downloads.sh" /usr/local/bin/wp-downloads.sh
 # 10.38: comments, WebP, the maintenance page and Umami (10-wasp-site.php).

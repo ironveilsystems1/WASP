@@ -149,7 +149,7 @@ existing clones keep working, but new installs should use the current URL rather
 than rely on a redirect that is a courtesy and not a guarantee.
 
 **There is one version number.** `WASP_RELEASE` and `WASP_VERSION` carry the
-same value — currently `10.44` — and both exist only because the codebase
+same value — currently `10.48` — and both exist only because the codebase
 references each. It appears in the install banner and in
 `/etc/wp-install/vars.sh`, and it is what you quote on a change ticket.
 
@@ -976,9 +976,9 @@ Each email says what happened, to which account, who did it and from which addre
 - An administrator's sign-ins are remembered per address, so day-to-day sign-ins from your usual places are silent.
 - If one event is noise for a site, for example `code_change` where a developer updates plugins daily, turn just that one off.
 
-**What is not emailed.** Changes made with WASP's own tools on the VM run wp-cli in a container that does not mount the private directory. That is you at the console, so it is not reported back to you.
+**What is not emailed.** Changes made with WASP's own tools on the VM run wp-cli in a container that does not mount the private directory. That is you at the console, so it is not reported back to you. `wasp-wp` (wp-cli by hand, 10.45) does mount it, so what you change with it is emailed like any other change: a hand edit is the kind worth a record.
 
-Alerts are set up at install from the **operator alert email**. With no address given, nothing is written and `validate-wordpress.sh` warns. Set it up later with `doas wasp-alerts.sh setup you@example.com`. The menu has them under Diagnostics → 9–11.
+Alerts are set up at install from the **operator alert email**, and the install summary says who will get them (10.45). With no address given, the mail relay's login is used, unless it is an address on the site's own domain: that is the site's sending mailbox, not the operator, and on the first 10.44 install every alert went to the client's domain that way. With neither, nothing is written and `validate-wordpress.sh` warns. Set it up later with `doas wasp-alerts.sh setup you@example.com`, or change it with `doas wasp-alerts.sh to you@example.com`. The menu has them under Diagnostics → 9–11.
 
 ## Choosing a DNS resolver
 
@@ -2375,6 +2375,7 @@ and skips that step. Either way this is what actually gets used:
 │   ├── 06-vars-and-payload-inject.sh # vars.sh, stages payload/ onto the disk, first-boot launcher
 │   ├── 07-vm-create-and-start.sh     # qm create/importdisk/start, waits for an IP, prints the summary
 │   ├── alpine-image.sh          # builds the VM's disk image from Alpine's packages (10.43)
+│   ├── logo.sh                  # the WASP seal and wordmark the installer opens with (10.48)
 │   └── vendor/                  # alpine-make-vm-image, pinned and unchanged (see its README)
 ├── payload/                    # copied onto the VM disk; the in-VM installer reads from here
 │   ├── install-wordpress.sh     # in-VM installer entry point (Stage 2 dispatcher)
@@ -2393,7 +2394,7 @@ and skips that step. Either way this is what actually gets used:
 ├── test/
 │   ├── test-wordpress-vm.sh     # integration test harness (see test/README.md)
 │   └── README.md
-├── .github/workflows/checks.yml # CI: the full suite, real WordPress, Alpine, the release signature (never signs)
+├── .github/workflows/checks.yml # CI: the full suite, real WordPress in the production PHP images, Alpine, the release signature (never signs)
 ├── ARCHITECTURE.md             # the five subsystems; Mermaid diagrams: components, request flow, install, updates
 ├── INCIDENT-PLAYBOOK.md        # what to do when a scan finds something; RACI
 ├── MSP-RUNBOOK.md              # SLA, RTO/RPO, change control, decommissioning
@@ -2639,6 +2640,7 @@ wasp-users.sh password bob         # emailed reset link, a link for you to send,
 wasp-users.sh unlock bob           # the sign-in limit's lockout, and Two Factor's wrong-code delay
 wasp-users.sh mfa-grace bob [days] # time to set up two-factor, from now (default the usual window, up to 30)
 wasp-users.sh mfa-reset bob        # lost device: authenticator, secret and backup codes removed, a fresh window
+wasp-users.sh add jo jo@example.com [--role editor]   # a new account, and a one-time link to set its password
 ```
 
 - **Name the account any way.** It can be a login, an email address or a user ID. Leave it out to pick from a list. Part of a name lists the matches rather than "not found".
@@ -2648,7 +2650,20 @@ wasp-users.sh mfa-reset bob        # lost device: authenticator, secret and back
   - A temporary password is shown to you once. It has no `0`, `O`, `1` or `l`, so it can be read out over the phone, and setting it signs out every session they had.
 - **It finishes the job.** After a password reset it checks for anything else that would still keep them out: a lockout, which it offers to clear, or a two-factor setup time that ended, which it offers to extend. It also clears the state the Two Factor plugin leaves when it resets a password itself after too many wrong codes.
 - **It asks first, for an administrator.** It shows the account and asks you to type the login back. This prompts you to confirm who is asking, since each of these is the one step between a stolen password and a working admin session. Scripts pass `--yes`.
-- **It leaves a record, but not the secret.** Every change goes to syslog (`wasp-users`) and the security event log (`account.password_reset`, `account.unlock`, `account.mfa_grace`, `account.mfa_reset`). Neither ever holds the password or the link.
+- **A new account without a password anyone knows (10.45).** `add` makes the account — an administrator unless you give `--role` — with a random password, and shows you a one-time link for the person to set their own. It refuses a login WordPress would rewrite, a login or email already in use, and a role that does not exist, and asks you to type the login back first. The link, like the login page, answers only from the admin network.
+- **It leaves a record, but not the secret.** Every change goes to syslog (`wasp-users`) and the security event log (`account.created`, `account.password_reset`, `account.unlock`, `account.mfa_grace`, `account.mfa_reset`). Neither ever holds the password or the link.
+
+### wp-cli by hand: `wasp-wp`
+
+For anything the tools do not cover, `wasp-wp` (10.45) is wp-cli against this site:
+
+```sh
+doas wasp-wp plugin list --fields=name,status,version
+doas wasp-wp comment delete $(doas wasp-wp comment list --status=spam --format=ids) --force
+doas wasp-wp search-replace http://example.com https://example.com --skip-columns=guid --dry-run
+```
+
+wp-cli is not in the WordPress image; it runs in its own container, sharing the site's network and environment, as the web server's user, with WASP's settings mounted read-only so its must-use plugins behave as they do for the site. Before 10.45 this was a podman line pasted from the support runbook into a root shell, and lost again at every `exit`. Each run is recorded in the security event log (`config.change`, `command=wp-cli`) with the command and subcommand only, never the arguments: `user create` carries a password and `db query` carries data. Updates still go through `wp-plugins.sh`, which checks and records them, and accounts through `wasp-users.sh`.
 
 It needs root on the VM, so none of this is reachable from the network. Menu: 8, Users.
 
@@ -2730,6 +2745,16 @@ wp-plugins.sh vuln-refresh                   # force a feed refresh
 **Production is optional, and the reason is security before resources.** Using it *alone* narrows what you detect: a freshly disclosed plugin flaw is the one most likely to be under active exploitation, and that's exactly the record that hasn't finished analysis yet. Richer detail about issues you already know of is worth less than knowing about the one that landed today. Pick `both` if you want the detail without giving up the early warning — that costs disk and parse time rather than accuracy.
 
 Change it later: `wp-plugins.sh set-key wordfence <token>` then edit `WORDFENCE_FEED` in `/etc/wp-install/vuln-sources.conf`.
+
+**A second token for `both` (10.46, optional).** With one token, `both` asks for the scanner feed and then, 60 seconds later, the 100 MB production feed, and the second request is the one Wordfence tends to refuse (429); when the scanner request itself was refused, production is skipped for that run. A second token fetches the production feed instead: no 60-second wait, and it is tried even when the scanner request was refused. If Wordfence rejects the second token outright, production is fetched with the first, 60 seconds later, as before. When you choose `both`, the installer asks which you want — **1) the primary token for both feeds** (the default, enough for most sites) or **2) two separate Wordfence tokens**, and only then asks for the second. On a VM:
+
+```sh
+wp-plugins.sh set-key wordfence2 <token>     # stored beside the first, 0600
+wp-plugins.sh set-key wordfence2 none        # remove it: both feeds use the first token
+wp-plugins.sh vuln-sources                   # shows whether it is in use
+```
+
+It is used only when the feed is `both`, and it must differ from the first token. Hold only tokens Wordfence's terms allow you to, and keep each confidential as they require. Wordfence does not say whether its limit counts per token or per account, so a second token from the same account may not avoid the 429; the existing retry and the 12-hour cache still apply either way.
 
 **Wordfence is primary for a privacy reason as much as a cost one.** It's downloaded as a single complete feed and queried on the VM, so **Wordfence never sees your plugin inventory**. WPVulnerability does: it is on by default for its coverage and because it needs no token, and it can be turned off per VM, or per plugin with `WPV_SKIP` in `vuln-sources.conf` — the token authenticates the download, it doesn't report what you run. The **Scanner** feed is used rather than Production: Production carries full analysed records and is well over 100 MB, which is a poor thing to hand `jq` on a 4 GB VM, while Scanner is the minimal detection format *and* includes newly discovered vulnerabilities not yet fully analysed — smaller and earlier. The opt-in sources query per plugin slug, which discloses your exact attack surface to that provider. Reasonable trade for better coverage — but it should be your decision, so they're off by default.
 
@@ -3701,7 +3726,9 @@ Backups then log that there is nothing to send, without a failure or a mail. `st
 
 ### Backed up by Proxmox, and checked
 
-For Proxmox, use `proxmox` instead of `hypervisor`. Every check then tests each backup instead of trusting a note (since 10.33):
+**At install (10.45).** The installer lists this host's backup jobs (Datacenter > Backup) and asks which one should copy the new VM. It adds the VM to that job once the VM exists — appended to the job's VM list, then read back — and the VM records the job at the end of its install, so its checks show each backup from the first night. A job that backs up every VM already covers it; one that selects by pool, or excludes the VM, is left alone and you are told what to change. Saying no is allowed and shown in the summary: the VM then has only its own nightly dump, on its own disk. Presettable for a scripted rollout: `WASP_PVE_BACKUP_JOB=<job id>|none` and `WASP_PVE_BACKUP_OFFSITE=yes|no`. A job that names weekdays (`sat 02:00`, `mon..fri`) is allowed eight days between backups before the VM calls it late, a daily one 36 hours. On the first 10.44 install the VM ran with no backup but its own dump until someone remembered the job.
+
+For a VM built before 10.45, or one moved into a job later, use `proxmox` instead of `hypervisor`. Every check then tests each backup instead of trusting a note (since 10.33):
 
 ```sh
 doas wasp-offsite-backup.sh proxmox                      # asks: where, off-site or not, daily or weekly
@@ -3957,6 +3984,8 @@ wasp-upgrade.sh check wasp-10.18-2026-11-14.tar.gz    # or a release already on 
 wasp-upgrade.sh status                                 # version, history, backups
 wasp-upgrade.sh rollback                               # undo the last upgrade
 ```
+
+**From an old VM (10.26 and earlier).** The tool that runs is the one the VM already has, and every one up to 10.47 could empty root's crontab when an upgrade retired no cron line. Upgrade such a VM to 10.48 or later, never to an older release: 10.48's own upgrade step runs at the end of the same `apply` and puts the lines back. Take a Proxmox snapshot first; afterwards `doas crontab -l` should list `wp-db-backup.sh`. `test/test-upgrade-from-old.sh` runs this path from 10.26.
 
 **Where the release comes from.** With no release named, `check` and `apply` download the newest from the project's `main` branch. Set `WASP_RELEASE_URL` in `/etc/wp-install/vars.sh` to use another https source, such as your own mirror. Where it came from decides nothing: a downloaded release is verified exactly like a file you copied over, against the key pinned on the VM, and refused the same way. `apply` downloads again and shows its plan before the `UPGRADE` prompt, so what you confirm is what gets applied. To apply exactly the release you checked, name the file `check` saved: `/var/lib/wasp-upgrade/fetched/latest.tar.gz`.
 
@@ -4759,6 +4788,10 @@ Full notes for every fix live in **`CHANGELOG.md`** (this used to be the script'
 
 | Version(s) | Theme |
 |---|---|
+| 10.48 | **Upgrades no longer empty root's crontab.** Every upgrade tool up to 10.47 left `/etc/crontabs/root` holding only the lines an upgrade added when it retired none (backups, scans and the operator's own jobs gone). Fixed, with an upgrade step that puts back what an older tool removed and leaves a job listed twice listed once. Found by `test/test-upgrade-from-old.sh`, which upgrades a 10.26-built VM with its own 10.26 tool. The installer opens with the WASP seal and links to support WASP |
+| 10.47 | **CI tests WASP's PHP on the PHP production runs.** The real-WordPress tests run inside `wordpress:7.2-php8.5-apache`, and its php8.4 and php8.3 siblings. Every shipped PHP file, the PHP inside the shell scripts and every PHP test are checked with all error levels on, and every PHP error during the WordPress tests is recorded and checked (`test/test-php-compat.sh`). It found seven reads of `$http_response_header`, which PHP 8.5 deprecates, in the health and header checks; they now use `http_get_last_response_headers()`. The Alpine job moves to 3.25 and PHP 8.5 |
+| 10.46 | **A second Wordfence token.** Optional, for the production feed when the feed is `both`, so it no longer waits behind the scanner request or is skipped when that one was refused. Asked at install; `wp-plugins.sh set-key wordfence2` on a VM |
+| 10.45 | **Fixes from the first 10.44 install, and a backup job at install.** The WordPress container has one definition (`wasp-wp-run.sh`), so a rebuild by the service no longer takes the site down or drops GeoIP; Podman 6's registries format; the guest's `/etc` readable; first boot in the background with a bounded clock sync; no `wp-config.php` copy in the web root; import false alarms (WPForms' `.htaccess`, the cron line, fonts, comment spam) fixed; `wasp-wp` and `wasp-users.sh add`; the installer puts the VM in a Proxmox backup job |
 | 10.44 | **The built image, reviewed.** Each VM records what its disk was built from (`/etc/wp-install/base-image.txt`): release, every package and version, repositories, builder and its checksum, options, keys, image checksum, because a verified build is not a repeatable one. The builder uses WASP's own copy of Alpine's keys, never the host's. Only tested branches and `https://` mirrors as overrides. A failed or interrupted install leaves no work image. CI boots the image on Proxmox-like hardware and logs in over SSH |
 | 10.43 | **New VMs run Alpine 3.25, built from Alpine's packages.** `install.sh` builds each VM's disk with the vendored `alpine-make-vm-image` instead of downloading Alpine's cloud image: Alpine made no x86_64 BIOS image after 3.24.1, and 3.24's community repository, where Podman lives, lost support when 3.25 came out. Every package is verified against Alpine's signing keys as it is installed. `linux-lts` from the start, so no kernel-switch reboot. CI builds the image and boots it under SeaBIOS. Existing VMs stay on 3.24 until the in-place upgrade step |
 | 10.42 | **A firewall reload replaces WASP's table only.** `/etc/nftables.nft` began with `flush ruleset`, which removes every table in the kernel, so each reload (`web-allow`, `smtp-repin`, `nft -f` by hand) also removed Podman's container networking and the CrowdSec bouncer's ban set until each re-added its own. The file now replaces `table inet filter` alone, in one transaction; the upgrade rewrites a VM's existing file and checks it. The Hive's file the same. `test-firewall-reload.sh` loads the real ruleset beside stand-ins for those tables |

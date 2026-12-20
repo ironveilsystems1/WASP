@@ -1407,7 +1407,12 @@ __scan)
           case "$_sev" in
             CRITICAL)   _vadd CRITICAL "$_n" "$_w" "quarantined at import, not copied into the site" ;;
             HIGH)       _vadd HIGH "$_n" "$_w" "look at each file before importing (report lists them)" ;;
-            SUSPICIOUS) _vadd REVIEW "$_n" "$_w" "usually harmless; listed in the report" ;;
+            SUSPICIOUS)
+              case "$_k" in
+                "Unexpected PHP at the top of wp-content")
+                  _vadd REVIEW "$_n" "$_w" "not imported: only uploads, plugins, themes and stylesheets come over" ;;
+                *) _vadd REVIEW "$_n" "$_w" "usually harmless; listed in the report" ;;
+              esac ;;
           esac
         done
   else
@@ -1447,7 +1452,15 @@ __scan)
       # matching only one style silently passes the dumps produced by the
       # other -- and this check exists for the persistence mechanism most
       # likely to be missed, so failing quietly is the worst outcome.
-      _cr=$(_rd | grep -ciE "['\"]cron['\"].*(eval|base64_decode|https?://)") || _cr=0
+      #
+      # The cron option's VALUE is what is tested (10.45). The pattern used to
+      # run to the end of the line, and a dump that writes a table as one
+      # INSERT puts every option on one line: any URL anywhere in wp_options
+      # (the site's own address) came after 'cron' and counted. The first
+      # 10.44 import was flagged HIGH over a cron value with no URL in it.
+      # The value is taken quote-aware, escapes included, in either style.
+      _cr=$(_rd | grep -oE "['\"]cron['\"], *('([^'\\\\]|\\\\.)*'|\"([^\"\\\\]|\\\\.)*\")" \
+            | grep -ciE "eval|base64_decode|https?://") || _cr=0
       if [ "${_cr:-0}" -gt 0 ]; then
         _bad "Scheduled-task (cron) option looks suspicious"
         _note "This is the persistence mechanism that makes malware appear to"
@@ -1535,8 +1548,21 @@ __scan)
       _cn="${_st}/meta/content.txt"
       _rd | sed 's#\\*/#/#g; s#\\*"#"#g' > "$_cn"
       _hdr "Content: spam and injected links"
-      _dom=$(grep -oiE "href=[\"']https?://[^/\"' <>]+" "$_cn" | sed -E "s#^href=[\"']https?://##; s#:[0-9]+\$##; s#^www\.##" \
-             | tr 'A-Z' 'a-z' | grep -viE "^(${_sh:-.none.})\$" | grep -iE "$_spamhost" | sort | uniq -c | sort -rn)
+      # Comments apart from content (10.45). On the first 10.44 import all five
+      # "links in the site's content" were spam comments Akismet had already
+      # caught -- never on a page -- and the cleaner was sent looking for them
+      # in pages. The dump is split by the table each line inserts into.
+      awk -v cf="${_cn}.comments" -v of="${_cn}.other" '
+        /^INSERT INTO `/ { t = $0; sub(/^INSERT INTO `/, "", t); sub(/`.*/, "", t); cur = t }
+        { if (cur ~ /comments$/) print > cf; else print > of }
+        /;[[:space:]]*$/ { cur = "" }' "$_cn" 2>/dev/null || { cp "$_cn" "${_cn}.other"; : > "${_cn}.comments"; }
+      _spamdoms() {
+        grep -oiE "href=[\"']https?://[^/\"' <>]+" "$1" 2>/dev/null | sed -E "s#^href=[\"']https?://##; s#:[0-9]+\$##; s#^www\.##" \
+          | tr 'A-Z' 'a-z' | grep -viE "^(${_sh:-.none.})\$" | grep -iE "$_spamhost" | sort | uniq -c | sort -rn
+      }
+      _dom=$(_spamdoms "${_cn}.other")
+      _domc=$(_spamdoms "${_cn}.comments")
+      rm -f "${_cn}.other" "${_cn}.comments"
       _shs=$(grep -o 'data-sheets-root' "$_cn" | wc -l | tr -d ' ')
       # {0,250}, not {0,300}: musl (Alpine) refuses a repeat count over 255, so
       # grep failed and this counted nothing on every VM (found by CI on Alpine).
@@ -1555,7 +1581,15 @@ __scan)
         _vadd HIGH "$_nl" "spam link(s) in page content, to: $(printf '%s\n' "$_dom" | awk '{ print $2 }' | head -3 | tr '\n' ' ')" \
           "imported as content; remove after import (wp-links.sh spam names each page and widget)"
       else
-        _ok "No links to gambling, pharmacy or adult sites"
+        _ok "No links to gambling, pharmacy or adult sites in pages, posts or settings"
+      fi
+      if [ -n "$_domc" ]; then
+        _ncd=$(printf '%s\n' "$_domc" | grep -c .); _ncl=$(printf '%s\n' "$_domc" | awk '{ t += $1 } END { print t + 0 }')
+        _warn "${_ncl} link(s) to ${_ncd} spam domain(s) in COMMENTS, not in page content"
+        printf '%s\n' "$_domc" | head -5 | awk '{ printf "       %-40s %s\n", $2, $1 }'
+        _note "Usually spam an anti-spam plugin already caught; comments are hidden at import."
+        _note "After import, delete the spam queue:  wasp-wp comment delete \$(wasp-wp comment list --status=spam --format=ids) --force"
+        _vadd REVIEW "$_ncl" "spam link(s) in comments (not on any page)" "comments are hidden at import; delete the spam queue with wasp-wp"
       fi
       if [ "${_hid:-0}" -gt 0 ]; then
         _warn "${_hid} link(s) inside content hidden with CSS — visible to search engines, not to visitors"
@@ -1941,8 +1975,30 @@ apply)
     _n=$(find "${_src}/wp-content/${_d}" -type f 2>/dev/null | grep -c .) || _n=0
     _ok "${_d}: ${_n} file(s)"
   done
+  # Stylesheets plugins write to the top of wp-content (10.45): TablePress
+  # keeps its custom CSS in wp-content/tablepress-combined.min.css, and the
+  # first 10.44 import left every table unstyled until its options were saved
+  # again. Only .css is taken from there -- a stylesheet cannot run. PHP at
+  # that level (drop-ins such as object-cache.php, maintenance.php) is not:
+  # it runs on every request, before any plugin, and a compromised site hides
+  # there. What is left behind is named.
+  _skipped=""
+  for _f in "${_src}"/wp-content/* "${_src}"/wp-content/.[!.]*; do
+    [ -f "$_f" ] && [ ! -L "$_f" ] || continue
+    _b=${_f##*/}
+    case "$_b" in
+      index.php) ;;
+      *.css) cp -p "$_f" "${WP_ROOT}/wp-content/${_b}" 2>/dev/null && _ok "wp-content/${_b} (a stylesheet a plugin wrote)" ;;
+      *) _skipped="${_skipped} ${_b}" ;;
+    esac
+  done
+  [ -n "$_skipped" ] && _note "Not imported from the top of wp-content:${_skipped}"
   chown -R 33:33 "${WP_ROOT}/wp-content" 2>/dev/null || true
   find "${WP_ROOT}/wp-content/uploads" -type f -exec chmod 644 {} + 2>/dev/null || true
+  # Nothing in the site is writable by others (10.45). cp -a kept the source
+  # host's modes, and the first 10.44 import brought 19 world-writable theme
+  # files; only uploads were reset.
+  find "${WP_ROOT}/wp-content" ! -type l -perm -o+w -exec chmod o-w {} + 2>/dev/null || true
 
   # ── Database ─────────────────────────────────────────────────────────────
   _hdr "Importing database"

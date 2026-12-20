@@ -87,7 +87,7 @@ _build_redactor() {
   if [ -r "$VARS" ]; then
     # Pull each sensitive assignment value out of vars.sh without sourcing it.
     for _k in ADMIN_PASS ROOT_PASS DB_ROOT_PASS DB_WP_PASS SMTP_PASS \
-              CTI_API_KEY WORDFENCE_API_KEY MAXMIND_LICENSE_KEY \
+              CTI_API_KEY WORDFENCE_API_KEY WORDFENCE_API_KEY_2 MAXMIND_LICENSE_KEY \
               CROWDSEC_ENROLL_KEY OFFSITE_AGE_RECIPIENT; do
       _val=$(sed -n "s/^${_k}=//p" "$VARS" 2>/dev/null | head -1)
       _val=$(_unquote "$_val")

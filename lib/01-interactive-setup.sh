@@ -27,8 +27,7 @@ if [[ "$WASP_ROLE" == "hive" ]]; then
   # minimum. Change them in Proxmox later if the fleet grows past ~100 VMs.
   CORES=1; RAM=1024; DISK="8G"
   clear
-  echo -e "\n${BLD}  WASP Hive — fleet console for WASP VMs${CL}"
-  echo -e "  ${YW}  build ${WASP_VERSION:-unknown}${CL}"
+  wasp_logo "Hive · fleet console for WASP VMs" "${WASP_VERSION:-unknown}"
   echo    "  Alpine (auto) + Python standard library + nftables. No containers."
   echo    "  ${CORES} CPU · ${RAM} MB · ${DISK}"
   echo ""
@@ -38,8 +37,7 @@ if [[ "$WASP_ROLE" == "hive" ]]; then
   echo ""
 fi
 if [[ "$WASP_ROLE" == "wordpress" ]]; then
-echo -e "\n${BLD}  WASP — WordPress Alpine Security Platform${CL}"
-echo -e "  ${YW}  build ${WASP_VERSION:-unknown}${CL}"
+wasp_logo "WordPress Alpine Security Platform" "${WASP_VERSION:-unknown}"
 echo    "  Alpine (auto) + Podman (WordPress + MariaDB) + CrowdSec + nftables"
 echo    "  ${CORES} CPU · ${RAM} MB · ${DISK} · hardened Apache + PHP"
 echo ""
@@ -2683,6 +2681,65 @@ else
 fi
 unset _ASC
 
+# ── Proxmox backup (10.45) ───────────────────────────────────────────────────
+# Which of this host's backup jobs (Datacenter > Backup) copies the new VM.
+# lib/07 adds the VM to it once the VM exists; the VM is told, and records each
+# backup through the guest agent, so its checks show the last one taken. On
+# the first 10.44 install the VM ran with no backup but its own nightly dump
+# until someone remembered the job. Presettable:
+# WASP_PVE_BACKUP_JOB=<job id>|none, WASP_PVE_BACKUP_OFFSITE=yes|no.
+PVE_BACKUP_JOB=""; PVE_BACKUP_STORAGE=""; PVE_BACKUP_OFFSITE="no"; PVE_BACKUP_HOURS="36"; PVE_BACKUP_NOTE=""
+echo ""
+echo -e "  ${BLD}Proxmox backup: which backup job should copy this VM?${CL}"
+_PVJ=$(wasp_pve_backup_jobs 2>/dev/null || true)
+if [[ -z "$_PVJ" ]]; then
+  msg_warn "No backup jobs on this host (Datacenter > Backup), or they could not be read."
+  msg_warn "  The VM will have only its own nightly database dump, on its own disk, until"
+  msg_warn "  a job copies it. After creating one:  vzdump <vmid> once, then on the VM"
+  msg_warn "  doas wasp-offsite-backup.sh proxmox"
+else
+  _i=0; declare -a _PVIDS=()
+  while IFS= read -r _l; do
+    [[ -n "$_l" ]] || continue
+    _i=$((_i + 1)); _PVIDS[$_i]=$(wasp_pve_job_field "$_l" 1)
+    printf '    %d) %s\n' "$_i" "$(wasp_pve_job_describe "$_l")"
+  done <<< "$_PVJ"
+  _def=""; [[ "$_i" == 1 ]] && _def=1
+  if [[ -n "${WASP_PVE_BACKUP_JOB:-}" ]]; then
+    _c="$WASP_PVE_BACKUP_JOB"
+  else
+    read -rp "  Job number (n = no backup job${_def:+, Enter = 1}) : " _c
+    _c="${_c:-$_def}"
+  fi
+  case "$_c" in
+    ''|n|N|no|none) msg_warn "No Proxmox backup job: the VM has only its own nightly database dump, on its own disk." ;;
+    *)
+      _jid=""
+      if [[ "$_c" =~ ^[0-9]+$ ]] && (( _c >= 1 && _c <= _i )); then _jid="${_PVIDS[$_c]}"
+      else _jid=$(printf '%s\n' "$_PVJ" | awk -F '\t' -v id="$_c" '$1 == id {print $1}'); fi
+      if [[ -z "$_jid" ]]; then
+        msg_warn "'${_c}' is not one of the jobs above: no backup job. Add the VM to one later in Datacenter > Backup."
+      else
+        _l=$(printf '%s\n' "$_PVJ" | awk -F '\t' -v id="$_jid" '$1 == id')
+        PVE_BACKUP_JOB="$_jid"
+        PVE_BACKUP_STORAGE=$(wasp_pve_job_field "$_l" 4)
+        PVE_BACKUP_HOURS=$(wasp_pve_schedule_hours "$(wasp_pve_job_field "$_l" 3)")
+        [[ "$(wasp_pve_job_field "$_l" 2)" == 1 ]] || msg_warn "Job ${_jid} is DISABLED: it will not run until it is enabled."
+        if [[ -n "${WASP_PVE_BACKUP_OFFSITE:-}" ]]; then
+          PVE_BACKUP_OFFSITE="$WASP_PVE_BACKUP_OFFSITE"
+        else
+          read -rp "  Is ${PVE_BACKUP_STORAGE} kept away from this host (another machine or site)? [y/N] : " _o
+          [[ "$_o" =~ ^[Yy] ]] && PVE_BACKUP_OFFSITE=yes
+        fi
+        [[ "$PVE_BACKUP_OFFSITE" == yes ]] || PVE_BACKUP_OFFSITE=no
+        PVE_BACKUP_NOTE="Proxmox job ${_jid} on $(hostname -s 2>/dev/null || echo host), storage ${PVE_BACKUP_STORAGE}"
+        msg_ok "The VM goes into backup job ${_jid} (${PVE_BACKUP_STORAGE}) once it is created"
+      fi ;;
+  esac
+  unset _i _PVIDS _def _c _jid _l _o
+fi
+unset _PVJ
+
 # ── WASP Hive: report this VM to the fleet console (optional) ──────────────
 # The Hive is a separate VM (build one with this installer: role "WASP Hive").
 # Joining needs the one line `hive-admin enroll <node>` prints on the Hive. It
@@ -2830,6 +2887,7 @@ echo -e "  ${YW}  vulnerabilities have no patch when they are disclosed, and a${
 echo -e "  ${YW}  plugin nobody has audited has no CVEs by definition.${CL}"
 _sec_note
 WORDFENCE_FEED="scanner"
+WORDFENCE_API_KEY_2=""
 read -rsp "  Wordfence API token (blank = skip, add later with wp-plugins.sh) : " WORDFENCE_API_KEY; echo
 if [[ -n "$WORDFENCE_API_KEY" ]]; then
   msg_ok "Wordfence token captured (${#WORDFENCE_API_KEY} chars) — daily vulnerability scans enabled"
@@ -2889,10 +2947,44 @@ if [[ -n "$WORDFENCE_API_KEY" ]]; then
   [ "$WORDFENCE_FEED" = "production" ] && \
     msg_warn "  Production alone will not see vulnerabilities still under research."
   [ "$WORDFENCE_FEED" = "both" ] && {
-    msg_warn "  'both' makes two feed requests per refresh, and the production feed"
-    msg_warn "  is 100 MB+. Wordfence rate-limits, so the first run may report 429"
-    msg_warn "  on the second feed; the scan still runs on whichever arrived."
-    msg_warn "  Feeds are cached 12h to stay well under the limit."
+    # 10.46: an optional second token, for the production feed. With one
+    # token the two requests come one after the other and the second is the
+    # one Wordfence refuses (429). A token of its own lets the production
+    # feed be fetched without waiting on, or being blocked by, the first.
+    echo ""
+    echo -e "  ${BLD}One Wordfence token for both feeds, or two?${CL}"
+    echo -e "  ${YW}  One is enough for most sites: the first token fetches both feeds,${CL}"
+    echo -e "  ${YW}  60s apart; a refused production request is retried, or taken${CL}"
+    echo -e "  ${YW}  at the next refresh.${CL}"
+    echo -e "  ${YW}  Two separate tokens: the scanner feed keeps the first, and the${CL}"
+    echo -e "  ${YW}  production feed is fetched with the second, so it does not wait${CL}"
+    echo -e "  ${YW}  on, or get refused for coming straight after, the first. Use only${CL}"
+    echo -e "  ${YW}  tokens Wordfence's terms allow you to hold. Wordfence does not say${CL}"
+    echo -e "  ${YW}  whether its limit counts per token or per account, so a second${CL}"
+    echo -e "  ${YW}  token from the same account may not help.${CL}"
+    echo "    1) use the primary token for both feeds (recommended)"
+    echo "    2) use two separate Wordfence tokens"
+    read -rp "  Tokens? [1] : " _WFT
+    case "${_WFT:-1}" in
+      2|two|separate)
+        read -rsp "  Second Wordfence API token (production feed) : " WORDFENCE_API_KEY_2; echo
+        [[ -n "$WORDFENCE_API_KEY_2" ]] || msg_warn "  No second token entered: the primary fetches both feeds." ;;
+      *) WORDFENCE_API_KEY_2="" ;;
+    esac
+    unset _WFT
+    if [[ -n "$WORDFENCE_API_KEY_2" && "$WORDFENCE_API_KEY_2" == "$WORDFENCE_API_KEY" ]]; then
+      msg_warn "  That is the first token again: ignored (it would share the same limit)."
+      WORDFENCE_API_KEY_2=""
+    fi
+    if [[ -n "$WORDFENCE_API_KEY_2" ]]; then
+      msg_ok "Two Wordfence tokens: the second (${#WORDFENCE_API_KEY_2} chars) fetches the production feed"
+    else
+      msg_ok "One Wordfence token fetches both feeds"
+      msg_warn "  'both' makes two feed requests per refresh, and the production feed"
+      msg_warn "  is 100 MB+. Wordfence rate-limits, so the first run may report 429"
+      msg_warn "  on the second feed; the scan still runs on whichever arrived."
+      msg_warn "  Feeds are cached 12h to stay well under the limit."
+    fi
   }
 else
   msg_warn "No Wordfence token — plugin vulnerability scanning will be unavailable."
@@ -3209,6 +3301,10 @@ printf  "  %-18s nft SSH=%-15s  nft Web=%s\n"   "L1 Firewall:"  "${SSH_CIDR:-any
 printf  "  %-18s admin-cidr=%-18s  allowed-ip=%s\n" "L2 wp-admin:" "${ADMIN_CIDR:-none}" "${ALLOWED_ADMIN_IP:-none}"
 printf  "  %-18s %s\n"  "Site address:" "$([[ -n "$WP_DOMAIN" ]] && echo "${WP_SCHEME}://${WP_DOMAIN}" || echo "(none — will use the VM IP)")"
 printf  "  %-18s %s\n"  "Proxy IP:"    "${PROXY_IP:-direct (no proxy)}"
+# 10.45: said before the build. With no operator address, security alerts
+# used to go to the relay login -- on the first 10.44 install an address on
+# the client's own domain.
+printf  "  %-18s %s\n"  "Alerts to:"   "${WP_ADMIN_EMAIL:-NOBODY — security alerts are only logged (wasp-alerts.sh to <you>, later)}"
 # Printed whenever a proxy is configured, because "CrowdSec: yes" on its own is
 # the misleading half of the truth -- the question that decides whether an
 # attacker is actually stopped is WHERE the ban is enforced, not whether the
@@ -3239,6 +3335,7 @@ printf  "  %-18s WordPress + MariaDB (internal) + CrowdSec\n" "Containers:"
 printf  "  %-18s %s\n"  "Network:"     "${NET_MODE}${VM_STATIC_IP:+ ($VM_STATIC_IP/$VM_PREFIX)}"
 printf  "  %-18s %s\n"  "AppSec (WAF):" "$([[ "$APPSEC_MODE" == light ]] && echo 'light ruleset, on at install' || echo 'off (wasp-appsec.sh on, later)')"
 printf  "  %-18s %s\n"  "WASP Hive:"   "$([[ -n "$HIVE_ENROLL" ]] && echo "joins ${HIVE_ENROLL%% *}" || echo 'not reporting')"
+printf  "  %-18s %s\n"  "Proxmox backup:" "$([[ -n "$PVE_BACKUP_JOB" ]] && echo "job ${PVE_BACKUP_JOB} → ${PVE_BACKUP_STORAGE} (off this host: ${PVE_BACKUP_OFFSITE})" || echo 'NONE — only the VM'"'"'s own nightly dump')"
 printf  "  %-18s %s\n"  "GeoIP:"       "$([[ $GEOIP_ENABLED -eq 1 ]] && echo "${GEOIP_MODE} (${GEOIP_WHITELIST:-$GEOIP_BLOCKLIST})" || echo 'disabled')"
 printf  "  %-18s %s\n"  "Comments:"    "$([[ $SITE_COMMENTS == off ]] && echo 'off (wasp-site.sh comments on)' || echo 'on')"
 printf  "  %-18s %s\n"  "Statistics:"  "$([[ -n "$UMAMI_SCRIPT_URL" ]] && echo "Umami (${UMAMI_SCRIPT_URL})" || echo 'none')"

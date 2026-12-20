@@ -362,20 +362,18 @@ echo "Smoke-testing the new image before touching the running container..."
 # So the list is built once, here, and used for both the smoke test and the
 # real run below. Optional files are added only when present, exactly as the
 # real run does.
-GEOIP_VOL_ARGS="-v /home/wpuser/wp/html:/var/www/html"
-GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/logs:/var/log/apache2"
-GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/apache-conf/wp-security.conf:/etc/apache2/conf-enabled/wp-security.conf:ro"
-GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/apache-conf/geoip.conf:/etc/apache2/conf-enabled/geoip.conf:ro"
-GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/php-conf/security.ini:/usr/local/etc/php/conf.d/wp-security.ini:ro"
-GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/apache-mods/headers.load:/etc/apache2/mods-enabled/headers.load:ro"
-GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/apache-mods/maxminddb.load:/etc/apache2/mods-enabled/maxminddb.load:ro"
-GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/htaccess/.htaccess:/var/www/html/.htaccess:rw"
-GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/geoip-db:/usr/share/GeoIP:ro"
-# mod_remoteip config is only present when a reverse proxy was configured.
-[ -f /home/wpuser/wp/apache-mods/remoteip.conf ] && \
-  GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v /home/wpuser/wp/apache-mods/remoteip.conf:/etc/apache2/mods-enabled/remoteip.conf:ro"
+# 10.45: the list is wasp-wp-run.sh's -- the same one the real run below, the
+# wp-container service, stage 06 and update.sh use -- so a rebuild by any of
+# them keeps GeoIP's mounts. Until 10.45 this script had its own list and the
+# service did not have GeoIP's, so a rebuild by the service (a database
+# password rotation) loaded the GeoIP image without mod_maxminddb and country
+# filtering was silently off.
+GEOIP_VOL_ARGS=""
+for _m in $(/usr/local/bin/wasp-wp-run.sh --image "${GEOIP_IMG_TAG}" --print-mounts); do
+  GEOIP_VOL_ARGS="${GEOIP_VOL_ARGS} -v ${_m}"
+done
 
-_SMOKE=$(podman run --rm ${GEOIP_VOL_ARGS} ${WP_EXTRA_VOLS} \
+_SMOKE=$(podman run --rm ${GEOIP_VOL_ARGS} \
   --entrypoint apache2ctl "${GEOIP_IMG_TAG}" configtest 2>&1) || true
 case "$_SMOKE" in
   *"Syntax OK"*)
@@ -394,23 +392,13 @@ case "$_SMOKE" in
 esac
 
 podman rm -f wordpress >/dev/null 2>&1 || true
-podman run -d \
-  --name wordpress --network wp-front --ip 10.89.10.3 -p 80:80 --restart always \
-  --label io.containers.autoupdate=image \
-  --cap-drop ALL --cap-add NET_BIND_SERVICE \
-  --cap-add SETUID --cap-add SETGID --cap-add CHOWN \
-  --cap-add DAC_OVERRIDE --cap-add FOWNER \
-  --security-opt no-new-privileges:true \
-  --pids-limit 200 --memory=768m --cpu-shares=512 \
-  --tmpfs /tmp:size=64M,noexec,nosuid,nodev \
-  --env-file "$WP_ENV_FILE" \
-  -e WORDPRESS_DB_HOST=mariadb:3306 \
-  -e WORDPRESS_DEBUG="" \
-  -e WORDPRESS_CONFIG_EXTRA="${WP_CONFIG_EXTRA}" \
-  ${WP_EXTRA_VOLS} \
-  ${GEOIP_VOL_ARGS} \
-  "${GEOIP_IMG_TAG}"
-podman network connect --ip 10.89.20.3 wp-db wordpress
+if ! WP_ENV_FILE="$WP_ENV_FILE" /usr/local/bin/wasp-wp-run.sh --image "${GEOIP_IMG_TAG}"; then
+  echo "FATAL: the WordPress container could not be created from ${GEOIP_IMG_TAG}."
+  echo "  The error is printed above. The site is DOWN until it is: once the cause is"
+  echo "  fixed, re-run /usr/local/bin/wp-geoip-setup.sh, or bring the previous image"
+  echo "  back with: doas rc-service wp-container start"
+  exit 1
+fi
 sed -i "s|WP_IMAGE=.*|WP_IMAGE=\"${GEOIP_IMG_TAG}\"|" /etc/init.d/wp-container 2>/dev/null || true
 # (10.20) This used to rewrite PINNED_WP_VER inside /usr/local/bin/update.sh.
 # That line is only update.sh's fallback -- pinned.env is authoritative, and

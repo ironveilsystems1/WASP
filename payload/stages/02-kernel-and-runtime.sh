@@ -146,11 +146,13 @@ ok "Podman container logs capped at 50MB each (drop-in: containers.conf.d/)"
 
 ts "Configuring Podman storage"
 mkdir -p /etc/containers
+# 10.45: the v2 format. This was written as v1 ([registries.search] /
+# [registries.insecure]), which Podman 6 refuses outright: "registries.conf
+# must be in v2 format but is in v1", and every pull failed -- the first 10.44
+# install (Alpine 3.25, Podman 6.2) stopped at stage 2. v2 has been read by
+# every Podman since 1.x, so this is right on 3.24's Podman 5 as well.
 cat > /etc/containers/registries.conf << 'REGCONF'
-[registries.search]
-registries = ["docker.io"]
-[registries.insecure]
-registries = []
+unqualified-search-registries = ["docker.io"]
 REGCONF
 
 DRIVER_CHOSEN="vfs"

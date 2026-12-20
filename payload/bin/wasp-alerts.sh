@@ -103,7 +103,16 @@ _norm_list() { printf '%s' "$1" | tr -d ' '; }
 _default_to() {
   if [ -n "${NOTIFY_EMAIL:-}" ]; then printf '%s' "$NOTIFY_EMAIL"; return; fi
   if [ -n "${WP_ADMIN_EMAIL:-}" ]; then printf '%s' "$WP_ADMIN_EMAIL"; return; fi
-  sed -n 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*//p' "${SECRETS_DIR}/smtp.ini" 2>/dev/null | head -1
+  # The relay login, last -- unless it is an address on the site's own domain
+  # (10.45). That is the site's sending mailbox, not the operator: on the first
+  # 10.44 install the operator address was left blank, the relay login was
+  # alerts@<the client's domain>, and every security alert went there.
+  _u=$(sed -n 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*//p' "${SECRETS_DIR}/smtp.ini" 2>/dev/null | head -1)
+  _d="${WP_DOMAIN:-}"; _d="${_d#www.}"
+  if [ -n "$_d" ]; then
+    case "$_u" in *"@${_d}"|*".${_d}") return ;; esac
+  fi
+  printf '%s' "$_u"
 }
 
 # Rewrite one key, in place (the directory is bind-mounted into WordPress).

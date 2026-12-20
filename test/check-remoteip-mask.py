@@ -40,6 +40,7 @@ STAGE06 = "payload/stages/06-containers-mariadb-wordpress.sh"
 STAGE07 = "payload/stages/07-openrc-services.sh"
 GEOIP = "payload/bin/wp-geoip-setup.sh"
 UPDATE = "payload/bin/update.sh"
+WPRUN = "payload/bin/wasp-wp-run.sh"
 VALIDATE = "payload/bin/validate-wordpress.sh"
 
 
@@ -82,8 +83,13 @@ def check_stage06(text):
 
 
 def check_consumer(name, text):
-    """A path that recreates the container must carry the shared list."""
+    """A path that recreates the container must carry the shared list.
+
+    Since 10.45 the paths call wasp-wp-run.sh, the one definition; that script
+    is then held to the same test (it reads the file and passes the list)."""
     problems = []
+    if "/usr/local/bin/wasp-wp-run.sh" in text:
+        return problems
     if "/etc/wp-install/wp-run-extra.env" not in text:
         problems.append(f"MASK-READ: {name} does not read wp-run-extra.env")
     if not re.search(r"\\?\$\{?WP_EXTRA_VOLS\}?", "\n".join(
@@ -107,6 +113,10 @@ def scan(root=REPO):
     problems = check_stage06(read(STAGE06, root))
     for rel in (STAGE07, GEOIP, UPDATE):
         problems += check_consumer(rel, read(rel, root))
+    wprun = read(WPRUN, root).replace("/usr/local/bin/wasp-wp-run.sh", "")
+    wprun = wprun.replace("${WASP_WP_RUN_EXTRA:-/etc/wp-install/wp-run-extra.env}",
+                          "/etc/wp-install/wp-run-extra.env")
+    problems += check_consumer(WPRUN, wprun)
     problems += check_validator(read(VALIDATE, root))
     return problems
 

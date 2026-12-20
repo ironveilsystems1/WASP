@@ -105,8 +105,13 @@ EOF
     [ "$rc" != 0 ] && cmp -s "$W/before" "$CONF" || { _f "$L: refused $bad" "rc=$rc $out"; continue; }
   done
   cmp -s "$W/before" "$CONF" && _p "$L: refused: http, a path, a ';', form-action, a wildcard, img-src" || :
+  out=$(_e add connect-src https://api.example.net)
+  printf '%s' "$out" | grep -q 'already allowed for connect-src' && _p "$L: adding it again: said, nothing rewritten (10.45)" || _f "$L: add twice" "$out"
   out=$(_e remove connect-src https://api.example.net)
   ! _pub | grep -q connect-src && _p "$L: remove takes a custom origin out" || _f "$L: remove" "$(_pub)"
+  : > "$W/calls"; out=$(_e remove connect-src https://api.example.net)
+  printf '%s' "$out" | grep -q 'nothing to remove' && ! grep -q restart "$W/calls" \
+    && _p "$L: removing what is not there: said, and WordPress is not restarted (10.45)" || _f "$L: remove absent" "$out"
 
   out=$(_e mode report)
   _pub | grep -q '^Header always set Content-Security-Policy-Report-Only "' && _adm | grep -q 'Header always set Content-Security-Policy "' \

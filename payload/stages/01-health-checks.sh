@@ -45,6 +45,12 @@ chmod +x /usr/local/bin/wp-health-check.sh
 ok "wp-health-check.sh installed — HTTP + PHP + DB-DNS + DB-auth + real query"
 ok "  Manual use: wp-health-check.sh [container] [port]"
 
+# wasp-wp-run.sh: the one definition of the WordPress container (10.45). Stage
+# 06, the wp-container service, wp-geoip-setup.sh and update.sh all create it
+# through this, so it is installed before any of them runs.
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-wp-run.sh" /usr/local/bin/wasp-wp-run.sh
+ok "wasp-wp-run.sh installed — how the WordPress container is created, in one place"
+
 # ── mariadb-health-check.sh — real MariaDB health validation ─────────────────
 # PRODUCTION SAFETY FIX (v7-6k, "Strengthen service health checks" from the
 # 7-6f review): wp-health-check.sh (above) closed this gap for WordPress,

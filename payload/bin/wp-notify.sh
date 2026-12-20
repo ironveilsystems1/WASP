@@ -243,7 +243,8 @@ case "${1:-}" in
       $c=stream_context_create(["http"=>["timeout"=>8,"ignore_errors"=>true,
         "header"=>"User-Agent: wasp-heartbeat/1.0\r\n"]]);
       @file_get_contents("http://127.0.0.1/",false,$c);
-      preg_match("#HTTP/[0-9.]+ ([0-9]{3})#",$http_response_header[0]??"",$m);
+      $hdr=function_exists("http_get_last_response_headers")?(http_get_last_response_headers()?:[]):($http_response_header??[]);
+      preg_match("#HTTP/[0-9.]+ ([0-9]{3})#",$hdr[0]??"",$m);
       exit((($m[1]??0)>=200 && ($m[1]??0)<400)?0:1);' 2>/dev/null || _ok=0
     podman exec mariadb sh -c \
       'mariadb-admin ping --silent -uroot -p"$MARIADB_ROOT_PASSWORD" 2>/dev/null' >/dev/null 2>&1 || _ok=0

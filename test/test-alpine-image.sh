@@ -58,6 +58,7 @@ else _f "alpine-keys differ from the script's" "$(diff -r "$T/keys" "$REPO/lib/v
 cat > "$T/amvi" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$@" > "$AMVI_ARGS"
+umask > "$AMVI_ARGS.umask"
 [ "${AMVI_FAIL:-0}" = 1 ] && { echo "ERROR: UNTRUSTED signature (stand-in)"; exit 1; }
 for last; do :; done
 echo "built" > "$last"
@@ -164,6 +165,25 @@ grep -q 'wasp_alpine_branch_on_mirror "\$ALPINE_BRANCH"' "$REPO/lib/00-preflight
 for c in rsync sfdisk mkfs.ext4; do
   grep -q "command -v ${c} " "$REPO/lib/00-preflight.sh" && _p "preflight checks for ${c}" || _f "preflight ${c}" ""
 done
+
+# ── the builder runs under umask 022 (10.45) ──
+o=$(umask 027; WASP_AMVI="$T/amvi" REPO_DIR="$REPO"; wasp_build_alpine_image "$T/img.qcow2" 20G v3.25 "$T/log"; echo "rc=$?; now $(umask)")
+[ "$(cat "$T/args.umask")" = 0022 ] && case "$o" in *"now 0027"*) true ;; *) false ;; esac \
+  && _p "install.sh's umask 027 does not reach the builder (it runs under 022); the caller's is unchanged" || _f "umask" "$(cat "$T/args.umask") $o"
+R="$T/root"; mkdir -p "$R/etc/apk" "$R/usr/bin" "$R/bin"
+for d in etc etc/apk usr usr/bin bin; do chmod 755 "$R/$d"; done
+for f in passwd group hosts resolv.conf; do echo x > "$R/etc/$f"; chmod 644 "$R/etc/$f"; done
+o=$(wasp_alpine_root_modes_ok "$R"); rc=$?
+[ "$rc" = 0 ] && [ -z "$o" ] && _p "a root filesystem as Alpine ships it passes the mode check" || _f "modes ok" "rc=$rc $o"
+chmod 750 "$R/etc"; chmod 640 "$R/etc/passwd"
+o=$(wasp_alpine_root_modes_ok "$R"); rc=$?
+[ "$rc" = 1 ] && printf '%s' "$o" | grep -q '^/etc is 750' && printf '%s' "$o" | grep -q '^/etc/passwd is 640' \
+  && _p "the field case (/etc 0750, /etc/passwd 0640) is refused, each named" || _f "modes bad" "rc=$rc $o"
+grep -q 'wasp_alpine_root_modes_ok "\$MNT"' "$REPO/lib/07-vm-create-and-start.sh" \
+  && awk '/wasp_alpine_root_modes_ok "\$MNT"/ {c=NR} /^umount "\$MNT" &&/ {u=NR} END {exit !(c && u && c < u)}' "$REPO/lib/07-vm-create-and-start.sh" \
+  && _p "lib/07 checks the modes after every file is written, before the image is unmounted" || _f "lib/07 check" ""
+grep -q 'for _f in etc/hostname etc/hosts etc/resolv.conf etc/network/interfaces; do' "$REPO/lib/07-vm-create-and-start.sh" \
+  && _p "the files lib/05 writes for the guest are made 0644" || _f "lib/05 files" ""
 
 # ── lib/04 reads the exact release from the image ──
 sed -n '/^_MNT="\$MNT"$/,/^fi$/p' "$REPO/lib/04-nbd-mount-and-chroot.sh" > "$T/l04"

@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+# The release-signing tool stays with the key, never in the public repository.
+wasp-sign-release*

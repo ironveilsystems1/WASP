@@ -75,7 +75,7 @@ WSPID=$!
 
 # ── the scratch tree the namespace will show at the real paths ──
 UL="$T/ulb"; mkdir -p "$UL"
-cp "$REPO/payload/bin/wp-health-check.sh" "$UL/"; chmod +x "$UL/wp-health-check.sh"
+cp "$REPO/payload/bin/wp-health-check.sh" "$REPO/payload/bin/wasp-wp-run.sh" "$UL/"; chmod +x "$UL/wp-health-check.sh" "$UL/wasp-wp-run.sh"
 printf '#!/bin/sh\ncase "$1" in --version) echo "Version: 0.77.0" ;; *) exit 0 ;; esac\n' > "$UL/trivy"
 printf '#!/bin/sh\necho "$*" >> "%s/events"\n' "$S" > "$UL/wasp-event.sh"
 cat > "$UL/skopeo" <<'SK'

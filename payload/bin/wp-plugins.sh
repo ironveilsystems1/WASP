@@ -121,6 +121,7 @@ _load_vuln_conf() {
     esac
     case "$_vc_l" in
       WORDFENCE_API_KEY=*) WORDFENCE_API_KEY=$_vc_v ;;
+      WORDFENCE_API_KEY_2=*) WORDFENCE_API_KEY_2=$_vc_v ;;
       WORDFENCE_FEED=*)    WORDFENCE_FEED=$_vc_v ;;
       WPVULNERABILITY=*)   WPVULNERABILITY=$_vc_v ;;
       WPV_SKIP=*)          WPV_SKIP=$_vc_v ;;
@@ -159,6 +160,9 @@ _ver_le() {
 # Fetch one named feed into the cache. Called once or twice depending on
 # WORDFENCE_FEED; the matcher then reads every cached feed file present, so
 # "both" needs no special case downstream.
+# _wf_key / _wf_tok: the token this fetch uses and how to name it (10.46).
+# Empty means the first token, WORDFENCE_API_KEY.
+_wf_key=""; _wf_tok=""; _wf_authfail=0
 _wf_fetch_one() {
   _which="$1"; _force="${2:-}"
   _f="$VULN_CACHE/wordfence-${_which}.json"
@@ -180,9 +184,31 @@ _wf_refresh() {
       # Scanner first and unconditionally: it is the feed that carries
       # vulnerabilities still under research, so if only one can be had, it
       # should be that one.
-      _ok=0
-      _wf_fetch_one scanner "${1:-}" && _ok=1
-      if [ "$_ok" = 0 ]; then
+      _ok=0; _sok=0
+      _wf_key=""; _wf_tok=""
+      _wf_fetch_one scanner "${1:-}" && { _ok=1; _sok=1; }
+      if [ -n "${WORDFENCE_API_KEY_2:-}" ]; then
+        # A second token for the production feed (10.46). Wordfence limits
+        # how often the feeds may be pulled, and with one token the 100 MB
+        # production request came straight after the scanner request and was
+        # often refused (429), or waited 60s and still was. With a token of
+        # its own it does not wait, and is tried even when the scanner request
+        # was refused. Wordfence does not say whether its limit counts per
+        # token or per account; where it is per account, the 429 handling
+        # below still applies and nothing is lost.
+        _wf_key="$WORDFENCE_API_KEY_2"; _wf_tok="second "
+        if _wf_fetch_one production "${1:-}"; then
+          _ok=1
+        elif [ "$_wf_authfail" = 1 ] && [ "$_sok" = 1 ]; then
+          # The second token was refused outright. The first still works,
+          # so the production feed is fetched with it as before.
+          echo "  Fetching the production feed with the first token instead, after 60s." >&2
+          _wf_key=""; _wf_tok=""
+          sleep 60
+          _wf_fetch_one production "${1:-}" && _ok=1
+        fi
+        _wf_key=""; _wf_tok=""
+      elif [ "$_ok" = 0 ]; then
         # Scanner was refused, so the budget is already spent. Asking for the
         # 100 MB production feed immediately afterwards cannot succeed and
         # only deepens the rate limit -- the field log showed exactly that,
@@ -206,7 +232,9 @@ _wf_refresh() {
 
 _wf_do_fetch() {
   trap 'rm -f "$VULN_CACHE/.hdr.$$"' RETURN 2>/dev/null || true
-  if [ -z "${WORDFENCE_API_KEY:-}" ]; then
+  _wf_authfail=0
+  _wfk="${_wf_key:-${WORDFENCE_API_KEY:-}}"
+  if [ -z "$_wfk" ]; then
     if [ -f "$_f" ]; then
       echo "  ⚠ No Wordfence token set — using the cached feed (${_age}h old)."
       echo "    It will go stale. Add one: wp-plugins.sh set-key wordfence <token>"
@@ -220,17 +248,22 @@ _wf_do_fetch() {
     return 1
   fi
   if [ "${1:-}" = "force" ] || [ "$_age" -gt 12 ]; then
-    echo "  Fetching Wordfence Intelligence v3 ${_which:-scanner} feed…"
+    echo "  Fetching Wordfence Intelligence v3 ${_which:-scanner} feed${_wf_tok:+ (${_wf_tok}token)}…"
     _code=$(curl -sS --max-time 180 -w '%{http_code}' \
-              -H "Authorization: Bearer ${WORDFENCE_API_KEY}" \
+              -H "Authorization: Bearer ${_wfk}" \
               -D "$VULN_CACHE/.hdr.$$" \
               -o "${_f}.tmp" "$WF_FEED" 2>/dev/null || echo 000)
     case "$_code" in
       401|403)
         rm -f "${_f}.tmp"
-        echo "  ✗ Wordfence rejected the token (HTTP ${_code})." >&2
+        _wf_authfail=1
+        echo "  ✗ Wordfence rejected the ${_wf_tok}token (HTTP ${_code})." >&2
         echo "    Check it under Integrations in your Wordfence account, then:" >&2
-        echo "      wp-plugins.sh set-key wordfence <token>" >&2
+        if [ -n "$_wf_tok" ]; then
+          echo "      wp-plugins.sh set-key wordfence2 <token>     (or: set-key wordfence2 none)" >&2
+        else
+          echo "      wp-plugins.sh set-key wordfence <token>" >&2
+        fi
         [ -f "$_f" ] && echo "    Using the cached feed (${_age}h old) meanwhile." >&2 && return 0
         return 1 ;;
       429)
@@ -248,7 +281,7 @@ _wf_do_fetch() {
         echo "  ⚠ Rate limited (HTTP 429) on the ${_which:-} feed — waiting ${_wait}s and retrying once…" >&2
         sleep "$_wait"
         _code=$(curl -sS --max-time 180 -w '%{http_code}' \
-                  -H "Authorization: Bearer ${WORDFENCE_API_KEY}" \
+                  -H "Authorization: Bearer ${_wfk}" \
                   -o "${_f}.tmp" "$WF_FEED" 2>/dev/null || echo 000)
         if [ "$_code" = "200" ] && [ -s "${_f}.tmp" ] && head -c1 "${_f}.tmp" | grep -q '{'; then
           mv -f "${_f}.tmp" "$_f"; chmod 644 "$_f"
@@ -363,7 +396,7 @@ _update_run() {  # plugin|theme|core [wp-cli update arguments]
   _urc=0
   if [ "$_uk" = core ]; then _wp core update || _urc=$?; else _wp "$_uk" update "$@" || _urc=$?; fi
   ( _update_versions "$_uk" ) > "$_ua"
-  _uch=$(awk -F, 'NR==FNR { b[$1] = $2; next }
+  _uch=$(awk -F, 'FILENAME == ARGV[1] { b[$1] = $2; next }
                   !($1 in b) { printf "%s%s:new>%s", s, $1, $2; s = " "; next }
                   b[$1] != $2 { printf "%s%s:%s>%s", s, $1, b[$1], $2; s = " " }' "$_ub" "$_ua")
   rm -f "$_ub" "$_ua"
@@ -1797,7 +1830,10 @@ case "${1:-status}" in
     echo ""
     echo "Vulnerability data sources"
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    printf '  Wordfence Intelligence : %s\n' "$([ -n "${WORDFENCE_API_KEY:-}" ] && echo 'ENABLED (free token, bulk feed v3)' || echo 'NO TOKEN — vulnerability scanning unavailable')"
+    printf '  Wordfence Intelligence : %s\n' "$([ -n "${WORDFENCE_API_KEY:-}" ] && echo "ENABLED (free token, bulk feed v3: ${WORDFENCE_FEED})" || echo 'NO TOKEN — vulnerability scanning unavailable')"
+    if [ -n "${WORDFENCE_API_KEY_2:-}" ]; then
+      printf '  Second Wordfence token : %s\n' "$([ "$WORDFENCE_FEED" = both ] && echo 'set — fetches the production feed' || echo "set, but unused: it is for the production feed when the feed is 'both'")"
+    fi
     printf '  WPVulnerability        : %s\n' "$([ "${WPVULNERABILITY:-1}" = 1 ] && echo 'ENABLED (per-component lookups)' || echo 'off')"
     printf '  CISA KEV (exploited)   : %s\n' "$([ "${KEV:-1}" = 1 ] && echo 'ENABLED (one list a day, matched here)' || echo 'off')"
     echo ""
@@ -1846,7 +1882,7 @@ case "${1:-status}" in
     esac ;;
   set-key)
     _src="${2:-}"; _key="${3:-}"
-    [ -n "$_src" ] && [ -n "$_key" ] || { echo "Usage: wp-plugins.sh set-key wordfence <token>" >&2; exit 1; }
+    [ -n "$_src" ] && [ -n "$_key" ] || { echo "Usage: wp-plugins.sh set-key wordfence|wordfence2 <token>   (wordfence2 none: remove it)" >&2; exit 1; }
     mkdir -p "$(dirname "$VULN_CONF")"
     touch "$VULN_CONF"; chmod 600 "$VULN_CONF"
     case "$_src" in
@@ -1859,11 +1895,31 @@ case "${1:-status}" in
                   printf 'WORDFENCE_API_KEY=%s\n' "$_key" >> "$VULN_CONF"
                   echo "  Note: the feed is fetched whole and matched locally, so your"
                   echo "  plugin list is not sent to Wordfence." ;;
+      wordfence2)
+        # The optional second token (10.46): it fetches the production feed
+        # when WORDFENCE_FEED=both, so the two feeds do not share one token's
+        # request limit.
+        if [ "$_key" = none ]; then
+          sed -i '/^WORDFENCE_API_KEY_2=/d' "$VULN_CONF"
+          echo "✔ Second Wordfence token removed: both feeds use the first token."
+          exit 0
+        fi
+        case "$_key" in
+          *[!A-Za-z0-9._-]*)
+            echo "That does not look like a token: it has spaces or punctuation." >&2
+            exit 1 ;;
+        esac
+        [ "$_key" = "${WORDFENCE_API_KEY:-}" ] && { echo "That is the first token. The second must be a different token, or it shares the same limit." >&2; exit 1; }
+        sed -i '/^WORDFENCE_API_KEY_2=/d' "$VULN_CONF"
+        printf 'WORDFENCE_API_KEY_2=%s\n' "$_key" >> "$VULN_CONF"
+        [ "${WORDFENCE_FEED:-scanner}" = both ] \
+          || echo "  Note: the feed is '${WORDFENCE_FEED:-scanner}'. The second token is used only with 'both'."
+        _src="second Wordfence" ;;
       patchstack|wpscan)
         echo "  ${_src} was listed here but never queried: no code ever used the key." >&2
         echo "  WPVulnerability draws on both: wp-plugins.sh vuln-source wpvulnerability on" >&2
         exit 1 ;;
-      *) echo "Unknown source '${_src}'. Use wordfence." >&2; exit 1 ;;
+      *) echo "Unknown source '${_src}'. Use wordfence or wordfence2." >&2; exit 1 ;;
     esac
     echo "✔ ${_src} key stored in ${VULN_CONF} (0600, root-only)" ;;
   vuln-refresh) _wf_refresh force && echo "✔ Feed refreshed" ;;

@@ -965,8 +965,10 @@ ${SLUG_BLOCK}
     Require all denied
 </FilesMatch>
 
-# Block wp-config backup patterns (some tools write these)
-<FilesMatch "wp-config.*\.(php|txt|bak)$">
+# Block every copy of wp-config, whatever it ends in (10.45: this was
+# "wp-config.*\.(php|txt|bak)$", which missed wp-config.php.pre-inject, a copy
+# WASP's own installer left beside it with the database password in it).
+<FilesMatch "^wp-config">
     Require all denied
 </FilesMatch>
 

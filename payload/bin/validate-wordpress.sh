@@ -290,9 +290,10 @@ _http_code() {
     "header"         => "User-Agent: wp-health-check/1.0\r\n",
     ]]);
     @file_get_contents("http://127.0.0.1:80'"${_u_path}"'", false, $ctx);
+    $hdr = function_exists("http_get_last_response_headers") ? (http_get_last_response_headers() ?: []) : ($http_response_header ?? []);
     $code = "none";
-    if (isset($http_response_header[0]) &&
-        preg_match("#HTTP/[0-9.]+ ([0-9]{3})#", $http_response_header[0], $m)) {
+    if (isset($hdr[0]) &&
+        preg_match("#HTTP/[0-9.]+ ([0-9]{3})#", $hdr[0], $m)) {
       $code = $m[1];
     }
     echo $code;
@@ -313,7 +314,9 @@ echo "  $(date '+%Y-%m-%d %H:%M:%S')   build=${WASP_VERSION:-unknown}   profile=
 # "/<slug>-login" to the bare "/<slug>" -- and a diagnostic that does not say
 # which build produced it cannot be reasoned about. Several hours were spent
 # on an imagined fault because of exactly that.
-[ -n "${WASP_VERSION_NOTE:-}" ] && echo "  ${WASP_VERSION_NOTE}"
+# This release's note only (10.45): a VM built before 10.45 carries every
+# release's note in one string, back to 10.12, and printed all of it here.
+[ -n "${WASP_VERSION_NOTE:-}" ] && echo "  $(printf '%s' "$WASP_VERSION_NOTE" | sed -E 's/\. 10\.[0-9]+: .*$/./')"
 echo "═══════════════════════════════════════════════════════════"
 
 # ── CONTAINERS ─────────────────────────────────────────────────────────────

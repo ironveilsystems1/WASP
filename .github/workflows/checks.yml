@@ -26,34 +26,116 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+        with:
+          # Full history: test-upgrade-from-old.sh takes 10.26, the oldest
+          # release on a field VM, from this repository's own history.
+          fetch-depth: 0
       - name: Install what the suite uses
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq busybox yara nftables jq zip unzip \
-            php-cli php-mysql php-sqlite3 php-zip php-mbstring
+            php-cli php-mysql php-sqlite3 php-zip php-mbstring apache2 mariadb-server
+          # apache2: test-seo-tool.sh serves the generated redirects through a real Apache.
+          # mariadb-server: test-update-wp-e2e.sh runs update.sh wp against a real MariaDB (host-bound accounts).
+          sudo systemctl stop apache2 mariadb 2>/dev/null || true
       # Root: the repair tests (remoteip-fix and others) refuse to run without it,
       # exactly as the tools do on a VM.
+      # 10.48: a VM built on 10.26 upgraded by its own 10.26 tool. e2b900f is
+      # the last 10.26 commit on main; a fork without it skips that test.
       - name: test/run-all-checks.sh
-        run: sudo env BUSYBOX="$(command -v busybox)" bash test/run-all-checks.sh
+        run: |
+          FROM=""
+          if git cat-file -e 'e2b900f^{commit}' 2>/dev/null; then
+            mkdir -p "$RUNNER_TEMP/from"
+            git archive --prefix=wasp-10.26/ e2b900f | tar -x -C "$RUNNER_TEMP/from"
+            FROM="$RUNNER_TEMP/from/wasp-10.26"
+          fi
+          sudo env BUSYBOX="$(command -v busybox)" WASP_TEST_FROM="$FROM" bash test/run-all-checks.sh
 
-  wordpress:
-    name: Content tools against real WordPress
+  base-image:
+    # The disk image install.sh builds (10.43), built here with the same
+    # options (lib/alpine-image.sh) and booted under QEMU's SeaBIOS, as on a
+    # Proxmox host, to a login prompt on the serial console.
+    name: Base image builds and boots (Alpine, SeaBIOS)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - name: Install PHP and MariaDB
+      - uses: actions/checkout@v7
+      - name: Install QEMU and the image builder's tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq php-cli php-mysql php-mbstring mariadb-server
-      # Pinned: the versions the release was tested against. WP-CLI by checksum.
-      - name: WordPress 6.8.3 and WP-CLI 2.12.0
+          sudo apt-get install -y -qq qemu-utils qemu-system-x86 rsync fdisk e2fsprogs
+      - name: test/ci-boot-alpine-image.sh
+        run: sudo bash test/ci-boot-alpine-image.sh
+
+  wordpress:
+    # 10.47: run inside the WordPress image production serves from, so the PHP
+    # under test is that image's own build with its own extensions, not
+    # Ubuntu's 8.3 (whose php.ini also hides deprecations). The tag is the one
+    # a VM pulls; it moves when upstream rebuilds it, which is the point: this
+    # tests what the next install or `update.sh wp` gets. The first step prints
+    # the PHP version so a run says which build it checked.
+    name: Content tools against real WordPress (PHP ${{ matrix.php }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 8.5: a VM built from 10.36 on (7.2-php8.5-apache).
+        # 8.4: VMs built before 10.36 keep it until `update.sh wp` moves them,
+        #      and an upgrade still lands the new mu-plugins on it.
+        # 8.3: what this job ran on Ubuntu until 10.47, kept so nothing it
+        #      covered is lost.
+        php: ["8.5", "8.4", "8.3"]
+    container:
+      image: docker.io/library/wordpress:7.2-php${{ matrix.php }}-apache
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      # test-php-compat.sh fails if the image turns out to carry another PHP.
+      WASP_TEST_PHP_EXPECT: ${{ matrix.php }}
+    steps:
+      # git before checkout, so checkout clones rather than downloading an archive.
+      - name: Install what the tests use
         run: |
-          git clone --quiet --depth 1 --branch 6.8.3 https://github.com/WordPress/WordPress.git "$RUNNER_TEMP/wp"
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            git ca-certificates curl jq python3 openssl mariadb-server mariadb-client >/dev/null
+          php -v | head -1
+          php -m | tr '\n' ' '; echo
+      - uses: actions/checkout@v7
+      # Every deprecation, warning and notice from every PHP script the tests
+      # start, recorded to one file by test/php-error-recorder.php. It goes in
+      # the image's own ini directory, so a process started with a cleared
+      # environment loads it too, and it records without changing where PHP
+      # sends its own errors, which several tests read. Proven to work before
+      # anything relies on it: a log that stays empty because recording never
+      # started would read as a clean run.
+      - name: Record every PHP deprecation, warning and notice
+        run: |
+          mkdir -p /tmp/php-ci
+          : > /tmp/php-ci/php-errors.log; chmod 666 /tmp/php-ci/php-errors.log
+          scan=$(php -r 'echo PHP_CONFIG_FILE_SCAN_DIR;')
+          # error_log emptied: the image sets /dev/stderr, which PHP opens as a
+          # second handle on a test's redirected log, so lines written through
+          # the two overwrite each other. Empty, PHP writes to the stderr it
+          # was given, as Ubuntu's PHP did; where errors are shown is unchanged.
+          printf '%s\n' "auto_prepend_file = $GITHUB_WORKSPACE/test/php-error-recorder.php" \
+            'wasp_ci.error_log = /tmp/php-ci/php-errors.log' 'error_log =' > "$scan/zz-wasp-ci.ini"
+          printf '<?php trigger_error("wasp-ci-probe", E_USER_DEPRECATED);\n' > /tmp/php-ci/probe.php
+          env -i "$(command -v php)" /tmp/php-ci/probe.php
+          grep -q wasp-ci-probe /tmp/php-ci/php-errors.log || { echo "::error::the PHP error recorder is not running"; exit 1; }
+          : > /tmp/php-ci/php-errors.log
+      # Every shipped PHP file linted and every PHP test run with all levels on.
+      - name: test/test-php-compat.sh
+        run: bash test/test-php-compat.sh
+      # Pinned: the versions the release was tested against. WP-CLI by checksum.
+      - name: WordPress 6.9.12 and WP-CLI 3.0.1
+        run: |
+          git clone --quiet --depth 1 --branch 6.9.12 https://github.com/WordPress/WordPress.git "$RUNNER_TEMP/wp"
           curl -fsSL -o "$RUNNER_TEMP/wp-cli.phar" \
-            https://github.com/wp-cli/wp-cli/releases/download/v2.12.0/wp-cli-2.12.0.phar
-          echo "ce34ddd838f7351d6759068d09793f26755463b4a4610a5a5c0a97b68220d85c  $RUNNER_TEMP/wp-cli.phar" | sha256sum -c -
+            https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar
+          echo "9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161  $RUNNER_TEMP/wp-cli.phar" | sha256sum -c -
       # Without Elementor: 19 cases. The Elementor pass (Document::save) needs a
       # built Elementor and stays a manual step before a release that touches the
       # content tools (test/README.md).
@@ -61,18 +143,87 @@ jobs:
         run: |
           # rc captured with ||: Actions runs bash with -e, which would stop at a failing $( ).
           rc=0
-          out=$(sudo env WASP_TEST_WP="$RUNNER_TEMP/wp" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
                 bash test/test-links-wordpress.sh 2>&1) || rc=$?
           printf '%s\n' "$out"
           # SKIPPED exits 0: here it would mean nothing ran, so it fails the job.
           if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the real-WordPress test skipped"; exit 1; fi
           exit "$rc"
 
+      # Getting someone back in (wasp-users.sh): the real login guard, MFA
+      # enforcement and Two Factor plugin, checked in the database.
+      # Two Factor 0.17.0 requires WordPress 7.0 and does not activate on 6.9.x,
+      # so this one runs against the current WordPress, 7.2 (10.34 moved it to
+      # 7.1.5 for that reason; 10.36 to 7.2).
+      - name: test/test-users-wordpress.sh
+        run: |
+          git clone --quiet --depth 1 --branch 7.2 https://github.com/WordPress/WordPress.git "$RUNNER_TEMP/wp7"
+          git clone --quiet --depth 1 --branch 0.17.0 https://github.com/WordPress/two-factor.git "$RUNNER_TEMP/two-factor"
+          rc=0
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                WASP_TEST_TWOFACTOR="$RUNNER_TEMP/two-factor" bash test/test-users-wordpress.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the account test skipped"; exit 1; fi
+          exit "$rc"
+
+      # Downloads behind a form (05-wasp-contact.php 1.1): the real handler,
+      # served by PHP's web server, posted to as a browser does.
+      - name: test/test-downloads-wordpress.sh
+        run: |
+          rc=0
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-downloads-wordpress.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the downloads test skipped"; exit 1; fi
+          exit "$rc"
+
+      # Site options (10-wasp-site.php, 10.38): comments off, WebP uploads (needs
+      # php-gd), the maintenance page and the Umami tag, on WordPress 7.2,
+      # with the settings written by the real wasp-site.sh.
+      - name: test/test-site-wordpress.sh
+        run: |
+          rc=0
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-site-wordpress.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the site options test skipped"; exit 1; fi
+          exit "$rc"
+
+      # Search engines (11-wasp-seo.php, 10.39): titles carried over from Yoast,
+      # Rank Math, All in One SEO and SEOPress, sharing tags, JSON-LD, noindex,
+      # the sitemap, redirects imported, the check, on WordPress 7.2.
+      - name: test/test-seo-wordpress.sh
+        run: |
+          rc=0
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-seo-wordpress.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the search engines test skipped"; exit 1; fi
+          exit "$rc"
+
+      # Operator and client mail paths through wp_mail(): two local STARTTLS
+      # SMTP servers, Microsoft's endpoints stood in.
+      - name: test/test-mail-wordpress.sh
+        run: |
+          rc=0
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-mail-wordpress.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the mail test skipped"; exit 1; fi
+          exit "$rc"
+
+      # Anything WASP's code raised while the tests above ran. WordPress's and
+      # wp-cli's own are listed but do not fail the job.
+      - name: PHP errors raised by WASP's code during the WordPress tests
+        if: ${{ !cancelled() }}
+        run: bash test/test-php-compat.sh --log /tmp/php-ci/php-errors.log
+
   alpine:
     name: Shell tools on Alpine (BusyBox native)
     runs-on: ubuntu-24.04
     container:
-      image: alpine:3.20
+      # The Alpine a VM is built on (lib/alpine-image.sh), and its PHP 8.5.
+      image: alpine:3.25
       # nft -c checks rulesets through netlink, which needs CAP_NET_ADMIN even
       # though nothing is loaded. Without it every ruleset "fails" for the wrong reason.
       options: --cap-add NET_ADMIN
@@ -94,8 +245,8 @@ jobs:
       - name: Install what the suite uses
         run: |
           apk add --no-cache python3 curl jq openssl zip unzip yara nftables \
-            php83 php83-curl php83-mysqli php83-sqlite3 php83-pdo_sqlite php83-zip php83-mbstring php83-ctype php83-tokenizer
-          ln -sf /usr/bin/php83 /usr/bin/php
+            php85 php85-curl php85-mysqli php85-sqlite3 php85-pdo_sqlite php85-zip php85-mbstring php85-ctype php85-tokenizer
+          ln -sf /usr/bin/php85 /usr/bin/php
       - name: test/run-all-checks.sh
         working-directory: wasp
         run: BUSYBOX=/bin/busybox bash test/run-all-checks.sh
@@ -108,7 +259,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install minisign
         run: |
           sudo apt-get update -qq
@@ -125,3 +276,17 @@ jobs:
           minisign -Vm MANIFEST.sha256 -P "$PUB"
           sha256sum -c --quiet MANIFEST.sha256
           echo "Signed, and every file matches the signed manifest."
+      # 10.29: and that the signed manifest covers every shipped file. 10.28 was
+      # signed with a manifest that left out hive/, which a VM's checks do not
+      # notice and install-hive.sh refuses.
+      - name: The signed manifest covers every file the release ships
+        run: |
+          { printf '%s\n' install.sh; find lib payload hive -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } > /tmp/shipped
+          awk '{ p = $2; sub(/^\*/, "", p); print p }' MANIFEST.sha256 | LC_ALL=C sort > /tmp/listed
+          LC_ALL=C sort /tmp/shipped -o /tmp/shipped
+          if ! cmp -s /tmp/shipped /tmp/listed; then
+            echo "Shipped but not in the signed manifest:"; comm -23 /tmp/shipped /tmp/listed
+            echo "In the signed manifest but not shipped:"; comm -13 /tmp/shipped /tmp/listed
+            exit 1
+          fi
+          echo "The signed manifest covers all $(wc -l < /tmp/listed) shipped files."
