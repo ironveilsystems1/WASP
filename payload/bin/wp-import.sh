@@ -5,6 +5,10 @@
 #   wp-import.sh where                 how to get an archive here
 #   wp-import.sh fetch s3 <path>       pull from your object storage
 #   wp-import.sh fetch url <url> [sha256]
+#   wp-import.sh pull <https://old-site> [--restore] [--keep-remote] [--restart]
+#                                      copy a live site that runs the WASP Site
+#                                      Transfer plugin (asks for its code)
+#   wp-import.sh plugin                where the plugin's zip is, for the old site
 #   wp-import.sh list                  what has arrived
 #   wp-import.sh inspect <file>        what is inside it — NOTHING is extracted
 #   wp-import.sh extract <file> [--db <dump>] [--keep-plugin <slug>]
@@ -55,8 +59,10 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 [ -r /etc/wp-install/vars.sh ] && . /etc/wp-install/vars.sh
 
-INBOX=/var/lib/wasp-import/incoming
-STAGING=/var/lib/wasp-import/staging
+INBOX="${WASP_IMPORT_INBOX:-/var/lib/wasp-import/incoming}"   # WASP_IMPORT_*: the tests
+STAGING="${WASP_IMPORT_STAGING:-/var/lib/wasp-import/staging}"
+PULLDIR="${WASP_IMPORT_PULL:-/var/lib/wasp-import/pull}"
+TRANSFER_PLUGIN="${WASP_TRANSFER_PLUGIN:-/usr/local/lib/wasp/wasp-transfer.zip}"
 WP_ROOT=/home/wpuser/wp/html
 RCLONE_CONF=/etc/wp-install/rclone.conf
 WPRESS_READER=/usr/local/lib/wasp/wasp-wpress-reader.php
@@ -504,6 +510,15 @@ Getting a backup onto this VM
   ───────────────────────────────────────────────────────
        scp -O /path/to/backup.zip root@${VM_STATIC_IP:-vm-ip}:${INBOX}/
 
+  5. STRAIGHT FROM THE OLD SITE — while it is still online
+  ───────────────────────────────────────────────────────
+     Install the WASP Site Transfer plugin on the old site (its zip:
+     wp-import.sh plugin), create a code under Tools > WASP Transfer, then:
+       wp-import.sh pull https://old-site.example --restore
+     This VM builds nothing on the old host by hand: the plugin exports
+     in short steps, this VM downloads and checks every piece, and the
+     plugin deletes the export afterwards.
+
   ── Then ──────────────────────────────────────────────────────────
        wp-import.sh restore          the whole import, one command
      or step by step:
@@ -673,6 +688,240 @@ fetch)
   esac
   chmod 640 "$INBOX"/* 2>/dev/null || true
   _ok "Done. Next:  wp-import.sh list"
+  ;;
+
+# ── Pull a live site (10.50) ─────────────────────────────────────────────────
+# The old site runs the WASP Site Transfer plugin (payload/lib/wasp-transfer.php).
+# This VM drives it over its REST API: start an export, step it a few seconds
+# at a time until it is built (no host time limit is hit), download every part
+# with resume, check each against the SHA-256 in the plugin's manifest, then
+# tell the plugin to delete the export. The result is the pair `restore`
+# already takes: <host>-files.tar.gz and <host>-db.sql.gz.
+#
+# The code travels in a request header from a 0600 file, never on a command
+# line or in a URL. The old site's host is opened in the egress proxy for this
+# pull only, renewed while it runs, and closed at the end.
+plugin)
+  _hdr "WASP Site Transfer plugin"
+  if [ -r "$TRANSFER_PLUGIN" ]; then
+    _ok "${TRANSFER_PLUGIN}  ($(sha256sum "$TRANSFER_PLUGIN" | cut -c1-16)…)"
+    _note "Copy it to your workstation:"
+    _note "  scp -O ${ADMIN_USER:-admin}@${VM_STATIC_IP:-vm-ip}:${TRANSFER_PLUGIN} ."
+    _note "On the old site: Plugins > Add New > Upload Plugin, activate it, then"
+    _note "Tools > WASP Transfer > Create a transfer code. Then here:"
+    _note "  wp-import.sh pull https://old-site.example --restore"
+  else
+    _bad "The plugin is not installed on this VM (${TRANSFER_PLUGIN})."
+    _note "It comes with WASP 10.50 and later: doas wasp-upgrade.sh apply"
+    exit 1
+  fi
+  ;;
+
+pull)
+  shift
+  _purl=""; _prestore=0; _pkeep=0; _prestart=0; _phttp=0; _rpass=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --restore) _prestore=1 ;;
+      --keep-remote) _pkeep=1 ;;
+      --restart) _prestart=1 ;;
+      --insecure-http) _phttp=1 ;;
+      --accept-findings|--force|--no-remediate|--keep-files) _rpass="${_rpass} ${1}" ;;
+      --keep-plugin) [ -n "${2:-}" ] || { echo "Usage: --keep-plugin <slug>" >&2; exit 1; }
+            case "$2" in *[!a-z0-9._-]*) _bad "Not a plugin slug: $2"; exit 1 ;; esac
+            _rpass="${_rpass} --keep-plugin ${2}"; shift ;;
+      -*) _bad "Unknown option: $1"; exit 1 ;;
+      *) [ -z "$_purl" ] && _purl="$1" || { _bad "One site at a time: $1"; exit 1; } ;;
+    esac
+    shift
+  done
+  [ -n "$_purl" ] || { echo "Usage: wp-import.sh pull <https://old-site> [--restore] [--keep-remote] [--restart]" >&2; exit 1; }
+  _purl="${_purl%/}"
+  case "$_purl" in
+    https://*) : ;;
+    http://*) [ "$_phttp" = 1 ] || { _bad "Plain http:// would send the code and the site's data readable."
+                                     _note "Use the site's https:// address. On a private network only: --insecure-http"; exit 1; } ;;
+    *) _bad "Give the old site's address, starting https://"; exit 1 ;;
+  esac
+  _phost=$(printf '%s' "$_purl" | sed 's|^[a-zA-Z]*://||; s|[/:?#].*||' | tr 'A-Z' 'a-z')
+  case "$_phost" in ''|*[!a-z0-9.-]*) _bad "Cannot read a host name from ${_purl}"; exit 1 ;; esac
+  command -v curl >/dev/null 2>&1 || { _bad "curl is not installed"; exit 1; }
+  command -v jq >/dev/null 2>&1 || { _bad "jq is not installed: apk add jq"; exit 1; }
+
+  _free=$(df -Pk / | awk 'NR==2{print $4}')
+  [ "${_free:-0}" -lt 2097152 ] && { _bad "Less than 2 GB free. A pull could fill the disk and take the site down."; exit 1; }
+
+  # The code: asked for (not echoed), or WASP_TRANSFER_CODE for scripts.
+  _pcode="${WASP_TRANSFER_CODE:-}"
+  if [ -z "$_pcode" ]; then
+    [ -t 0 ] || { _bad "No terminal to ask for the code: set WASP_TRANSFER_CODE"; exit 1; }
+    printf '  Transfer code from the old site (Tools > WASP Transfer): '
+    stty -echo 2>/dev/null; read -r _pcode || _pcode=""; stty echo 2>/dev/null; echo ""
+  fi
+  _pcode=$(printf '%s' "$_pcode" | tr -d ' \t\r\n')
+  case "$_pcode" in wtx1.*) : ;; *) _bad "That is not a transfer code (they start wtx1.)"; exit 1 ;; esac
+  case "${_pcode#wtx1.}" in *[!A-Za-z0-9_-]*|'') _bad "That is not a transfer code."; exit 1 ;; esac
+
+  mkdir -p "$PULLDIR" && chmod 700 "$PULLDIR"
+  _pw="${PULLDIR}/${_phost}"
+  mkdir -p "$_pw" && chmod 700 "$_pw"
+  _phdr="${_pw}/.header"
+  ( umask 077; printf 'X-WASP-Transfer: %s\n' "$_pcode" > "$_phdr" )
+  _pcode=""
+  _papi="${_purl}/?rest_route=/wasp-transfer/v1"
+
+  # Egress: the old site's host, for this pull, renewed while it runs.
+  _pproxy=""; _pwin=0; _ptag="pull-$$"; _pwin_at=0
+  if [ "${EGRESS_PROXY:-0}" = "1" ] || podman container exists squid 2>/dev/null; then
+    _pproxy="${WASP_PROXY_URL:-http://10.89.10.2:3128}"
+  fi
+  _pclose() {
+    rm -f "$_phdr"
+    [ "$_pwin" = 1 ] || return 0
+    _pwin=0
+    /usr/local/bin/wasp-egress.sh close --tag "$_ptag" >/dev/null 2>&1 \
+      || _warn "Could not close ${_phost} in the egress proxy now. It closes by itself within the hour."
+  }
+  trap '_pclose' EXIT
+  trap 'exit 130' INT TERM
+  _popen() {   # (re)open the host for 60 minutes when the window is older than 45
+    [ -n "$_pproxy" ] || return 0
+    _now=$(date +%s)
+    [ "$_pwin" = 1 ] && [ $((_now - _pwin_at)) -lt 2700 ] && return 0
+    /usr/local/bin/wasp-egress.sh allow "$_phost" --for 60 --tag "$_ptag" \
+      --reason "wp-import.sh pull from ${_phost}" >/dev/null 2>&1 \
+      || { _bad "Could not open ${_phost} in the egress proxy."; exit 1; }
+    [ "$_pwin" = 1 ] || { _note "Opened ${_phost} in the egress proxy for this pull."; sleep 2; }
+    _pwin=1; _pwin_at=$_now
+  }
+  # _pcurl <method> <path>: the body in ${_pw}/.body, the HTTP code in $_pcode_http.
+  # Called directly, never in $(...): it keeps the egress window's state.
+  _pcurl() {
+    _m="$1"; _path="$2"
+    _popen
+    rm -f "${_pw}/.body"
+    if [ -n "$_pproxy" ]; then
+      _pcode_http=$(curl -sS -o "${_pw}/.body" -w '%{http_code}' --max-time 300 -x "$_pproxy" -H @"$_phdr" -X "$_m" "${_papi}${_path}" 2>"${_pw}/.err")
+    else
+      _pcode_http=$(curl -sS -o "${_pw}/.body" -w '%{http_code}' --max-time 300 -H @"$_phdr" -X "$_m" "${_papi}${_path}" 2>"${_pw}/.err")
+    fi
+    case "$_pcode_http" in [0-9][0-9][0-9]) : ;; *) _pcode_http=000 ;; esac
+    return 0
+  }
+  _pbody() { cat "${_pw}/.body" 2>/dev/null; }
+  _pmsg() { jq -r '.message // empty' "${_pw}/.body" 2>/dev/null | head -1; }
+
+  _hdr "Pulling ${_purl}"
+  _pcurl GET /status; _st=$(_pbody)
+  case "$_pcode_http" in
+    200) : ;;
+    403) _bad "The old site refused: $(_pmsg)"
+         _note "Check the code (Tools > WASP Transfer); it lasts 24 hours and one transfer."; exit 1 ;;
+    404) _bad "No WASP Site Transfer plugin answers at ${_purl}."
+         _note "Is it installed and active? Its zip:  wp-import.sh plugin"; exit 1 ;;
+    000) _bad "Could not reach ${_purl}: $(tail -1 "${_pw}/.err" 2>/dev/null)"
+         [ -n "$_pproxy" ] && _note "A 403 from the proxy: podman exec squid tail -5 /var/log/squid/access.log"
+         exit 1 ;;
+    *)   _bad "The old site answered ${_pcode_http}: $(_pmsg)"
+         _note "A security plugin there may block the REST API for visitors; allow /wasp-transfer/ in it."; exit 1 ;;
+  esac
+  printf '%s' "$_st" | jq -e '.plugin' >/dev/null 2>&1 || { _bad "The answer is not from the transfer plugin."; exit 1; }
+  _ok "$(printf '%s' "$_st" | jq -r '"WordPress \(.wordpress) on PHP \(.php), \(.tables) tables (\((.db_bytes/1048576)|floor) MB), prefix \(.table_prefix)"')"
+  [ "$(printf '%s' "$_st" | jq -r '.multisite')" = true ] && _warn "This is a multisite network: every site in it comes across."
+
+  _pcurl POST "/export/start&restart=${_prestart}"; _a=$(_pbody)
+  [ "$_pcode_http" = 200 ] || { _bad "Could not start the export: $(_pmsg)"; exit 1; }
+  [ "$(printf '%s' "$_a" | jq -r '.resumed')" = true ] && _note "Resuming the export already on the old site (--restart to begin again)."
+
+  # Steps: a few seconds each on the old host, until it reports done.
+  _fails=0; _last=""
+  while :; do
+    _pcurl POST "/export/step&budget=${WASP_TRANSFER_BUDGET:-15}"; _a=$(_pbody)
+    case "$_pcode_http" in
+      200) _fails=0 ;;
+      409) _fails=$((_fails + 1)); sleep 5 ;;       # a step still running there
+      500) _bad "The export failed on the old site: $(_pmsg)"; exit 1 ;;
+      *)   _fails=$((_fails + 1)); sleep $((_fails * 5)) ;;
+    esac
+    [ "$_fails" -gt 8 ] && { _bad "The old site stopped answering (${_pcode_http}). Run the same command again to resume."; exit 1; }
+    [ "$_pcode_http" = 200 ] || continue
+    _line=$(printf '%s' "$_a" | jq -r '"\(.phase): \(.progress.rows) rows, \(.progress.files_done)/\(.progress.files_listed) files, \((.progress.bytes_done/1048576)|floor) MB"')
+    [ "$_line" != "$_last" ] && { printf '     %s\n' "$_line"; _last="$_line"; }
+    [ "$(printf '%s' "$_a" | jq -r '.done')" = true ] && break
+  done
+
+  _pcurl GET /export/manifest; _man=$(_pbody)
+  [ "$_pcode_http" = 200 ] && printf '%s' "$_man" | jq -e '.format == "wasp-transfer/1"' >/dev/null 2>&1 \
+    || { _bad "No usable manifest from the old site."; exit 1; }
+  printf '%s' "$_man" > "${_pw}/manifest.json"
+  _nsk=$(jq -r '.skipped_total' "${_pw}/manifest.json")
+  if [ "${_nsk:-0}" -gt 0 ]; then
+    _warn "${_nsk} item(s) left out on the old site (links, unreadable files, over 2 GB):"
+    jq -r '.skipped[]' "${_pw}/manifest.json" | head -10 | sed 's/^/       /'
+    [ "$_nsk" -gt 10 ] && _note "All of them: jq -r '.skipped[]' ${_pw}/manifest.json"
+  fi
+
+  # Download every part; resume what is there; check each SHA-256.
+  jq -r '.artifacts[] | "\(.name)\t\(.size)\t\(.sha256)"' "${_pw}/manifest.json" > "${_pw}/parts"
+  _need=$(awk -F'\t' '{s+=$2} END {printf "%d", s/1024}' "${_pw}/parts")
+  _free=$(df -Pk "$PULLDIR" | awk 'NR==2{print $4}')
+  [ "$((_need * 3))" -lt "${_free:-0}" ] || { _bad "Not enough room: the parts are $((_need / 1024)) MB and this needs about three times that free."; exit 1; }
+  while IFS='	' read -r _n _sz _sum; do
+    case "$_n" in database.sql.gz|files.tar.[0-9][0-9][0-9][0-9]) : ;; *) _bad "Unexpected part name in the manifest: ${_n}"; exit 1 ;; esac
+    _dst="${_pw}/${_n}"
+    if [ -f "$_dst" ] && [ "$(stat -c %s "$_dst")" = "$_sz" ] && [ "$(sha256sum "$_dst" | awk '{print $1}')" = "$_sum" ]; then
+      _ok "${_n} already here"; continue
+    fi
+    [ -f "$_dst" ] && [ "$(stat -c %s "$_dst")" -gt "$_sz" ] && rm -f "$_dst"
+    _try=0
+    while :; do
+      _try=$((_try + 1))
+      _popen
+      _cx=""; [ -n "$_pproxy" ] && _cx="-x $_pproxy"
+      # shellcheck disable=SC2086
+      curl -sS -f -C - --max-time 3600 $_cx -H @"$_phdr" -o "$_dst" "${_papi}/export/download&name=${_n}" 2>"${_pw}/.err"
+      [ "$(stat -c %s "$_dst" 2>/dev/null || echo 0)" = "$_sz" ] && break
+      [ "$_try" -ge 5 ] && { _bad "${_n}: download incomplete after 5 tries ($(tail -1 "${_pw}/.err")). Run the same command again to resume."; exit 1; }
+      sleep $((_try * 5))
+    done
+    _got=$(sha256sum "$_dst" | awk '{print $1}')
+    [ "$_got" = "$_sum" ] || { _bad "${_n}: SHA-256 does not match the old site's manifest. Removed; run again."; rm -f "$_dst"; exit 1; }
+    _ok "${_n}  $((_sz / 1048576)) MB, SHA-256 matches"
+  done < "${_pw}/parts"
+
+  # Assemble the pair restore takes.
+  _stamp=$(date -u +%Y%m%d-%H%M%S)
+  _ffile="${INBOX}/${_phost}-${_stamp}-files.tar.gz"
+  _dfile="${INBOX}/${_phost}-${_stamp}-db.sql.gz"
+  ls "${_pw}"/files.tar.[0-9][0-9][0-9][0-9] >/dev/null 2>&1 || { _bad "The export has no files archive."; exit 1; }
+  cat "${_pw}"/files.tar.[0-9][0-9][0-9][0-9] | gzip -6 > "${_ffile}.part" && mv "${_ffile}.part" "$_ffile" \
+    || { rm -f "${_ffile}.part"; _bad "Could not write ${_ffile}"; exit 1; }
+  gzip -t "${_pw}/database.sql.gz" 2>/dev/null || { _bad "database.sql.gz is not a valid gzip stream."; exit 1; }
+  cp "${_pw}/database.sql.gz" "$_dfile"
+  chmod 640 "$_ffile" "$_dfile"
+  [ -n "${ADMIN_USER:-}" ] && chown "root:${ADMIN_USER}" "$_ffile" "$_dfile" 2>/dev/null
+  _ok "$(basename "$_ffile")  $(du -h "$_ffile" | cut -f1)"
+  _ok "$(basename "$_dfile")  $(du -h "$_dfile" | cut -f1)"
+
+  if [ "$_pkeep" = 1 ]; then
+    _note "The export stays on the old site (--keep-remote); the code still works until it expires."
+  else
+    _pcurl POST /export/finish
+    [ "$_pcode_http" = 200 ] && _ok "The old site deleted its export; the code is used up." \
+      || _warn "The old site did not confirm deleting its export: revoke the code there (Tools > WASP Transfer)."
+  fi
+  rm -rf "$_pw"
+  _pclose
+  logger -t wp-import "pulled ${_phost}: $(basename "$_ffile") $(basename "$_dfile")" 2>/dev/null || true
+
+  if [ "$_prestore" = 1 ]; then
+    _note "Restoring:  wp-import.sh restore $(basename "$_ffile") --db $(basename "$_dfile")"
+    # shellcheck disable=SC2086
+    exec "$0" restore "$_ffile" --db "$_dfile" $_rpass
+  fi
+  echo ""
+  _note "Next:  wp-import.sh restore $(basename "$_ffile") --db $(basename "$_dfile")"
+  _note "Remove the transfer plugin from the old site when you are done with it."
   ;;
 
 # ── List ─────────────────────────────────────────────────────────────────────

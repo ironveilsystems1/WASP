@@ -31,51 +31,6 @@ _vars_q() {
   printf "'%s'" "$q"
 }
 
-# ── WASP Hive: stage the hive/ release and a first-boot launcher, and stop ──
-# None of the WordPress payload goes onto a Hive. What does: hive/, plus
-# install.sh and the signed manifest, so install-hive.sh on the VM verifies
-# the files again before installing them -- the same check it makes when run
-# by hand. The launcher runs once and removes itself on success; on failure
-# it stays, and the next boot tries again.
-if [[ "${WASP_ROLE:-wordpress}" == "hive" ]]; then
-  [[ -r "${REPO_DIR}/hive/install-hive.sh" ]] || msg_error "hive/ not found under ${REPO_DIR} — incomplete release."
-  _REL="$MNT/root/wasp-hive-release"
-  mkdir -p "$_REL"
-  cp -a "${REPO_DIR}/hive" "$_REL/hive"
-  rm -rf "$_REL/hive/__pycache__"
-  cp -a "${REPO_DIR}/install.sh" "$_REL/install.sh"
-  [[ -f "${REPO_DIR}/MANIFEST.sha256" ]] && cp -a "${REPO_DIR}/MANIFEST.sha256" "$_REL/"
-  [[ -f "${REPO_DIR}/MANIFEST.sha256.minisig" ]] && cp -a "${REPO_DIR}/MANIFEST.sha256.minisig" "$_REL/"
-  chmod -R go-w "$_REL"
-  _HARGS="--name $(_vars_q "${HIVE_NAME:-$HN}")"
-  [[ -n "$SSH_CIDR" ]] && _HARGS="${_HARGS} --ssh-cidr $(_vars_q "$SSH_CIDR")"
-  [[ -n "${HIVE_DASHBOARD_CIDR:-}" ]] && _HARGS="${_HARGS} --dashboard-cidr $(_vars_q "$HIVE_DASHBOARD_CIDR")"
-  [[ -n "${HIVE_INGEST_CIDR:-}" ]] && _HARGS="${_HARGS} --ingest-cidr $(_vars_q "$HIVE_INGEST_CIDR")"
-  [[ -n "${WASP_PUBKEY:-}" ]] && _HARGS="${_HARGS} --pubkey $(_vars_q "$WASP_PUBKEY")"
-  # Unverified only when the host install itself ran unverified, by the
-  # operator's explicit choice: the same release, the same verdict.
-  if [[ ! -f "${REPO_DIR}/MANIFEST.sha256.minisig" || "${WASP_DEV_UNVERIFIED:-0}" == "1" || "${WASP_ACCEPT_UNVERIFIED:-0}" == "1" ]]; then
-    _HARGS="${_HARGS} --unverified"
-    msg_warn "This release is not signed: the Hive will be installed UNVERIFIED."
-  fi
-  mkdir -p "$MNT/etc/local.d"
-  cat > "$MNT/etc/local.d/01-wasp-hive.start" << HIVELAUNCH
-#!/bin/sh
-# WASP Hive first boot (written by install.sh). Removes itself once it succeeds.
-[ -e /var/lib/wasp-hive/.installed ] && exit 0
-mkdir -p /var/log
-if sh /root/wasp-hive-release/hive/install-hive.sh ${_HARGS} >> /var/log/wasp-hive-install.log 2>&1; then
-  mkdir -p /var/lib/wasp-hive && : > /var/lib/wasp-hive/.installed
-  rm -f /etc/local.d/01-wasp-hive.start
-fi
-HIVELAUNCH
-  chmod +x "$MNT/etc/local.d/01-wasp-hive.start"
-  mkdir -p "$MNT/etc/runlevels/default"
-  msg_ok "WASP Hive release staged; install-hive.sh runs on first boot"
-  unset _REL _HARGS
-  return 0
-fi
-
 # Write installer variables that can't go in the INSTALLER_EOF heredoc
 # (which is single-quoted on the host, so host variables don't expand inside).
 # The installer sources this file early in Stage 2.
@@ -165,6 +120,7 @@ PVE_BACKUP_JOB=$(_vars_q "${PVE_BACKUP_JOB:-}")
 PVE_BACKUP_NOTE=$(_vars_q "${PVE_BACKUP_NOTE:-}")
 PVE_BACKUP_OFFSITE=$(_vars_q "${PVE_BACKUP_OFFSITE:-no}")
 PVE_BACKUP_HOURS=$(_vars_q "${PVE_BACKUP_HOURS:-36}")
+PVE_VMID=$(_vars_q "${VMID:-}")
 CTI_ENRICH_BANS=$(_vars_q "${CTI_ENRICH_BANS:-0}")
 WORDFENCE_API_KEY=$(_vars_q "${WORDFENCE_API_KEY:-}")
 WORDFENCE_API_KEY_2=$(_vars_q "${WORDFENCE_API_KEY_2:-}")

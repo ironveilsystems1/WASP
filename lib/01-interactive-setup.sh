@@ -8,35 +8,14 @@
 # ── Interactive setup ─────────────────────────────────────────────────────────
 clear
 # ── What is being built ──────────────────────────────────────────────────────
-# A WASP WordPress VM (everything below), or a WASP Hive: the read-only fleet
-# console the WASP VMs report to (docs/HIVE.md). The Hive takes the same VM,
-# disk, network, SSH-key and firewall questions and none of the WordPress
-# ones, and runs hive/install-hive.sh on first boot. Presettable: WASP_ROLE.
-WASP_ROLE="${WASP_ROLE:-}"
-if [[ -z "$WASP_ROLE" ]]; then
-  echo -e "\n${BLD}  What are you building?${CL}"
-  echo    "    1) A WASP WordPress VM"
-  echo    "    2) A WASP Hive — the fleet console your WASP VMs report to"
-  read -rp "  Choice [1] : " _ROLE
-  case "${_ROLE}" in 2) WASP_ROLE="hive" ;; *) WASP_ROLE="wordpress" ;; esac
-  unset _ROLE
+# A WASP WordPress VM. Until 10.50 this installer could also build a WASP Hive
+# (the fleet console); since 10.51 the Hive is its own project, WASP-Hive, with
+# its own installer. WASP_ROLE=hive, preset from an older habit, is refused
+# with that pointer rather than silently building a WordPress VM instead.
+if [[ "${WASP_ROLE:-wordpress}" != "wordpress" ]]; then
+  msg_error "WASP_ROLE=${WASP_ROLE}: this installer builds WordPress VMs only. A WASP Hive is built with WASP-Hive's own install.sh (since WASP 10.51)."
 fi
-[[ "$WASP_ROLE" == "hive" || "$WASP_ROLE" == "wordpress" ]] || msg_error "WASP_ROLE must be wordpress or hive."
-if [[ "$WASP_ROLE" == "hive" ]]; then
-  # A console and a small database: these are the right size, not the
-  # minimum. Change them in Proxmox later if the fleet grows past ~100 VMs.
-  CORES=1; RAM=1024; DISK="8G"
-  clear
-  wasp_logo "Hive · fleet console for WASP VMs" "${WASP_VERSION:-unknown}"
-  echo    "  Alpine (auto) + Python standard library + nftables. No containers."
-  echo    "  ${CORES} CPU · ${RAM} MB · ${DISK}"
-  echo ""
-  echo -e "  ${YW}Read-only. WASP VMs push a report to it every 15 minutes over TLS${CL}"
-  echo -e "  ${YW}pinned to its own key. It never connects to them and holds no${CL}"
-  echo -e "  ${YW}credential that could. Dashboard sign-in: password + authenticator.${CL}"
-  echo ""
-fi
-if [[ "$WASP_ROLE" == "wordpress" ]]; then
+WASP_ROLE="wordpress"
 wasp_logo "WordPress Alpine Security Platform" "${WASP_VERSION:-unknown}"
 echo    "  Alpine (auto) + Podman (WordPress + MariaDB) + CrowdSec + nftables"
 echo    "  ${CORES} CPU · ${RAM} MB · ${DISK} · hardened Apache + PHP"
@@ -153,7 +132,7 @@ echo -e "  ${YW}  Press Enter to begin.${CL}"
 read -r _INTRO_ACK
 unset _INTRO_ACK
 echo ""
-fi   # end of the WordPress-only introduction
+# (end of the introduction)
 
 # ── Security-reasoning blocks ────────────────────────────────────────────────
 # Several prompts below carry a short "what this does and does not buy you"
@@ -201,11 +180,7 @@ while [[ -z "$ROOT_PASS" ]]; do
     || echo -e "  ${RD}Passwords do not match.${CL}"
 done
 
-if [[ "$WASP_ROLE" == "hive" ]]; then
-  read -rp "  Hostname       [wasp-hive] : " HN; HN="${HN:-wasp-hive}"
-else
-  read -rp "  Hostname       [wordpress] : " HN; HN="${HN:-wordpress}"
-fi
+read -rp "  Hostname       [wordpress] : " HN; HN="${HN:-wordpress}"
 
 echo ""
 # ── Storage: listed correctly, defaulted to what exists, and validated ───────
@@ -762,7 +737,7 @@ fi
 # Sanitise: lowercase, alnum + underscore/hyphen, must start with a letter
 # (POSIX username rules) — same sanitisation style as WP_ADMIN_SLUG below,
 # plus an explicit leading-character check that a URL slug doesn't need.
-_ADMIN_DEFAULT="wpadmin"; [[ "$WASP_ROLE" == "hive" ]] && _ADMIN_DEFAULT="hiveadmin"
+_ADMIN_DEFAULT="wpadmin"
 read -rp "  Admin account username [${_ADMIN_DEFAULT}] : " ADMIN_USER_RAW
 ADMIN_USER=$(echo "${ADMIN_USER_RAW:-$_ADMIN_DEFAULT}" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9_-' '-' | sed 's/^-//;s/-$//')
 [[ "$ADMIN_USER" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || ADMIN_USER="wpadmin"
@@ -970,60 +945,6 @@ if [ -n "$_OVL" ]; then
 fi
 unset _OVL _SRC
 SSH_CIDR=$(_ask_cidr "  Restrict SSH (22) to a CIDR?           (blank = any)  : ")
-
-# ── WASP Hive: the rest of its questions, then done ─────────────────────────
-# Everything after this point configures WordPress. The Hive needs three more
-# answers and a confirmation, and returns from here.
-if [[ "$WASP_ROLE" == "hive" ]]; then
-  DEPLOYMENT_PROFILE="production"
-  echo ""
-  echo -e "  ${BLD}Who may open the dashboard?${CL}"
-  echo -e "  ${YW}Your admin network. The dashboard is read-only and needs a password${CL}"
-  echo -e "  ${YW}and an authenticator code, and it shows every client's weak spots:${CL}"
-  echo -e "  ${YW}narrow this to where your staff work from. Blank = the SSH range above.${CL}"
-  HIVE_DASHBOARD_CIDR=$(_ask_cidr "  Dashboard CIDR(s)                       (blank = SSH range) : ")
-  HIVE_DASHBOARD_CIDR="${HIVE_DASHBOARD_CIDR:-$SSH_CIDR}"
-  echo ""
-  echo -e "  ${BLD}Which networks are the WASP VMs on?${CL}"
-  echo -e "  ${YW}Only these may send reports (each still needs its own token).${CL}"
-  echo -e "  ${YW}List every VLAN that holds a WASP VM. Blank = any address.${CL}"
-  HIVE_INGEST_CIDR=$(_ask_cidr "  WASP VM network CIDR(s)                 (blank = any)       : ")
-  echo ""
-  read -rp "  Name for the Hive's certificate [${HN}] : " HIVE_NAME
-  HIVE_NAME=$(printf '%s' "${HIVE_NAME:-$HN}" | tr -cd 'A-Za-z0-9.-')
-  HIVE_NAME="${HIVE_NAME:-$HN}"
-  # Key-only SSH, as for a production WASP VM: this machine sees the fleet.
-  if [[ "$DISABLE_PW_AUTH" != "1" ]]; then
-    msg_warn "A WASP Hive needs key-only SSH. Paste a public key, or a path to one (blank = done)."
-    while [[ "$DISABLE_PW_AUTH" != "1" ]]; do
-      read -rp "  Key or file path : " _HK
-      [[ -z "$_HK" ]] && { [[ "$_ssh_key_count" -gt 0 ]] && break; msg_warn "  At least one key is required."; continue; }
-      if [[ "$_HK" != *" "* && ( "$_HK" == /* || "$_HK" == ~* || "$_HK" == ./* || -f "$_HK" ) ]]; then
-        _load_ssh_key_file "$_HK"
-      else
-        _add_ssh_key "$_HK" "pasted"
-      fi
-    done
-    DISABLE_PW_AUTH=1
-    ADMIN_PASS=$(openssl rand -base64 36 | tr -dc 'A-Za-z0-9' | head -c 24)
-    unset _HK
-  fi
-  echo ""
-  echo -e "  ${BLD}─── Summary ──────────────────────────────────────${CL}"
-  printf  "  %-18s %s\n"  "Building:"    "WASP Hive (fleet console)"
-  printf  "  %-18s %s\n"  "VM ID:"       "$VMID"
-  printf  "  %-18s %s\n"  "Hostname:"    "$HN"
-  printf  "  %-18s %s CPU · %s MB · %s\n" "Resources:"  "$CORES" "$RAM" "$DISK"
-  printf  "  %-18s %s\n"  "SSH:"         "${ADMIN_USER} — key-only (root SSH disabled), from ${SSH_CIDR:-any}"
-  printf  "  %-18s %s\n"  "Dashboard from:" "${HIVE_DASHBOARD_CIDR:-any}"
-  printf  "  %-18s %s\n"  "Reports from:" "${HIVE_INGEST_CIDR:-any}"
-  printf  "  %-18s %s\n"  "Certificate:"  "${HIVE_NAME} (self-signed; VMs pin its key)"
-  printf  "  %-18s %s\n"  "Network:"     "${NET_MODE}${VM_STATIC_IP:+ ($VM_STATIC_IP/$VM_PREFIX)}"
-  echo ""
-  read -rp "  Proceed? [Y/n] : " yn
-  [[ "${yn:-Y}" =~ ^[Yy] ]] || { echo "Aborted."; _DESTROY_VM=0; exit 0; }
-  return 0
-fi
 
 # ── Asked HERE, not after the wp-admin questions ─────────────────────────────
 # It used to be asked 34 lines later, which meant the operator answered BOTH
@@ -2741,7 +2662,7 @@ fi
 unset _PVJ
 
 # ── WASP Hive: report this VM to the fleet console (optional) ──────────────
-# The Hive is a separate VM (build one with this installer: role "WASP Hive").
+# The Hive is a separate VM, built with WASP-Hive's own installer (since 10.51).
 # Joining needs the one line `hive-admin enroll <node>` prints on the Hive. It
 # is used once, at the end of the install, and then removed from vars.sh.
 # Presettable: WASP_HIVE_ENROLL="https://hive <node> <token> <pin>".

@@ -10,13 +10,13 @@ lines it added (backups, wp-cron, scans and the operator's own jobs gone).
 
 `FILENAME == ARGV[1]` says what was meant and is right when the first file is
 empty, in BusyBox awk, mawk and gawk alike. This check refuses the old idiom
-in install.sh, lib/, payload/ and hive/.
+in install.sh, lib/ and payload/.
 """
 import glob, re, sys
 
 PAT = re.compile(r'NR\s*==\s*FNR|FNR\s*==\s*NR')
 files = ['install.sh'] + glob.glob('lib/**/*', recursive=True) \
-    + glob.glob('payload/**/*', recursive=True) + glob.glob('hive/**/*', recursive=True)
+    + glob.glob('payload/**/*', recursive=True)
 bad = []
 for f in sorted(set(files)):
     if f.endswith(('.png', '.svg', '.gz', '.mmdb', '.pyc')):

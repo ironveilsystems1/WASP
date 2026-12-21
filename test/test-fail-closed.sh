@@ -1643,13 +1643,13 @@ _has_text "stage 08 installs GNU tar and Info-ZIP" payload/stages/08-update-tool
   "BusyBox unzip cannot list members, and BusyBox tar follows hard-link targets"
 # Since 10.45 the container is created by wasp-wp-run.sh alone (stage 06, the
 # boot service, GeoIP setup and update.sh call it), so the file is its default.
-_has_text "WordPress runs from the file without the root password" payload/bin/wasp-wp-run.sh 'ENV_FILE="\${WP_ENV_FILE:-/etc/wordpress/wp.env}"' \
+_has_text "WordPress runs from the file without the root password" payload/bin/wasp-wp-run.sh 'ENV_FILE="[$][{]WP_ENV_FILE:-/etc/wordpress/wp[.]env[}]"' \
   "any PHP on the site could read MARIADB_ROOT_PASSWORD"
 _has_text "...and passes that file to podman" payload/bin/wasp-wp-run.sh '--env-file "\$ENV_FILE"' \
   "any PHP on the site could read MARIADB_ROOT_PASSWORD"
 _has_text "so does the boot service (through wasp-wp-run.sh, with no other file)" payload/stages/07-openrc-services.sh '^    /usr/local/bin/wasp-wp-run.sh --image "\\\$_WP_RUN_IMAGE"$' \
   "the first reboot would put the root password back in the container"
-_has_text "and the install (through wasp-wp-run.sh, with no other file)" payload/stages/06-containers-mariadb-wordpress.sh '^if ! /usr/local/bin/wasp-wp-run.sh --image "\${WP_IMAGE}"; then$' \
+_has_text "and the install (through wasp-wp-run.sh, with no other file)" payload/stages/06-containers-mariadb-wordpress.sh '^if ! /usr/local/bin/wasp-wp-run[.]sh --image "[$][{]WP_IMAGE[}]"; then$' \
   "any PHP on the site could read MARIADB_ROOT_PASSWORD"
 _has_text "stage 03 writes the secrets with a private umask" payload/stages/03-wordpress-user-and-secrets.sh '^umask 077' \
   "chmod after the write leaves a window"

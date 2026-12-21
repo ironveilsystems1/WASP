@@ -697,6 +697,8 @@ apply)
   fi
   echo ""
   if [ "$_rc" = 0 ]; then _ok "This VM now runs WASP ${REL_VER}."
+    # 10.49: the Proxmox notes name the build installed; the VM cannot change them.
+    [ -x "${R}/usr/local/bin/wasp-pve-notes.sh" ] && _note "Proxmox notes: wasp-pve-notes.sh prints the command that updates them on the host."
   else _warn "Upgraded to ${REL_VER} with problems above. To put the previous state back:  wasp-upgrade.sh rollback"; fi
   exit "$_rc" ;;
 

@@ -4,7 +4,7 @@
 # by the upgrade tool THAT VM HAS
 # =============================================================================
 #
-# 10.48. Field VMs run 10.26 (Melrose Park Fire). On such a VM the operator
+# 10.48. Field VMs run 10.26. On such a VM the operator
 # runs `doas wasp-upgrade.sh apply`, and the tool that runs is the one the VM
 # was given at 10.26: it fetches this release, verifies it, installs it and
 # runs every upgrade step from 10.27 to now, in order, once. test-upgrade.sh
@@ -214,7 +214,7 @@ EOF
 done
 
 # --- the 10.48 step alone, on a crontab no tool emptied --------------------------
-# The field case (Melrose Park Fire, 10.26): the whole cron file installed
+# The field case (a client VM, 10.26): the whole cron file installed
 # twice, comments and all, so every job ran twice.
 echo "── The 10.48 step on a crontab holding the cron file twice"
 V="$T/dup"; mkdir -p "$V/etc/crontabs" "$V/etc/wp-install/payload/cron" "$V/etc/wp-install/payload/upgrade"

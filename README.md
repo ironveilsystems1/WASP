@@ -293,6 +293,52 @@ two or more backups there, it lists them and asks which. Once the site is
 live, the archives and the staging copy are deleted (see *Cleaning up*). The
 sections below are the same pipeline one step at a time.
 
+### Pulling a live site (10.50)
+
+When the old site is still online and you can install a plugin on it, nothing
+has to be downloaded, uploaded or unpacked by hand:
+
+```sh
+doas wp-import.sh plugin                                   # where the plugin's zip is; copy it to your workstation
+# on the old site: Plugins > Add New > Upload Plugin, activate, Tools > WASP Transfer > Create a transfer code
+doas wp-import.sh pull https://old-site.example --restore  # paste the code when asked; or menu → Import → 9
+```
+
+- **The WASP Site Transfer plugin** (`payload/lib/wasp-transfer.php`, shipped
+  as `wasp-transfer.zip`) does nothing until the old site's administrator
+  creates a code. The code lasts 24 hours and one transfer, only its SHA-256 is
+  stored, it is compared in constant time, and ten wrong codes lock it. It
+  travels in a request header, never in a URL, and `pull` asks for it without
+  echoing it (or reads `WASP_TRANSFER_CODE`). Plain HTTP is refused on both
+  sides unless chosen (`--insecure-http` here, a checkbox there).
+- **The old host is never asked for more than a few seconds at a time.** The
+  VM asks the plugin to build an export in steps: the database in batches of
+  500 rows into one gzip stream, then a list of the files, then a tar of them
+  cut into 256 MB parts, then a SHA-256 for every part. A step that is cut off
+  is resumed by the next request, and running `pull` again after an
+  interruption resumes the export rather than starting over.
+- **The VM checks everything it receives.** Each part is downloaded with
+  resume and compared with the SHA-256 in the plugin's manifest; a part that
+  does not match is discarded. Downloads are served only by name from that
+  manifest.
+- **What is left out:** links, caches, other backup plugins' folders, files
+  over 2 GB, unreadable files. Each one is named in the output.
+- **Afterwards** the plugin deletes its export directory (a 128-bit random
+  name, refused to the web by `.htaccess` and `web.config`) and forgets the
+  code. Deactivating the plugin does the same. `--keep-remote` leaves both.
+- **The result** is the pair `restore` already takes:
+  `<host>-<time>-files.tar.gz` and `<host>-<time>-db.sql.gz` in the inbox.
+  `--restore` runs `restore` on it straight away, with the same scan, findings
+  and `IMPORT` confirmation as any other backup.
+- **Egress.** With egress filtering on, the old site's host is opened in the
+  proxy for this pull only (60 minutes, renewed while it runs) and closed at
+  the end.
+
+`test/test-transfer-wordpress.sh` runs the real plugin on real WordPress and
+MariaDB and pulls it with the real `wp-import.sh`: hundreds of parts, every
+file byte for byte, the dump imported back (quotes, Unicode, NUL bytes in a
+BLOB), the refusals, the resume and the clean-up.
+
 ### Files and database in two files
 
 Many hosts and control panels export a site as two files: the files as
@@ -609,22 +655,21 @@ It is built to hold status and never the keys:
 - **Read-only dashboard.** It needs a password and an authenticator code. Every change (enrolling a VM, adding a user) is made with `hive-admin` on the Hive's console.
 - **No dependencies.** The server is Python's standard library only.
 
-**Build the Hive with this same installer.** Run `install.sh` on the Proxmox host and choose **2) A WASP Hive** at the first question, or preset `WASP_ROLE=hive`. It asks:
-
-- the VM, network and SSH-key questions;
-- who may open the dashboard;
-- which networks the WASP VMs are on;
-- the certificate name.
-
-It builds a 1 vCPU / 1 GB / 8 GB Alpine VM, and on first boot it verifies and installs the Hive. On an existing Alpine VM, `hive/install-hive.sh` does the same by hand.
+**The Hive is its own project (since 10.51).** WASP-Hive has its own repository,
+releases and Proxmox installer; until 10.50 it was built by this installer
+(`WASP_ROLE=hive`, now refused with a pointer). Its installer asks the VM,
+network and SSH-key questions, who may open the dashboard, which networks the
+WASP VMs are on, the certificate name and the Proxmox backup job, and builds a
+1 vCPU / 1 GB / 8 GB Alpine VM that verifies and installs the Hive on first
+boot. Then, on the Hive:
 
 ```sh
-# on the Proxmox host
-WASP_ROLE=hive ./install.sh
-# then on the Hive
 doas hive-admin user-add alice                          # password + authenticator
 doas hive-admin enroll wp-acme-www --client "Acme"      # prints a line to run on that VM
 ```
+
+This repository keeps the VM side: `wasp-hive-report.sh`, `wasp-egress.sh hive`
+and the join step below ([docs/HIVE.md](docs/HIVE.md)).
 
 **Join at install.** When building a WASP VM, the installer asks for that line. It can also be preset as `WASP_HIVE_ENROLL` for a scripted rollout. The VM joins the Hive as the last step of its install, and the line, which holds the token, is then removed from `vars.sh`.
 
@@ -2385,12 +2430,6 @@ and skips that step. Either way this is what actually gets used:
 │   ├── templates/                # the 2 files needing install-time values, as __TOKEN__ templates
 │   ├── init.d/, cron/, apache-conf/, php-conf/, mariadb-conf/,
 │   │   apache-mods/, mu-plugins/, crowdsec/, etc/    # static config files, copied verbatim
-├── hive/                       # WASP Hive, the fleet console — its own Alpine VM (docs/HIVE.md)
-│   ├── hive_server.py           #   the service (Python standard library only)
-│   ├── hive_admin.py            #   hive-admin: enroll, rotate, revoke, users, audit
-│   ├── compliance.json          #   evidence checks and framework mappings
-│   ├── static/                  #   the dashboard: one page, one script, one stylesheet
-│   └── install-hive.sh, hive.initd
 ├── test/
 │   ├── test-wordpress-vm.sh     # integration test harness (see test/README.md)
 │   └── README.md
@@ -4004,6 +4043,27 @@ A VM does not update its own tooling: a new release reaches it only when you bri
 
 **What it does not do:** rebuild the VM, change containers or images (`update.sh` does that), or rewrite configuration that holds this VM's own values. What it may change is listed in `payload/upgrade/files.map`, read from the new release. `test/check-upgrade-map.py` fails if a stage installs a file that the map does not cover.
 
+### Moving to the next Alpine release
+
+```sh
+doas wasp-os-upgrade.sh check      # what 3.25 would change; changes nothing
+doas wasp-os-upgrade.sh apply      # after a Proxmox snapshot: back up, stop the site, upgrade
+doas wasp-os-upgrade.sh status     # release, kernel, the last after-reboot check
+```
+
+Alpine supports a release's community repository only until the next release. Podman, crun, netavark, skopeo and the CrowdSec firewall bouncer come from it, so a VM left on 3.24 after 3.25 (released 3 December 2026) gets no more fixes for the runtime that holds the site. `update.sh os` upgrades packages within a release; `wasp-os-upgrade.sh` moves the release, the way Alpine documents it: the repositories point at the new branch, then `apk upgrade --available`. `validate-wordpress.sh` warns while a VM is on 3.24.
+
+- **`check` changes nothing.** It reads 3.25's package lists through a temporary repositories file and simulates the upgrade, so a conflict (a package installed from edge, say) shows before anything stops. A repositories line it does not understand stops it, and is named: a guess about a repository is how a VM ends up with two releases mixed.
+- **Podman's database.** Podman 6 (3.25) no longer reads BoltDB. A VM still on it would come up with no containers. Podman 5.8 migrates on its own at boot, but that path has a known race, so `apply` migrates first with `podman system migrate --migrate-db`, everything stopped, and checks every container is still there.
+- **The way back is a snapshot.** `apply` prints the `qm snapshot` command for this VM and asks for the word `UPGRADE`. Half an OS upgrade is not something to unpick by hand, so the tool does not try. A failure before the repositories change puts everything back; a failure in `apk upgrade` leaves the site stopped and says to run it again or restore the snapshot. It will not reboot without a kernel and initramfs in `/boot`.
+- **Checked after the reboot.** A one-time `/etc/local.d` script waits for the site, then checks the release, that the kernel running is the one installed, Podman's database, the containers, the firewall tables and `wp-health-check.sh`. It records the result (`status`), emails it, sends an event, and removes itself.
+
+`test/test-os-upgrade.sh` runs every path against stand-ins for apk, Podman and OpenRC, under the host shell and BusyBox.
+
+### The Proxmox notes
+
+The installer writes each VM's notes on the Proxmox host: build, Alpine release and install date. Nothing changed them afterwards, so an upgraded VM still showed the build it was installed with. The VM cannot change them itself: it holds no Proxmox credential, by design. `wasp-pve-notes.sh` prints one command to run on the host, as root. It reads the notes with `pvesh`, sets the `**Build**` line and the Alpine release, adds or replaces one `**Upgraded**` line, and writes them back with `qm set`. Every other line is kept, the operator's own notes included, and nothing is written if the notes cannot be read. A VM installed from 10.49 records its Proxmox ID; an older one names it: `wasp-pve-notes.sh 500`.
+
 **A VM built before 10.18** has no `wasp-upgrade.sh` yet. Run it from the release once; it installs itself:
 
 ```sh
@@ -4081,7 +4141,7 @@ The full sequence, from first alert to all-clear, is in `INCIDENT-PLAYBOOK.md` (
 ```sh
 wp-links.sh destinations              # where each linked site leads now; exit 1 when one must go
 wp-links.sh destinations --json       # the same, for a script
-wp-links.sh destinations --export     # the list, to check from a workstation with hive/linkcheck.py
+wp-links.sh destinations --export     # the list, to check from a workstation with WASP-Hive's linkcheck.py
 wp-links.sh destinations --flag <domain>     # one you found yourself, so clean --links takes it
 wp-links.sh destinations --unflag <domain>
 ```
@@ -4132,7 +4192,7 @@ put this at one in four.
     is shown to look at, and does not count as a finding.
 
 Without a Hive: `wp-links.sh destinations --export > links.json`, then on a
-workstation `python3 hive/linkcheck.py links.json` runs the same registry and
+workstation WASP-Hive's `python3 linkcheck.py links.json` runs the same registry and
 page checks (Python's standard library only).
 
 **Where it looks.** Everything `spam` reads: content, every builder's page data
@@ -4517,7 +4577,7 @@ If digest pinning is enabled, all three images above are actually pulled and run
 | L3 | CrowdSec | Behavioral/signature banning — brute force, WAF-bypass CVEs, WordPress-specific attacks — enforced via an nftables bouncer |
 | L4 | Podman | `--cap-drop ALL` + minimal capability grants, `no-new-privileges`, per-container network isolation, resource limits |
 | L5 | Kernel | `rp_filter`, `syncookies`, `dmesg_restrict`, `ptrace_scope`, `fs.protected_*`, disabled unprivileged BPF, and more |
-| L6 | SSH | Root login disabled, dedicated `wheel`+`doas` admin account, key-only auth when a key is supplied, restricted ciphers/KEX/MACs |
+| L6 | SSH | Root login disabled, dedicated `wheel`+`doas` admin account, key-only auth when a key is supplied, restricted ciphers/KEX/MACs; post-quantum key exchange first (`mlkem768x25519-sha256`, then `sntrup761x25519`; curve25519 for clients with neither), on existing VMs from upgrade step 10.50 after `sshd -t` accepts it |
 
 ---
 
@@ -4531,6 +4591,7 @@ update.sh [check|status|os|wp [VER]|db [VER]|crowdsec [VER]|digest-check|all|tri
 
 Aliases: `cs` for `crowdsec`, `digest` or `pin` for `digest-check`, `scan` for `trivy`.
 
+- **Image manifests in Docker Schema 1 are refused** (10.50, CVE-2026-111361: their digest comes from an unverified signature header, so a registry could serve other layers under a trusted digest). Every image WASP runs is Schema 2 or OCI; a Schema 1 answer stops the update, and the install, with nothing pulled, and is never a tag-only fallback.
 - **`check` / `status` / *(no args)*** — read-only. Skopeo manifest queries only, no pulls, no prompts. Shows what's running, what's pinned, and whether the registry has anything newer.
 - **`os`** — Alpine `apk upgrade`.
 - **`wp [VER]`** — pulls the new WordPress image, boots it as a throwaway `wordpress-candidate` on `127.0.0.1:18080` with a read-only mount of production's files, connected to the *live* production database only through a temporary SELECT-only account bound to the candidate's own address (made for the run, proven from inside the candidate to read and be refused a write, dropped on every way out; see [Self-Test](#self-test-proving-the-guarantees-hold) and [Known Limitations](#known-limitations)) — it can read production data but cannot change it — and health-checks it there. If the account cannot be made, bound or proven, or the docroot holds production's login, the update stops with production untouched. Production is only stopped and swapped over once the candidate proves out — if it doesn't, production was never touched.

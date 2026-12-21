@@ -19,6 +19,21 @@
 # =============================================================================
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# Two repositories since WASP 10.51 / WASP-Hive 1.0: the reporter is WASP's
+# (payload/bin), the server is WASP-Hive's (hive/). This same file is in both;
+# each finds its own half and is told where the other is:
+#   in WASP:      WASP_TEST_HIVE=<a WASP-Hive checkout>
+#   in WASP-Hive: WASP_TEST_WASP=<a WASP checkout>   (public; CI fetches it)
+WASPDIR="${WASP_TEST_WASP:-}"; HIVEDIR="${WASP_TEST_HIVE:-}"
+[ -z "$WASPDIR" ] && [ -f "$REPO/payload/bin/wasp-hive-report.sh" ] && WASPDIR="$REPO"
+[ -z "$HIVEDIR" ] && [ -f "$REPO/hive/hive_server.py" ] && HIVEDIR="$REPO"
+if [ -z "$WASPDIR" ] || [ ! -f "$WASPDIR/payload/bin/wasp-hive-report.sh" ] \
+   || [ -z "$HIVEDIR" ] || [ ! -f "$HIVEDIR/hive/hive_server.py" ]; then
+  echo ""
+  echo "WASP Hive reporter, end to end"
+  echo "  SKIPPED: needs both halves: WASP_TEST_HIVE=<WASP-Hive checkout> (in WASP) or WASP_TEST_WASP=<WASP checkout> (in WASP-Hive)"
+  exit 0
+fi
 T=$(mktemp -d); SRV=""
 trap '[ -n "$SRV" ] && kill "$SRV" 2>/dev/null; rm -rf "$T"' EXIT
 PASS=0; FAIL=0
@@ -96,7 +111,7 @@ _rep() {
       VULN_REPORT="$T/vulns/last-report.txt" VULN_STATE="$T/vulns/.last-scan" VERIFY_STATE="$T/vulns/.last-verify" \
       MALWARE_STATE="$T/malware" EGRESS_LEDGER="$T/ledger" BACKUP_DIR="$T/backups" SMTP_INI="$T/smtp.ini" \
       PATH="$T/stub:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" \
-      ${WASP_TEST_SH:-sh} "$REPO/payload/bin/wasp-hive-report.sh" "$@" 2>&1
+      ${WASP_TEST_SH:-sh} "$WASPDIR/payload/bin/wasp-hive-report.sh" "$@" 2>&1
 }
 
 # ── The report ───────────────────────────────────────────────────────────────
@@ -146,7 +161,7 @@ else
   # Every field the compliance map reads must exist in what this script sends;
   # one that does not is a control stuck at "unknown" on every VM.
   _missing=""
-  for _fld in $(jq -r '.checks[] | (.field // empty), (.checks[]?.field)' "$REPO/hive/compliance.json" | grep -v '^_hive\.' | sort -u); do
+  for _fld in $(jq -r '.checks[] | (.field // empty), (.checks[]?.field)' "$HIVEDIR/hive/compliance.json" | grep -v '^_hive\.' | sort -u); do
     printf '%s' "$J" | jq -e --arg f "$_fld" 'getpath($f | split(".")) != null' >/dev/null || _missing="$_missing $_fld"
   done
   [ -z "$_missing" ] && _p "every field the compliance map reads is in the report" || _f "fields not reported" "$_missing"
@@ -173,12 +188,12 @@ DATA_DIR=$T/hive/data
 CERT=$T/hive/crt
 KEY=$T/hive/key
 EOF
-python3 "$REPO/hive/hive_server.py" --config "$T/hive/conf" 2>"$T/hive/log" &
+python3 "$HIVEDIR/hive/hive_server.py" --config "$T/hive/conf" 2>"$T/hive/log" &
 SRV=$!
 for _i in 1 2 3 4 5 6 7 8 9 10; do
   curl -sk "https://127.0.0.1:$PORT/api/v1/ping" 2>/dev/null | grep -q wasp-hive && break; sleep 0.3
 done
-_admin() { HIVE_CONF="$T/hive/conf" HIVE_PUBLIC_URL="https://127.0.0.1:$PORT" python3 "$REPO/hive/hive_admin.py" "$@"; }
+_admin() { HIVE_CONF="$T/hive/conf" HIVE_PUBLIC_URL="https://127.0.0.1:$PORT" python3 "$HIVEDIR/hive/hive_admin.py" "$@"; }
 LINE=$(_admin enroll wp-test-hive --client "Example Client" | grep 'wasp-hive-report.sh enroll')
 set -- $LINE; shift 2      # drop "doas wasp-hive-report.sh"
 [ "$1" = enroll ] && [ "$#" = 5 ] && _p "hive-admin enroll prints the line to run on the VM" || _f "enroll line" "$LINE"
@@ -239,7 +254,7 @@ WASP_LINKS_STATE="$T/links" _rep send >/dev/null
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -keyout "$T/hive/key" -out "$T/hive/crt" \
   -subj /CN=hive.test >/dev/null 2>&1
 kill "$SRV"; wait "$SRV" 2>/dev/null
-python3 "$REPO/hive/hive_server.py" --config "$T/hive/conf" 2>>"$T/hive/log" & SRV=$!
+python3 "$HIVEDIR/hive/hive_server.py" --config "$T/hive/conf" 2>>"$T/hive/log" & SRV=$!
 for _i in 1 2 3 4 5 6 7 8 9 10; do
   curl -sk "https://127.0.0.1:$PORT/api/v1/ping" 2>/dev/null | grep -q wasp-hive && break; sleep 0.3
 done
@@ -277,7 +292,7 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/fw.log"\n' "$T" > "$T/stub/fwrule
 printf '#!/bin/sh\n[ "$2" = hive.test ] && echo "127.0.0.1       hive.test"\n' > "$T/stub/getent"
 chmod +x "$T/stub/fwrule" "$T/stub/getent"
 _eg() { env WASP_TEST_LOOPBACK_HIVE="${WASP_TEST_LOOPBACK_HIVE:-0}" RESTRICT_EGRESS="${RE:-1}" HIVE_EGRESS="$T/etc/hive-egress" HIVE_CONF_FILE="$T/etc/hive.conf" FW_RULE="$T/stub/fwrule" \
-        PATH="$T/stub:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" ${WASP_TEST_SH:-sh} "$REPO/payload/bin/wasp-egress.sh" hive "$@" 2>&1; }
+        PATH="$T/stub:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" ${WASP_TEST_SH:-sh} "$WASPDIR/payload/bin/wasp-egress.sh" hive "$@" 2>&1; }
 : > "$T/fw.log"
 _o=$(_eg set "https://192.0.2.5:8443")
 grep -qx 'add hive output ip daddr 192.0.2.5 tcp dport 8443 accept' "$T/fw.log" \

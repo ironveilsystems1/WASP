@@ -100,7 +100,7 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends \
-            git ca-certificates curl jq python3 openssl mariadb-server mariadb-client >/dev/null
+            git ca-certificates curl jq python3 openssl unzip busybox mariadb-server mariadb-client >/dev/null
           php -v | head -1
           php -m | tr '\n' ' '; echo
       - uses: actions/checkout@v7
@@ -189,6 +189,18 @@ jobs:
           if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the site options test skipped"; exit 1; fi
           exit "$rc"
 
+      # Live site pull (10.50): the WASP Site Transfer plugin on WordPress 7.2,
+      # pulled by the real wp-import.sh, in many steps and parts; files byte for
+      # byte, the dump imported back, the refusals and the clean-up.
+      - name: test/test-transfer-wordpress.sh
+        run: |
+          rc=0
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-transfer-wordpress.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the transfer test skipped"; exit 1; fi
+          exit "$rc"
+
       # Search engines (11-wasp-seo.php, 10.39): titles carried over from Yoast,
       # Rank Math, All in One SEO and SEOPress, sharing tags, JSON-LD, noindex,
       # the sitemap, redirects imported, the check, on WordPress 7.2.
@@ -244,7 +256,11 @@ jobs:
       # No coreutils, grep or sed packages: the tools must work with BusyBox's.
       - name: Install what the suite uses
         run: |
-          apk add --no-cache python3 curl jq openssl zip unzip yara nftables \
+          # tar: GNU tar, as stage 08 installs it on a VM (BusyBox tar refuses some
+          # hostile archives itself, before the import's own check can be seen to).
+          # perl: lib/pve-backup-jobs.pl (JSON::PP). util-linux-misc: script(1),
+          # for the installer seal's terminal checks.
+          apk add --no-cache python3 curl jq openssl zip unzip yara nftables tar perl util-linux-misc \
             php85 php85-curl php85-mysqli php85-sqlite3 php85-pdo_sqlite php85-zip php85-mbstring php85-ctype php85-tokenizer
           ln -sf /usr/bin/php85 /usr/bin/php
       - name: test/run-all-checks.sh
@@ -277,11 +293,11 @@ jobs:
           sha256sum -c --quiet MANIFEST.sha256
           echo "Signed, and every file matches the signed manifest."
       # 10.29: and that the signed manifest covers every shipped file. 10.28 was
-      # signed with a manifest that left out hive/, which a VM's checks do not
-      # notice and install-hive.sh refuses.
+      # signed with a manifest that left out hive/ (the Hive, in its own
+      # repository, WASP-Hive, since 10.51).
       - name: The signed manifest covers every file the release ships
         run: |
-          { printf '%s\n' install.sh; find lib payload hive -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } > /tmp/shipped
+          { printf '%s\n' install.sh; find lib payload -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } > /tmp/shipped
           awk '{ p = $2; sub(/^\*/, "", p); print p }' MANIFEST.sha256 | LC_ALL=C sort > /tmp/listed
           LC_ALL=C sort /tmp/shipped -o /tmp/shipped
           if ! cmp -s /tmp/shipped /tmp/listed; then

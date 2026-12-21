@@ -519,6 +519,24 @@ _php_floor() {   # branch -> first fixed patch release
     8.3) echo 36 ;;
     8.4) echo 27 ;;
     8.5) echo 12 ;;
+    8.6) echo 0 ;;    # 8.6.0 (November 2026) came out after the fix
+    *)   echo "" ;;
+  esac
+}
+# The newest security releases (10.49): PHP 8.6.1, 8.5.14, 8.4.29, 8.3.38 and
+# 8.2.37, 17 December 2026, fixing 15 CVEs, five critical. Two of them are in
+# the Apache module this image serves through: a use-after-free during an
+# internal redirect to a PHP error page, and memory corruption through
+# virtual()/SSI. Neither is set up by WASP, and the gb18030 SQL injection needs
+# that charset, so below this line is a warning, not a failure: the site should
+# move to a fixed image soon, not tonight.
+_php_current() {   # branch -> newest security release's patch number
+  case "$1" in
+    8.2) echo 37 ;;
+    8.3) echo 38 ;;
+    8.4) echo 29 ;;
+    8.5) echo 14 ;;
+    8.6) echo 1 ;;
     *)   echo "" ;;
   esac
 }
@@ -538,7 +556,7 @@ else
     # 8.1 — all end-of-life and unpatched upstream) or newer than this table.
     # Both deserve a human, and neither deserves a pass.
     warn "PHP ${_phpver} is on a branch this check does not know" \
-         "Branches 8.2 / 8.3 / 8.4 / 8.5 have known fixed releases for CVE-2026-109618 and CVE-2026-109619. Anything else is either end-of-life and receiving no upstream fix, or newer than this validator." \
+         "Branches 8.2 / 8.3 / 8.4 / 8.5 / 8.6 have known fixed releases for CVE-2026-109618 and CVE-2026-109619. Anything else is either end-of-life and receiving no upstream fix, or newer than this validator." \
          "Confirm against https://www.php.net/ChangeLog-8.php"
   elif [ "${_patch:-0}" -lt "$_need" ]; then
     fail "PHP ${_phpver} is vulnerable to CVE-2026-109618 / CVE-2026-109619" \
@@ -546,8 +564,29 @@ else
          "update.sh digest-check   # the image digest is pinned; it must be re-resolved, not just re-pulled"
   else
     pass "PHP ${_phpver} carries the CVE-2026-109618 / 109619 fixes (${_branch}.${_need}+)"
+    _cur=$(_php_current "$_branch")
+    if [ -n "$_cur" ] && [ "${_patch:-0}" -lt "$_cur" ]; then
+      warn "PHP ${_phpver} is older than ${_branch}.${_cur}, the 17 December 2026 security release" \
+           "It fixes 15 CVEs, five critical, two of them in the Apache module this image serves through. WASP sets up neither of those two, but the image should move to a fixed PHP soon." \
+           "update.sh wp 7.2-php8.5-apache   # or update.sh digest-check to re-resolve this VM's own tag"
+    fi
   fi
 fi
+
+# 10.49: the Alpine release. Alpine supports a release's community repository
+# (Podman, crun, netavark, the CrowdSec firewall bouncer) only until the next
+# release, so a VM still on 3.24 after 3.25 gets no fixes for the runtime that
+# holds the site. A warning: the move needs a snapshot and a reboot, so it is
+# planned, not done tonight.
+_alp=$(head -1 "${WASP_ALPINE_RELEASE_FILE:-/etc/alpine-release}" 2>/dev/null | tr -cd '0-9.')
+case "$_alp" in
+  3.25*) pass "Alpine ${_alp} (supported release)" ;;
+  3.24*) warn "Alpine ${_alp}: 3.24's community repository is no longer supported" \
+              "Podman, crun, netavark and the CrowdSec firewall bouncer come from it, so they get no more fixes on this VM." \
+              "wasp-os-upgrade.sh check   # then, with a Proxmox snapshot: wasp-os-upgrade.sh apply" ;;
+  '')    : ;;
+  *)     warn "Alpine ${_alp} is a release WASP has not tested" "" "wasp-os-upgrade.sh status" ;;
+esac
 
 # session.upload_progress is the documented trigger for 109619 and is on by
 # default. Checked separately from the version because it is the one part a

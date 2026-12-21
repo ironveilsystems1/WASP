@@ -22,7 +22,7 @@ PASS=0; FAIL=0
 _p() { PASS=$((PASS+1)); printf '  [PASS] %s\n' "$1"; }
 _f() { FAIL=$((FAIL+1)); printf '  [FAIL] %s\n         %s\n' "$1" "${2:-}"; }
 U="$REPO/payload/bin/update.sh"
-{ for fn in _trivy_tmp_warn _ver_cmp setup_trivy _setup_trivy_install; do
+{ for fn in _trivy_tmp_warn _ver_cmp setup_trivy _setup_trivy_install _setup_trivy_verified; do
     sed -n "/^${fn}() {/,/^}/p" "$U"
   done; } > "$T/fns.sh"
 grep -q '^_setup_trivy_install() {' "$T/fns.sh" || { echo "  [FAIL] functions not found in update.sh"; exit 1; }
@@ -80,6 +80,22 @@ EOF
   env -i PATH="$W/bin:$W/other:$W/inst:$PP" HOME="$W" TRIVY_CACHE_DIR="$W/cache" TRIVY_TMPDIR=x \
     WASP_TRIVY_BIN="$W/inst/trivy" WASP_PINNED_ENV="$W/pinned.env" $SH -c ". '$T/fns.sh'; setup_trivy" > "$W/out" 2>&1
   [ ! -f "$W/fetched" ] && _p "$L: a Trivy WASP did not install (apk's, another path) is left to its owner" || _f "$L: not ours" "$(cat "$W/out")"
+  # 10.49: no Trivy at all, and edge/testing would answer. The verified,
+  # pinned download is used; apk is not asked.
+  rm -f "$W/inst/trivy" "$W/fetched" "$W/apk-called"
+  printf '#!%s\necho "$*" >> "%s/apk-called"\nexit 0\n' "$SH" "$W" > "$W/bin/apk"; chmod +x "$W/bin/apk"
+  env -i PATH="$W/bin:$W/inst:$PP" HOME="$W" TRIVY_CACHE_DIR="$W/cache" TRIVY_TMPDIR=x \
+    WASP_TRIVY_BIN="$W/inst/trivy" WASP_PINNED_ENV="$W/pinned.env" $SH -c ". '$T/fns.sh'; setup_trivy" > "$W/out" 2>&1
+  [ "$("$W/inst/trivy" --version 2>/dev/null)" = "Version: 0.77.0" ] && ! grep -q 'edge/testing' "$W/apk-called" 2>/dev/null \
+    && _p "$L: a first install is the pinned, verified one; edge/testing is not asked" || _f "$L: first install" "$(cat "$W/out"; cat "$W/apk-called" 2>/dev/null)"
+  # ...and edge/testing only when the verified download cannot be had.
+  rm -f "$W/inst/trivy" "$W/apk-called"; touch "$W/nonet"
+  env -i PATH="$W/bin:$W/inst:$PP" HOME="$W" TRIVY_CACHE_DIR="$W/cache" TRIVY_TMPDIR=x \
+    WASP_TRIVY_BIN="$W/inst/trivy" WASP_PINNED_ENV="$W/pinned.env" $SH -c ". '$T/fns.sh'; setup_trivy" > "$W/out" 2>&1
+  rm -f "$W/nonet"
+  grep -q 'edge/testing' "$W/apk-called" 2>/dev/null && grep -q 'not the pinned version' "$W/out" \
+    && _p "$L: ...edge/testing is the fallback, and says it is not the pinned version" || _f "$L: fallback" "$(cat "$W/out")"
+  printf '#!%s\nexit 1\n' "$SH" > "$W/bin/apk"; chmod +x "$W/bin/apk"
 }
 
 _run host /bin/sh "/usr/local/bin:/usr/bin:/bin"

@@ -207,12 +207,8 @@ which does what:
   reported as "not usable" and never as clean, a parking or sale service's
   nameservers (10.35: the path a registrar's own auction takes), the finding's
   page, words, date and fix, one SIEM event per new domain, the weekly mail, and `clean --links`
-  vouching for flagged domains only. `test/test-linkcheck.py` checks the Hive
-  side: DNS-over-HTTPS and RDAP in their documented shapes, pages from a real
-  local web server (the church that became a casino, a parked domain, a meta
-  refresh to a casino, a poker night that is not one), redirects into the
-  network and other ports refused, and the round trip through the Hive's
-  ingest to the warning state.
+  vouching for flagged domains only. The Hive side of the link check is tested
+  in WASP-Hive (`test-linkcheck.py`) since 10.51.
   `test/test-menu-guided.py` drives the real `wasp-menu.sh` on a
   pseudo-terminal against stand-in tools, under the host shell and BusyBox:
   `g` opens the first step, a letter runs that check's command, the result is
@@ -245,16 +241,15 @@ which does what:
   tables dropped; `--keep-plugin` keeps one.
   `test/test-notify.sh` runs the real `--passwordeval` command against a real
   `smtp.ini`, so it checks the password the relay would actually receive.
-  `test/test-hive.py` tests the WASP Hive server: TOTP, sessions, throttling,
-  ingest limits, the compliance engine, a stalled TLS handshake, and the Wazuh
-  connector against a stand-in manager. `test/test-hive-report.sh` runs the
-  real VM reporter against the real server over pinned TLS: a re-keyed Hive,
-  a rotated token, and one VM posing as another. It needs `python3`,
+  `test/test-hive-report.sh` runs the real VM reporter against the real WASP
+  Hive server over pinned TLS: a re-keyed Hive, a rotated token, and one VM
+  posing as another. Since 10.51 the server is in the WASP-Hive repository:
+  set `WASP_TEST_HIVE=<a WASP-Hive checkout>`, or the test says SKIPPED
+  (WASP-Hive's CI runs the same file against public WASP). It needs `python3`,
   `openssl`, `curl` and `jq`. `test/test-appsec.sh` runs the real AppSec
   forwarder (PHP's built-in server) against a stand-in AppSec listener, and
   drives `wasp-fw-rule.sh` and the `wasp-appsec.sh` watchdog and rollback
-  with stubs; it needs `php` with the curl extension. `test/test-hive-role.sh`
-  exercises install.sh's WASP Hive role on the host side.
+  with stubs; it needs `php` with the curl extension.
   `test/test-updraft-import.sh` takes a realistic multi-part UpdraftPlus set
   through `restore` and checks the clean-up afterwards.
   `test/test-remoteip-fix.sh` runs `wp-hardening.sh remoteip-fix` against files
@@ -294,6 +289,23 @@ which does what:
   `test/test-logo.sh` (10.48) checks the installer's seal: the plain title
   wherever it cannot be drawn, 256 and 24-bit colours, 79 columns, the links.
   `test/check-awk-two-file.py` (10.48) refuses awk's `NR == FNR` idiom.
+  `test/test-os-upgrade.sh` (10.49) runs `wasp-os-upgrade.sh` against
+  stand-ins for apk, Podman, OpenRC and nft: check changing nothing, the
+  repositories rewritten (comments, blanks and an edge line kept, an unknown
+  line refused), the order (cron and the site stopped, WordPress before
+  MariaDB, BoltDB migrated before apk), every failure path, and the check after
+  the reboot. `test/test-pve-notes.sh` (10.49) runs the printed Proxmox notes
+  command against stand-ins for pvesh and qm with the host's perl.
+  `test/test-transfer-wordpress.sh` (10.50) runs the WASP Site Transfer plugin
+  on REAL WordPress and MariaDB and pulls it with the real `wp-import.sh`:
+  short steps and small parts, files and dump compared with the source, the
+  refusals, the resume and the clean-up (needs WASP_TEST_WP, WASP_TEST_WPCLI,
+  mariadbd, jq). `test/check-transfer-zip.py` keeps the plugin's zip equal to
+  its source. `test/test-ssh-kex.sh` and `test/test-schema1.sh` (10.50) check
+  the post-quantum SSH step and the refusal of Schema 1 image manifests.
+  `test/test-php-floor.sh` and `test/test-trivy-gate.sh` (10.49) check the PHP
+  warnings in `validate-wordpress.sh` and that `update.sh` asks for an
+  exception only for HIGH/CRITICAL findings with a fix released.
   `test/test-links-wordpress.sh` runs the scan and `clean --links` against
   REAL WordPress and MariaDB, seeded the way each builder and theme stores
   spam (classic, blocks, Divi, WPBakery, Beaver, Elementor, a site-editor

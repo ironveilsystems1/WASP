@@ -1437,6 +1437,75 @@ EOF
     "Rolled back to 10.17."
 EOF
     ;;
+  updates.27) _card "27 — Next Alpine release: what changes" <<'EOF'
+  WHAT IT DOES
+    Checks this VM can move from Alpine 3.24 to 3.25 and lists what would
+    change: the repositories, room on disk, Podman's database (Podman 6 no
+    longer reads BoltDB), netavark's firewall driver, and the packages 3.25
+    would upgrade, read without changing anything.
+
+  WHEN TO USE IT
+    Before 28. Alpine stops fixing 3.24's community repository (Podman, crun,
+    the firewall bouncer) once 3.25 is out.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "apk would change 212 packages, with no conflicts"
+EOF
+    ;;
+  updates.28) _card "28 — Move to the next Alpine release" <<'EOF'
+  WHAT IT DOES
+    Keeps the repositories and package list, stops cron and the site, moves
+    Podman to SQLite if needed, points the repositories at 3.25 and upgrades
+    every package. After the reboot a check runs on its own and emails the
+    result.
+
+  WHEN TO USE IT
+    In a maintenance window, after 27 shows no problems and a Proxmox
+    snapshot or backup of this VM exists. The snapshot is the way back.
+
+  WHAT IT ASKS YOU
+    To type UPGRADE, then whether to reboot now.
+
+  EXAMPLE
+    "Alpine 3.25.0 is installed. The new kernel and Podman run after a reboot."
+EOF
+    ;;
+  updates.29) _card "29 — Alpine release and last OS upgrade" <<'EOF'
+  WHAT IT DOES
+    Shows the Alpine release and kernel, whether an upgrade waits for its
+    reboot, and the last after-reboot check.
+
+  WHEN TO USE IT
+    After 28 and its reboot, to see the result.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "ok   containers running: wordpress mariadb crowdsec squid"
+EOF
+    ;;
+  updates.30) _card "30 — Command to update the Proxmox notes" <<'EOF'
+  WHAT IT DOES
+    Prints one command for the Proxmox host that sets the Build and Alpine
+    lines of this VM's notes and adds an Upgraded date. Every other line of
+    the notes is kept. The VM cannot change them itself: it holds no Proxmox
+    credential.
+
+  WHEN TO USE IT
+    After an upgrade (24 or 28), when the notes still show the old build.
+
+  WHAT IT ASKS YOU
+    Nothing. A VM installed before 10.49 needs its number:
+    wasp-pve-notes.sh 500
+
+  EXAMPLE
+    "VM 500 notes: Build 10.49, Alpine 3.25.0, Upgraded 2026-12-21"
+EOF
+    ;;
   updates.22) _card "22 — Newer versions upstream?" <<'EOF'
   WHAT IT DOES
     Asks the registry whether newer RELEASES exist than the versions you
@@ -2169,6 +2238,39 @@ EOF
   WHAT IT DOES
     Lists what is waiting in the inbox, and for an UpdraftPlus backup which
     parts are present and whether the set can be imported.
+EOF
+    ;;
+  import.9) _card "9 — [!] Pull a live site" <<'EOF'
+  WHAT IT DOES
+    Copies a site that is still online, straight from its old host. The old
+    site runs the WASP Site Transfer plugin (10). This VM asks it to build an
+    export in short steps, downloads every part, checks each one's SHA-256,
+    and tells the old site to delete the export. The files and the database
+    land in the import inbox as the pair restore takes.
+
+  WHEN TO USE IT
+    The old site is reachable and you can install a plugin on it: no backup
+    to download, upload or unpack by hand.
+
+  WHAT IT ASKS YOU
+    The old site's https:// address, whether to restore it here at once, and
+    the transfer code (Tools > WASP Transfer on the old site), not shown as
+    you paste it.
+
+  EXAMPLE
+    "database.sql.gz  12 MB, SHA-256 matches" ... "The old site deleted its
+    export; the code is used up."
+EOF
+    ;;
+  import.10) _card "10 — The transfer plugin for the old site" <<'EOF'
+  WHAT IT DOES
+    Shows where the plugin's zip is on this VM and how to copy it to your
+    workstation, to upload on the old site (Plugins > Add New > Upload).
+
+  WHAT THE PLUGIN DOES THERE
+    Nothing until its administrator creates a transfer code. The code lasts
+    24 hours and one transfer, only its hash is kept, and ten wrong codes
+    lock it. Remove the plugin when the move is done.
 EOF
     ;;
   import.8) _card "8 — Clean up leftover copies" <<'EOF'
@@ -3565,6 +3667,11 @@ menu_updates() {
    24) ${RED}[!]${R} Upgrade to the newest release ${DIM}wasp-upgrade.sh apply${R}
    25) Version and upgrade history   ${DIM}wasp-upgrade.sh status${R}
    26) ${RED}[!]${R} Undo the last upgrade        ${DIM}wasp-upgrade.sh rollback${R}
+  ${B}Alpine release and Proxmox notes${R}
+   27) Next Alpine release: what changes ${DIM}wasp-os-upgrade.sh check${R}
+   28) ${RED}[!]${R} Move to the next Alpine release ${DIM}wasp-os-upgrade.sh apply${R}
+   29) Alpine release and last OS upgrade ${DIM}wasp-os-upgrade.sh status${R}
+   30) Command to update the Proxmox notes ${DIM}wasp-pve-notes.sh${R}
     b) back
 EOF
     _sel updates
@@ -3585,6 +3692,10 @@ EOF
       24) _have wasp-upgrade.sh && { _release_arg; if [ -n "$_a" ]; then run "Upgrade WASP's tools" 1 wasp-upgrade.sh apply "$_a"; else run "Upgrade WASP's tools to the newest release" 1 wasp-upgrade.sh apply; fi; _after_upgrade; } || _missing wasp-upgrade.sh ;;
       25) _have wasp-upgrade.sh && run "WASP version and upgrades" 0 wasp-upgrade.sh status || _missing wasp-upgrade.sh ;;
       26) _have wasp-upgrade.sh && run "Undo the last upgrade" 1 wasp-upgrade.sh rollback || _missing wasp-upgrade.sh ;;
+      27) _have wasp-os-upgrade.sh && run "Next Alpine release: check" 0 wasp-os-upgrade.sh check || _missing wasp-os-upgrade.sh ;;
+      28) _have wasp-os-upgrade.sh && run "Move to the next Alpine release" 1 wasp-os-upgrade.sh apply || _missing wasp-os-upgrade.sh ;;
+      29) _have wasp-os-upgrade.sh && run "Alpine release" 0 wasp-os-upgrade.sh status || _missing wasp-os-upgrade.sh ;;
+      30) _have wasp-pve-notes.sh && run "Proxmox notes" 0 wasp-pve-notes.sh || _missing wasp-pve-notes.sh ;;
       b|B) return ;;
     esac
   done
@@ -3604,6 +3715,8 @@ menu_import() {
     6) ${RED}[!]${R} Restore in one go            ${DIM}wp-import.sh restore${R}
     7) List the inbox                 ${DIM}wp-import.sh list${R}
     8) Clean up leftover copies       ${DIM}wp-import.sh clean${R}
+    9) ${RED}[!]${R} Pull a live site             ${DIM}wp-import.sh pull <https://old-site>${R}
+   10) The transfer plugin for the old site ${DIM}wp-import.sh plugin${R}
     b) back
 EOF
     _sel import
@@ -3628,6 +3741,12 @@ EOF
       7) run "Import inbox" 0 wp-import.sh list ;;
       8) run "Staged imports" 0 wp-import.sh staged
          if ask "Staging id to clean (or --all)" _f; then run "Clean up" 1 wp-import.sh clean "$_f"; fi ;;
+      9) if ask "The old site's address (https://...)" _f; then
+           printf '  Restore it here straight after? [y/N] '; read -r _yn || _yn=""
+           case "$_yn" in y|Y|yes) run "Pull a live site" 1 wp-import.sh pull "$_f" --restore ;;
+                          *) run "Pull a live site" 1 wp-import.sh pull "$_f" ;; esac
+         fi ;;
+      10) run "Transfer plugin" 0 wp-import.sh plugin ;;
       b|B) return ;;
     esac
   done

@@ -450,6 +450,12 @@ require_clean_container_state() {
 # a mistyped tag became a multi-minute detour through a misleading
 # "scanner-side failure / unknown security state" message.
 _SKOPEO_ERR=""
+# 10.50: callers run _resolve_digest in $(...), a subshell, so a variable set
+# in _skopeo_digest never reached them and the "no such tag" message below could
+# not fire. The reason now also goes to this file ($$ is the script's own PID
+# in a subshell too), which _check_component reads.
+_SKOPEO_ERRFILE="/tmp/.wasp-skopeo-err.$$"
+_skopeo_err() { _SKOPEO_ERR="$1"; printf '%s\n' "$1" > "$_SKOPEO_ERRFILE" 2>/dev/null; return 0; }
 _skopeo_digest() {
   local ref="$1" out digest _errf
   command -v skopeo >/dev/null 2>&1 || return 1
@@ -460,7 +466,7 @@ _skopeo_digest() {
   # so LayersData can't contaminate the result no matter how it's shaped.
   if [ -n "$_errf" ]; then
     digest=$(skopeo inspect --format '{{.Digest}}' "docker://${ref}" 2>"$_errf" | head -1) || digest=""
-    _SKOPEO_ERR=$(cat "$_errf" 2>/dev/null)
+    _skopeo_err "$(cat "$_errf" 2>/dev/null)"
     rm -f "$_errf"
   else
     digest=$(skopeo inspect --format '{{.Digest}}' "docker://${ref}" 2>/dev/null | head -1) || digest=""
@@ -497,6 +503,18 @@ _skopeo_digest() {
     *) return 1 ;;
   esac
   printf '%s' "$digest" | grep -qE '^sha256:[0-9a-f]{64}$' || return 1
+  # 10.50, CVE-2026-111361: for a Docker Schema 1 manifest, containers/image
+  # (in Podman and Skopeo before the fix) took the digest from the manifest's
+  # unverified signature header instead of hashing its content, so a registry
+  # could serve other layers under a trusted image's digest. Every image WASP
+  # runs is published as Schema 2 or OCI; a Schema 1 answer is refused, which
+  # is never a tag-only fallback (that would pull the same manifest).
+  _raw=$(skopeo inspect --raw "docker://${ref}" 2>/dev/null | head -c 8192 | tr -d ' \t\r\n')
+  case "$_raw" in
+    *'"schemaVersion":1,'*|*'"schemaVersion":1}'*)
+      _skopeo_err "WASP_SCHEMA1: ${ref} is served as a Docker Schema 1 manifest"
+      return 1 ;;
+  esac
   printf '%s\n' "$digest"
 }
 _resolve_digest() {
@@ -583,81 +601,90 @@ setup_trivy() {
 _setup_trivy_install() {
   [ "$_tv_up" = 1 ] || echo "  → Installing Trivy (vulnerability scanner)..."
   mkdir -p "${TRIVY_CACHE_DIR}"
+  # 10.49: the checksum-verified download comes first, as in stage 10 since
+  # 10.36. This path still tried edge/testing first, so a VM that lost Trivy
+  # got whatever version edge carried that day and no pin was ever used.
+  # edge/testing (signed by Alpine) is the fallback for a first install only.
+  apk add --no-cache wget >/dev/null 2>&1 || true
+  _setup_trivy_verified && return 0
   if [ "$_tv_up" = 0 ] && apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/edge/testing \
        trivy >/dev/null 2>&1; then
-    echo "  ✔  Trivy installed (apk)"
-  else
-    apk add --no-cache wget >/dev/null 2>&1 || true
-    # NO hardcoded version here. This was v0.71.2 while stage 10 pinned
-    # v0.72.0 -- a third definition, and the one that actually ran on this
-    # path. It also sat AFTER the pinned.env lookup below, so it overrode the
-    # value the installer had recorded. The version comes from pinned.env or
-    # the environment; there is no local copy to drift.
-    # BUG FIX (v7-13, ChatGPT Finding 13): install.sh is now fetched at a
-    # specific COMMIT HASH, not off the mutable `main` branch. Same commit
-    # aquasecurity's OWN setup-trivy GitHub Action pins to (per their PR
-    # #28, "Pin Trivy install script checkout to a specific commit"), so
-    # what's fetched here is byte-identical to what their supply-chain-
-    # hardened workflow fetches. This matters concretely: aquasecurity/
-    # trivy's main branch was compromised in the real v0.69.4 supply chain
-    # attack (StepSecurity's public writeup — the malicious release
-    # exfiltrated data to scan.aquasecurtiy.org via an RSA-encrypted C2
-    # channel and dropped a tpcp-docs backdoor repo on every runner's
-    # GitHub account). raw.githubusercontent.com serves files by commit
-    # hash content-addressably — a compromise of main cannot change what
-    # THIS URL returns. To update: after auditing any change to trivy's
-    # contrib/install.sh, update TRIVY_INSTALL_COMMIT to the newer commit.
-    # ── Verified download, matching the installer ────────────────────────
-    # This used to fetch and RUN trivy's contrib/install.sh, commit-pinned.
-    # Commit-pinning is real protection against a later change to that ref and
-    # no protection at all against the delivery path -- which is exactly what
-    # the incident described above was.
-    #
-    # Worse, it was a SECOND install path. Stage 10 verifies the checksums file
-    # against a recorded anchor and then the binary against it; this one did
-    # neither, so which guarantee applied depended on how Trivy happened to be
-    # installed. An external evaluation flagged the duplication, and it was the
-    # duplication rather than the staleness that mattered.
-    #
-    # Same chain as the installer now: anchor -> checksums -> binary, refusing
-    # at every step.
-    # Anchor and version come from pinned.env, written at install from stage
-    # 10's single definition. NOT restated here: a second copy is how the two
-    # versions diverged in the first place.
-    TRIVY_VER="${TRIVY_VER:-$(sed -n 's/^TRIVY_VER=//p' "${WASP_PINNED_ENV:-/etc/wp-install/pinned.env}" 2>/dev/null | tr -d '\"' | head -1)}"
-    TRIVY_CHECKSUMS_SHA256="${TRIVY_CHECKSUMS_SHA256:-$(sed -n 's/^TRIVY_CHECKSUMS_SHA256=//p' "${WASP_PINNED_ENV:-/etc/wp-install/pinned.env}" 2>/dev/null | tr -d '\"' | head -1)}"
-    if [ -z "${TRIVY_VER:-}" ] || [ -z "${TRIVY_CHECKSUMS_SHA256:-}" ]; then
-      echo "  ⚠  No pinned Trivy version/anchor recorded — not installing unverified." >&2
-      return 1
-    fi
-    _tv_num="${TRIVY_VER#v}"
-    _tv_base="https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VER}"
-    _tv_d=$(mktemp -d) || return 1
-
-    if ! wget -q -O "${_tv_d}/cs.txt" "${_tv_base}/trivy_${_tv_num}_checksums.txt" 2>/dev/null; then
-      echo "  ⚠  Could not fetch Trivy checksums — not installing unverified." >&2
-      rm -rf "$_tv_d"; return 1
-    fi
-    if [ "$(sha256sum "${_tv_d}/cs.txt" | awk '{print $1}')" != "$TRIVY_CHECKSUMS_SHA256" ]; then
-      echo "  ✗  Trivy checksums file does not match the recorded anchor." >&2
-      echo "     Either TRIVY_VER was bumped without updating the anchor, or" >&2
-      echo "     the delivery path is compromised. Refusing." >&2
-      rm -rf "$_tv_d"; return 1
-    fi
-    # Saved under its release name: `sha256sum -c` looks the file up by the
-    # name in the checksums file. Saved as t.tgz (until 10.36) every check
-    # failed, so this path could never install Trivy at all.
-    if ! wget -q -O "${_tv_d}/trivy_${_tv_num}_Linux-64bit.tar.gz" "${_tv_base}/trivy_${_tv_num}_Linux-64bit.tar.gz" 2>/dev/null \
-       || ! ( cd "$_tv_d" && grep " trivy_${_tv_num}_Linux-64bit.tar.gz\$" cs.txt | sha256sum -c - >/dev/null 2>&1 ); then
-      echo "  ✗  Trivy binary failed verification against the checksums file." >&2
-      rm -rf "$_tv_d"; return 1
-    fi
-    tar -xzf "${_tv_d}/trivy_${_tv_num}_Linux-64bit.tar.gz" -C "$_tv_d" trivy 2>/dev/null \
-      && install -m 0755 "${_tv_d}/trivy" "${WASP_TRIVY_BIN:-/usr/local/bin/trivy}" 2>/dev/null \
-      && echo "  ✔  Trivy ${TRIVY_VER} installed and CHECKSUM-VERIFIED" \
-      || { echo "  ⚠  Trivy install failed — scans will be skipped"; rm -rf "$_tv_d"; return 1; }
-    rm -rf "$_tv_d"
+    echo "  ⚠  Trivy installed from edge/testing: signed by Alpine, but not the pinned version"
+    return 0
   fi
+  return 1
+}
+
+_setup_trivy_verified() {
+  # NO hardcoded version here. This was v0.71.2 while stage 10 pinned
+  # v0.72.0 -- a third definition, and the one that actually ran on this
+  # path. It also sat AFTER the pinned.env lookup below, so it overrode the
+  # value the installer had recorded. The version comes from pinned.env or
+  # the environment; there is no local copy to drift.
+  # BUG FIX (v7-13, ChatGPT Finding 13): install.sh is now fetched at a
+  # specific COMMIT HASH, not off the mutable `main` branch. Same commit
+  # aquasecurity's OWN setup-trivy GitHub Action pins to (per their PR
+  # #28, "Pin Trivy install script checkout to a specific commit"), so
+  # what's fetched here is byte-identical to what their supply-chain-
+  # hardened workflow fetches. This matters concretely: aquasecurity/
+  # trivy's main branch was compromised in the real v0.69.4 supply chain
+  # attack (StepSecurity's public writeup — the malicious release
+  # exfiltrated data to scan.aquasecurtiy.org via an RSA-encrypted C2
+  # channel and dropped a tpcp-docs backdoor repo on every runner's
+  # GitHub account). raw.githubusercontent.com serves files by commit
+  # hash content-addressably — a compromise of main cannot change what
+  # THIS URL returns. To update: after auditing any change to trivy's
+  # contrib/install.sh, update TRIVY_INSTALL_COMMIT to the newer commit.
+  # ── Verified download, matching the installer ────────────────────────
+  # This used to fetch and RUN trivy's contrib/install.sh, commit-pinned.
+  # Commit-pinning is real protection against a later change to that ref and
+  # no protection at all against the delivery path -- which is exactly what
+  # the incident described above was.
+  #
+  # Worse, it was a SECOND install path. Stage 10 verifies the checksums file
+  # against a recorded anchor and then the binary against it; this one did
+  # neither, so which guarantee applied depended on how Trivy happened to be
+  # installed. An external evaluation flagged the duplication, and it was the
+  # duplication rather than the staleness that mattered.
+  #
+  # Same chain as the installer now: anchor -> checksums -> binary, refusing
+  # at every step.
+  # Anchor and version come from pinned.env, written at install from stage
+  # 10's single definition. NOT restated here: a second copy is how the two
+  # versions diverged in the first place.
+  TRIVY_VER="${TRIVY_VER:-$(sed -n 's/^TRIVY_VER=//p' "${WASP_PINNED_ENV:-/etc/wp-install/pinned.env}" 2>/dev/null | tr -d '\"' | head -1)}"
+  TRIVY_CHECKSUMS_SHA256="${TRIVY_CHECKSUMS_SHA256:-$(sed -n 's/^TRIVY_CHECKSUMS_SHA256=//p' "${WASP_PINNED_ENV:-/etc/wp-install/pinned.env}" 2>/dev/null | tr -d '\"' | head -1)}"
+  if [ -z "${TRIVY_VER:-}" ] || [ -z "${TRIVY_CHECKSUMS_SHA256:-}" ]; then
+    echo "  ⚠  No pinned Trivy version/anchor recorded — not installing unverified." >&2
+    return 1
+  fi
+  _tv_num="${TRIVY_VER#v}"
+  _tv_base="https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VER}"
+  _tv_d=$(mktemp -d) || return 1
+
+  if ! wget -q -O "${_tv_d}/cs.txt" "${_tv_base}/trivy_${_tv_num}_checksums.txt" 2>/dev/null; then
+    echo "  ⚠  Could not fetch Trivy checksums — not installing unverified." >&2
+    rm -rf "$_tv_d"; return 1
+  fi
+  if [ "$(sha256sum "${_tv_d}/cs.txt" | awk '{print $1}')" != "$TRIVY_CHECKSUMS_SHA256" ]; then
+    echo "  ✗  Trivy checksums file does not match the recorded anchor." >&2
+    echo "     Either TRIVY_VER was bumped without updating the anchor, or" >&2
+    echo "     the delivery path is compromised. Refusing." >&2
+    rm -rf "$_tv_d"; return 1
+  fi
+  # Saved under its release name: `sha256sum -c` looks the file up by the
+  # name in the checksums file. Saved as t.tgz (until 10.36) every check
+  # failed, so this path could never install Trivy at all.
+  if ! wget -q -O "${_tv_d}/trivy_${_tv_num}_Linux-64bit.tar.gz" "${_tv_base}/trivy_${_tv_num}_Linux-64bit.tar.gz" 2>/dev/null \
+     || ! ( cd "$_tv_d" && grep " trivy_${_tv_num}_Linux-64bit.tar.gz\$" cs.txt | sha256sum -c - >/dev/null 2>&1 ); then
+    echo "  ✗  Trivy binary failed verification against the checksums file." >&2
+    rm -rf "$_tv_d"; return 1
+  fi
+  tar -xzf "${_tv_d}/trivy_${_tv_num}_Linux-64bit.tar.gz" -C "$_tv_d" trivy 2>/dev/null \
+    && install -m 0755 "${_tv_d}/trivy" "${WASP_TRIVY_BIN:-/usr/local/bin/trivy}" 2>/dev/null \
+    && echo "  ✔  Trivy ${TRIVY_VER} installed and CHECKSUM-VERIFIED" \
+    || { echo "  ⚠  Trivy install failed — scans will be skipped"; rm -rf "$_tv_d"; return 1; }
+  rm -rf "$_tv_d"
 }
 
 # ── Vulnerability exception governance ───────────────────────────────────────
@@ -681,7 +708,7 @@ _setup_trivy_install() {
 # not an audit trail.
 trivy_exception() {
   local img="$1"
-  local log=/var/log/wasp-vuln-exceptions.log
+  local log="${WASP_VULN_EXCEPTIONS_LOG:-/var/log/wasp-vuln-exceptions.log}"   # tests: a temp file
   local digest who reason days until existing
 
   digest=$(printf '%s' "$img" | sed -n 's/.*@\(sha256:[0-9a-f]*\).*/\1/p')
@@ -744,8 +771,8 @@ trivy_exception() {
   # decided -- so a later reviewer cannot tell whether the reason still
   # applies, which is the only question a review asks. Trivy's cache makes
   # this second pass cheap.
-  _cves=""
-  if command -v trivy >/dev/null 2>&1; then
+  _cves="${_TRIVY_FIXABLE:-}"
+  if [ -z "$_cves" ] && command -v trivy >/dev/null 2>&1; then
     _cves=$(trivy image --quiet --no-progress --scanners vuln \
               --severity HIGH,CRITICAL --format json "$img" 2>/dev/null \
             | sed -n 's/.*"VulnerabilityID": *"\([^"]*\)".*/\1/p' \
@@ -838,14 +865,50 @@ scan_image() {
       return 0
       ;;
     10)
-      rm -f "${_trivy_err}"
-      echo "  ⚠  HIGH or CRITICAL vulnerabilities detected in ${img}"
-      echo "     Review the findings above before updating."
-      trivy_exception "$img" || {
-        echo "  Update aborted. Check for a newer image version."
-        return 1
-      }
-      return 0
+      # 10.49: only a finding that has a fix can be argued about. On the
+      # official WordPress image most HIGH/CRITICAL findings are Debian
+      # packages with no fixed version released ("affected", Fixed Version
+      # empty): no image, newer or older, removes them, and asking for a
+      # written exception for each update taught operators to type anything
+      # to get past the prompt (a field VM, 2026-12-20: 146 findings, none
+      # fixable). They are still shown above and still counted; the gate now
+      # asks for a justification only when a fix exists and this image lacks it.
+      local _tj _frc _fix
+      _tj=$(mktemp)
+      set +e
+      trivy image --cache-dir "${TRIVY_CACHE_DIR}" --exit-code 10 --ignore-unfixed \
+           --severity HIGH,CRITICAL --scanners vuln --no-progress --quiet \
+           --format json --output "${_tj}" "${img}" 2>>"${_trivy_err}"
+      _frc=$?
+      set -e
+      _fix=$(sed -n 's/.*"VulnerabilityID": *"\([^"]*\)".*/\1/p' "${_tj}" 2>/dev/null | sort -u)
+      rm -f "${_tj}" "${_trivy_err}"
+      case "$_frc" in
+        0)
+          echo "  ℹ  Every HIGH/CRITICAL finding above has no fixed version released yet."
+          echo "     No image removes them, so they are reported, not argued: the update goes ahead."
+          echo "     They are re-checked on every update; one that gets a fix will stop it."
+          return 0 ;;
+        10)
+          echo "  ⚠  $(printf '%s\n' "$_fix" | grep -c .) HIGH/CRITICAL finding(s) in ${img} have a fix released that this image does not carry:"
+          printf '%s\n' "$_fix" | head -20 | sed 's/^/       /'
+          echo "     A newer image may carry the fix. Review the findings above before updating."
+          _TRIVY_FIXABLE=$(printf '%s ' $_fix) trivy_exception "$img" || {
+            echo "  Update aborted. Check for a newer image version."
+            return 1
+          }
+          return 0 ;;
+        *)
+          # The second scan did not complete: whether any finding has a fix
+          # is unknown, so every finding is argued, as before 10.49.
+          echo "  ⚠  HIGH or CRITICAL vulnerabilities detected in ${img}"
+          echo "     (Whether any has a fix could not be checked.) Review the findings above."
+          trivy_exception "$img" || {
+            echo "  Update aborted. Check for a newer image version."
+            return 1
+          }
+          return 0 ;;
+      esac
       ;;
     *)
       # UX FIX (from a real cutover attempt): a tag that simply does not exist
@@ -936,7 +999,9 @@ _check_component() {
   _UPD_DIGEST=""
   if [ "${USE_DIGEST_PINNING}" = "1" ]; then
     echo "  → Checking ${target_img} against the registry (Skopeo, no download)…"
+    rm -f "$_SKOPEO_ERRFILE"
     _UPD_DIGEST=$(_resolve_digest "$target_img") || _UPD_DIGEST=""
+    _SKOPEO_ERR=$(cat "$_SKOPEO_ERRFILE" 2>/dev/null); rm -f "$_SKOPEO_ERRFILE"
     if [ -n "$_UPD_DIGEST" ]; then
       _UPD_PULL_REF="${registry}@${_UPD_DIGEST}"
       if [ "$target_ver" = "$running_tag" ] && [ "$_UPD_DIGEST" = "$running_digest" ]; then
@@ -952,6 +1017,14 @@ _check_component() {
     # different one) from "the lookup itself failed" (transient; carrying on
     # with a tag comparison is reasonable). Checking here turns a confusing
     # multi-minute detour into an immediate, accurate message.
+    case "${_SKOPEO_ERR:-}" in WASP_SCHEMA1:*)
+      echo "  ✗  ${target_img} is served as a Docker Schema 1 manifest. Refused:" >&2
+      echo "     Schema 1 digests can be forged (CVE-2026-111361), and the images WASP" >&2
+      echo "     runs are published as Schema 2 or OCI. Nothing was pulled or changed." >&2
+      echo "     A registry or mirror answering this way is worth looking at." >&2
+      _UPD_ACTION="schema1"
+      return 1 ;;
+    esac
     if printf '%s' "${_SKOPEO_ERR:-}" | grep -qiE "MANIFEST_UNKNOWN|manifest unknown|unknown tag|NAME_UNKNOWN"; then
       echo "  ✗  The registry has no such tag: ${_probe_ref:-${registry}:${target_ver}}" >&2
       echo "     Nothing was pulled and nothing was changed." >&2

@@ -266,7 +266,16 @@ _skopeo_digest() {
   [ -n "$digest" ] || return 1
   [ "$(printf '%s\n' "$digest" | wc -l | tr -d ' ')" = "1" ] || return 1
   printf '%s' "$digest" | grep -qE '^sha256:[0-9a-f]{64}$' || return 1
+  _is_schema1 "$ref" && return 1
   printf '%s\n' "$digest"
+}
+# 10.50, CVE-2026-111361: a Docker Schema 1 manifest's digest comes from its
+# unverified signature header, so a registry can serve other layers under a
+# trusted digest. The images WASP runs are Schema 2 or OCI; Schema 1 is refused.
+_is_schema1() {
+  _raw=$(skopeo inspect --raw "docker://$1" 2>/dev/null | head -c 8192 | tr -d ' \t\r\n')
+  case "$_raw" in *'"schemaVersion":1,'*|*'"schemaVersion":1}'*) return 0 ;; esac
+  return 1
 }
 
 _resolve_digest() {
@@ -323,6 +332,12 @@ if [ "${USE_DIGEST_PINNING:-1}" = "1" ]; then
       warn "${label}: Skopeo digest lookup unavailable or failed — falling back to tag pull + local inspect" >&2
     fi
 
+    # Never a tag pull of a Schema 1 manifest (10.50): stage 02 stops below.
+    if command -v skopeo >/dev/null 2>&1 && _is_schema1 "$ref"; then
+      warn "${label}: ${ref} is served as a Docker Schema 1 manifest; refused (CVE-2026-111361)" >&2
+      echo "${label} ${ref}" >> /tmp/.wasp-schema1-refused
+      echo "$ref"; return 0
+    fi
     # Fallback: pull by tag, then ask Podman what digest it resolved to.
     pull_ok=0
     for attempt in 1 2 3; do
@@ -350,6 +365,7 @@ if [ "${USE_DIGEST_PINNING:-1}" = "1" ]; then
     echo "${repo}@${digest}"
   }
 
+  rm -f /tmp/.wasp-schema1-refused
   WP_TAG_INIT="${WP_IMAGE##*:}"
   DB_TAG_INIT="${DB_IMAGE##*:}"
   CS_TAG_INIT="${CROWDSEC_IMAGE##*:}"
@@ -365,6 +381,10 @@ if [ "${USE_DIGEST_PINNING:-1}" = "1" ]; then
     SQUID_IMAGE=$(_pin_digest "$SQUID_IMAGE" "Squid")
     SQUID_TAG_INIT="${SQUID_IMAGE##*:}"
     case "$SQUID_IMAGE" in *@sha256:*) SQUID_TAG_INIT="latest" ;; esac
+  fi
+
+  if [ -s /tmp/.wasp-schema1-refused ]; then
+    err "Refused images served as Docker Schema 1 manifests (digests can be forged, CVE-2026-111361): $(tr '\n' ';' < /tmp/.wasp-schema1-refused). Nothing was started. Check the registry or mirror, then run the install again."
   fi
 
   # ── Visibility: pin-count summary, captured now before GeoIP can later

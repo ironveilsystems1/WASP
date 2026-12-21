@@ -19,11 +19,11 @@ no row below, or in two.
 
 | Subsystem | Responsibility | Components |
 |---|---|---|
-| **WASP Core** | Provisioning and lifecycle: build the VM, run it, update it, upgrade its tooling, check it is healthy | `install.sh`, `lib/00-preflight.sh`, `lib/01-interactive-setup.sh`, `lib/02-image-and-disk.sh`, `lib/03-dynamic-configs.sh`, `lib/04-nbd-mount-and-chroot.sh`, `lib/05-ssh-and-network-inject.sh`, `lib/06-vars-and-payload-inject.sh`, `lib/07-vm-create-and-start.sh`, `lib/alpine-image.sh`, `lib/proxmox-backup.sh`, `lib/logo.sh`, `payload/install-wordpress.sh`, `stages/01-health-checks.sh`, `stages/02-kernel-and-runtime.sh`, `stages/03-wordpress-user-and-secrets.sh`, `stages/05-logging.sh`, `stages/06-containers-mariadb-wordpress.sh`, `stages/07-openrc-services.sh`, `stages/08-update-tooling.sh`, `update.sh`, `wasp-upgrade.sh`, `wasp-menu.sh`, `wp-cron-run.sh`, `wp-health-check.sh`, `wasp-wp-run.sh`, `wasp-wp.sh`, `mariadb-health-check.sh`, `validate-wordpress.sh`, `wasp-testreport.sh`, `wasp-capture.sh`, `wasp-triage.sh`, `wp-mail.sh`, `wp-notify.sh`, `01-wpvm-smtp.php`, `05-wasp-contact.php`, `wp-downloads.sh`, `10-wasp-site.php`, `wasp-site.sh`, `11-wasp-seo.php`, `wasp-seo.sh` |
+| **WASP Core** | Provisioning and lifecycle: build the VM, run it, update it, upgrade its tooling, check it is healthy | `install.sh`, `lib/00-preflight.sh`, `lib/01-interactive-setup.sh`, `lib/02-image-and-disk.sh`, `lib/03-dynamic-configs.sh`, `lib/04-nbd-mount-and-chroot.sh`, `lib/05-ssh-and-network-inject.sh`, `lib/06-vars-and-payload-inject.sh`, `lib/07-vm-create-and-start.sh`, `lib/alpine-image.sh`, `lib/proxmox-backup.sh`, `lib/logo.sh`, `payload/install-wordpress.sh`, `stages/01-health-checks.sh`, `stages/02-kernel-and-runtime.sh`, `stages/03-wordpress-user-and-secrets.sh`, `stages/05-logging.sh`, `stages/06-containers-mariadb-wordpress.sh`, `stages/07-openrc-services.sh`, `stages/08-update-tooling.sh`, `update.sh`, `wasp-upgrade.sh`, `wasp-os-upgrade.sh`, `wasp-pve-notes.sh`, `wasp-menu.sh`, `wp-cron-run.sh`, `wp-health-check.sh`, `wasp-wp-run.sh`, `wasp-wp.sh`, `mariadb-health-check.sh`, `validate-wordpress.sh`, `wasp-testreport.sh`, `wasp-capture.sh`, `wasp-triage.sh`, `wp-mail.sh`, `wp-notify.sh`, `01-wpvm-smtp.php`, `05-wasp-contact.php`, `wp-downloads.sh`, `10-wasp-site.php`, `wasp-site.sh`, `11-wasp-seo.php`, `wasp-seo.sh` |
 | **WASP Security** | Hardening, detection and remediation: keep attackers out, contain a compromised site, notice change, clean up | `stages/04-apache-hardening.sh`, `stages/09-crowdsec-and-backup.sh`, `stages/10-security-tooling-and-validation.sh`, `wp-hardening.sh`, `wasp-egress.sh`, `wasp-fw-rule.sh`, `wasp-appsec.sh`, `wp-geoip-setup.sh`, `wp-plugins.sh`, `wp-vuln-cron.sh`, `wp-malware-scan.sh`, `wasp-threats.sh`, `wasp-alerts.sh`, `wasp-temp-access.sh`, `wasp-mfa-deferred.sh`, `wasp-users.sh`, `wp-rotate-secrets.sh`, `wp-links.sh`, `wp-forensics.sh`, `00-wpvm-login-slug.php`, `02-wpvm-login-guard.php`, `03-wpvm-mfa-enforce.php`, `06-wasp-username-privacy.php`, `07-wasp-alerts.php`, `08-wasp-csp-report.php`, `09-wasp-events.php`, `wasp-event.sh`, `wasp-content-scan.php`, `wasp-content-clean.php` |
 | **WASP Recovery** | Backup, restore and integrity: copies that restore, proven by drills, and tooling that is what was signed | `wp-db-backup.sh`, `wasp-offsite-backup.sh`, `wasp-fsfreeze-hook.sh`, `wasp-selftest.sh`, `wasp-verify-integrity.sh` |
-| **WASP Import** | Site migration and inspection: get another site's backup in, and say what is in it before it goes live | `wp-import.sh`, `wasp-wpress-reader.php` |
-| **WASP Hive** | Fleet monitoring and reporting: one read-only view of every VM | `hive/install-hive.sh`, `hive/hive_server.py`, `hive/hive_admin.py`, `hive/linkcheck.py`, `wasp-hive-report.sh` |
+| **WASP Import** | Site migration and inspection: get another site's backup in, or pull a live site through the WASP Site Transfer plugin, and say what is in it before it goes live | `wp-import.sh`, `wasp-wpress-reader.php`, `wasp-transfer.php`, `wasp-transfer.zip` |
+| **WASP Hive** | Fleet monitoring and reporting: each VM's report to the read-only fleet console. The console itself is a separate project since 10.51 (WASP-Hive, its own repository and installer) | `wasp-hive-report.sh` |
 
 Two edges cross subsystems on purpose. Stage 09 installs CrowdSec
 (Security) and the backup schedule (Recovery) in one pass, because both need
@@ -950,7 +950,8 @@ and a report that stops arriving (**stale** after 45 minutes).
 would make the Hive the one machine whose compromise reaches the whole
 fleet. With push, the worst a compromised Hive can do is show wrong numbers.
 See [docs/FLEET.md](docs/FLEET.md) for the principle and
-[docs/HIVE.md](docs/HIVE.md) for operation.
+[docs/HIVE.md](docs/HIVE.md) for the VM side (the Hive's own guide is in
+WASP-Hive).
 
 **How the report gets out.** The reporter runs on the VM host, so the
 WordPress egress proxy (Squid) is not in the path. Under `RESTRICT_EGRESS=1`
@@ -963,11 +964,12 @@ the rule and the connection cannot disagree.
 applied live, persisted in `/etc/wp-install/wasp-rules.nft`, and checked
 with `nft -c` before they are kept.
 
-**Building the Hive.** `install.sh` builds the Hive VM too (role "WASP Hive").
-lib/01 asks the shared questions and three of its own. lib/03 writes the
-Hive's ruleset in place of WordPress's. lib/06 stages `hive/` with the signed
-manifest and a first-boot launcher. lib/07 creates the VM. On first boot,
-`install-hive.sh` verifies the signature again before installing.
+**Building the Hive.** Since 10.51 the Hive is its own project, WASP-Hive,
+with its own repository, releases and Proxmox installer (until 10.50 it was a
+role of this one). This repository keeps the VM side: the reporter, the
+egress path and the join step at install. The reporter is tested end to end
+against WASP-Hive's server (`test/test-hive-report.sh`, the same file in both
+repositories).
 
 **Why a pinned key.** The VMs and the Hive share a management VLAN, not a
 public name. Pinning the Hive's public key on each VM authenticates the Hive

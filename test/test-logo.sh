@@ -113,9 +113,9 @@ fi
 
 # --- where it is used -------------------------------------------------------------
 n=$(grep -c '^ *wasp_logo "' "$REPO/lib/01-interactive-setup.sh")
-[ "$n" -eq 2 ] && _p "the installer opens with it, for a WordPress VM and for a Hive" || _f "lib/01 calls wasp_logo $n time(s), not 2"
+[ "$n" -eq 1 ] && _p "the installer opens with it (the Hive's own installer is WASP-Hive's since 10.51)" || _f "lib/01 calls wasp_logo $n time(s), not 1"
 n=$(grep -c '^ *wasp_support_links$' "$REPO/lib/07-vm-create-and-start.sh")
-[ "$n" -eq 2 ] && _p "both install summaries end with the links" || _f "lib/07 shows the links $n time(s), not 2"
+[ "$n" -eq 1 ] && _p "the install summary ends with the links" || _f "lib/07 shows the links $n time(s), not 1"
 grep -q '^\. "${REPO_DIR}/lib/logo.sh"' "$REPO/lib/00-preflight.sh" && _p "lib/00 loads lib/logo.sh" || _f "lib/00 does not load lib/logo.sh"
 
 printf '  passed %d   failed %d\n' "$PASS" "$FAIL"

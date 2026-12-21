@@ -114,6 +114,12 @@ else
   :
 fi
 
+# Key exchange (10.50): ML-KEM first. mlkem768x25519-sha256 (OpenSSH 9.9+, the
+# default since OpenSSH 10) is the post-quantum hybrid NIST standardised;
+# sntrup761x25519 is the older post-quantum hybrid; curve25519 alone is the
+# fallback for clients that offer neither. A client always gets the first one
+# both sides know, so a current client is post-quantum and an old one still
+# connects.
 cat > "$SSHCFG" << SSHEOF
 PermitRootLogin ${_ROOTLOGIN}
 PasswordAuthentication ${_PWAUTH}
@@ -131,7 +137,7 @@ IgnoreRhosts yes
 HostbasedAuthentication no
 AllowUsers ${ADMIN_USER}
 Ciphers aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes256-ctr
-KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
 MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
 SSHEOF
 chmod 600 "$SSHCFG"

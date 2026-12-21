@@ -43,14 +43,11 @@ _render() {   # role -> NFT_CONF on stdout
     f(){ . "$1/lib/03-dynamic-configs.sh"; }; f "$1" >/dev/null 2>&1; printf "%s\n" "$NFT_CONF"' _ "$REPO" "$1"
 }
 _render wordpress > "$T/wp.nft"
-_render hive > "$T/hive.nft"
 grep -q '^table inet filter {' "$T/wp.nft" && _p "lib/03 renders the WordPress ruleset" || _f "WordPress ruleset" "$(head -5 "$T/wp.nft")"
-grep -q '^table inet hive {' "$T/hive.nft" && _p "lib/03 renders the Hive ruleset" || _f "Hive ruleset" "$(head -5 "$T/hive.nft")"
-for _n in wp hive; do
+for _n in wp; do
   if grep -qx 'flush ruleset' "$T/$_n.nft"; then _f "$_n: still flushes the whole ruleset" ""; else _p "$_n: no 'flush ruleset'"; fi
 done
-grep -qx 'flush ruleset' "$REPO/hive/install-hive.sh" \
-  && _f "install-hive.sh still writes 'flush ruleset'" "" || _p "install-hive.sh writes no 'flush ruleset'"
+# The Hive's own ruleset and install-hive.sh are tested in WASP-Hive since 10.51.
 
 # ── stand-ins for the tables other components keep ──
 cat > "$T/others.nft" <<'EOF'
@@ -101,7 +98,6 @@ _load_case() {   # label file table
     || _f "$1: rules doubled or missing after a reload" "first ${n1}, then ${n2}"
 }
 _load_case "WordPress" "$T/wp.nft" filter
-_load_case "Hive" "$T/hive.nft" hive
 
 # The defect itself, so this test is known to be able to see it.
 { echo 'flush ruleset'; grep -vx 'delete table inet filter' "$T/wp.nft" | grep -vx 'table inet filter'; } > "$T/old.nft"
@@ -112,7 +108,9 @@ _others_ok && _f "the old 'flush ruleset' file kept the other tables (this test 
 # ── the 10.42 upgrade step, on files built before it ──
 HOOK="$REPO/payload/upgrade/hooks/10.42.sh"
 head -3 "$HOOK" | grep -q '^# step: ' && _p "the 10.42 step says what it does" || _f "10.42 step header" ""
-{ echo '#!/usr/sbin/nft -f'; echo 'flush ruleset'; sed '1,/^table inet hive$/d' "$T/hive.nft" | grep -vx 'delete table inet hive'; } > "$T/old-hive.nft"
+# A Hive's file as install-hive.sh wrote it before 10.42 (the step still
+# rewrites one; the Hive's own code is in WASP-Hive since 10.51).
+printf '#!/usr/sbin/nft -f\nflush ruleset\ntable inet hive {\n  chain input { type filter hook input priority filter; policy drop; iif lo accept; tcp dport 22 accept; }\n  chain forward { type filter hook forward priority filter; policy drop; }\n}\n' > "$T/old-hive.nft"
 
 _hook_suite() {   # label shell PATH
   local L="$1" SH="$2" P="$3" R o

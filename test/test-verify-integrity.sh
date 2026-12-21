@@ -5,7 +5,7 @@
 #
 # wasp-verify-integrity.sh checked the release manifest as it stands -- and a
 # WordPress VM keeps only payload/ (stages/ under its own name), never
-# install.sh, lib/ or hive/. Every VM therefore reported dozens of FAILED
+# install.sh or lib/ (or, until 10.51, hive/). Every VM therefore reported dozens of FAILED
 # files forever. Since 10.16 the result is emailed weekly, so that permanent
 # false alarm would have trained the operator to ignore the one real one.
 #
@@ -45,7 +45,7 @@ _suite() { # label shell pathprefix
   out=$(_v); rc=$?
   { [ "$rc" = 0 ] && printf '%s' "$out" | grep -q 'Nothing has been modified' \
     && ! printf '%s' "$out" | grep -q 'install.sh\|lib/\|hive/'; } \
-    && _p "$L: an untouched VM reports clean (install.sh, lib/, hive/ are not expected on it)" \
+    && _p "$L: an untouched VM reports clean (install.sh and lib/ are not expected on it)" \
     || _f "$L: clean VM not clean" "rc=$rc $(printf '%s' "$out" | tail -8)"
   printf '%s' "$out" | grep -q 'matches the signed manifest ([0-9]* files)' \
     && _p "$L: says how many staged files it checked" || _f "$L: count" "$out"

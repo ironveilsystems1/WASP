@@ -72,8 +72,8 @@ done
 [ "$_diff" -eq 0 ] && echo "  ✔ All installed tools match their staged originals"
 
 echo "  Checking staged payload against the signed manifest…"
-# The manifest covers the whole release: install.sh, lib/ and hive/ run on the
-# Proxmox host (or the Hive) and are never copied to this VM, and payload/
+# The manifest covers the whole release: install.sh and lib/ run on the
+# Proxmox host and are never copied to this VM, and payload/
 # stages/ is staged as stages/. Checking the manifest as it stands reported
 # every one of those as FAILED on every VM -- a permanent discrepancy, which
 # since 10.16 would have been emailed weekly and then, rightly, ignored. Only

@@ -705,7 +705,7 @@ destinations)
     fi
     echo ""
     _note "From a workstation (registry and page checks without a Hive):"
-    _note "  doas wp-links.sh destinations --export > links.json; python3 hive/linkcheck.py links.json"
+    _note "  doas wp-links.sh destinations --export > links.json; then linkcheck.py (WASP-Hive) on it"
   fi
   [ "$_nbad" = 0 ] && exit 0 || exit 1 ;;
 

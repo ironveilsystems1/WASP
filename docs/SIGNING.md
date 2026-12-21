@@ -28,7 +28,7 @@ It needs no root, touches nothing outside the tree, and passes the key file to
 `minisign` without reading it. It refuses:
 
 - a tree with editor backups or compiled Python in it;
-- a manifest that misses any shipped file, `hive/` included;
+- a manifest that misses any shipped file;
 - a signature that does not verify against the key pinned in `install.sh`.
   It then removes the unusable signature.
 
@@ -50,7 +50,7 @@ release can be signed and checked without it:
 minisign -G -p ~/.minisign/wasp.pub -s ~/.minisign/wasp.key    # once, ever
 # publish the key line of wasp.pub as the TXT record             # once
 test/run-all-checks.sh                                         # every release
-{ printf '%s\n' install.sh; find lib payload hive -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } \
+{ printf '%s\n' install.sh; find lib payload -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } \
   | xargs sha256sum > MANIFEST.sha256                          # every release
 minisign -Sm MANIFEST.sha256 -s ~/.minisign/wasp.key -t "WASP <ver> — signed <UTC> — <commit>"
 minisign -Vm MANIFEST.sha256 -P "$(sed -n 's/^WASP_PUBKEY="\${WASP_PUBKEY:-\(RW[^}]*\)}".*/\1/p' install.sh)" \
@@ -72,10 +72,11 @@ this and nothing else:
 | 4 | `sha256sum -c MANIFEST.sha256` from the release root | *"a file does not match the signed manifest"* |
 | 5 | the key matches the TXT record | KEY MISMATCH — a prompt, not fatal |
 
-`hive/install-hive.sh` (the WASP Hive fleet console, since 10.12) makes the
-same signature check against the same key, which it reads from `install.sh`.
-It then checks the `hive/` lines of the manifest, and refuses a manifest that
-does not list `hive/`.
+The WASP Hive fleet console was part of this repository from 10.12 to 10.50
+(`hive/` in the signed set). Since 10.51 it is its own repository, WASP-Hive,
+signed with the same key and the same tool: its manifest covers `install.sh`,
+`lib/` and `hive/`, and `wasp-sign-release.sh` tells the two kinds of tree
+apart by `payload/` (WASP) and `hive/` without `payload/` (WASP-Hive).
 
 **3 and 4 are different questions and both matter.** The signature proves the
 manifest is authentic; the hashes prove the shipped files match that manifest.
@@ -163,7 +164,7 @@ From the root of the exact tree you are publishing:
 ```sh
 git status --short                      # 1. nothing uncommitted
 BUSYBOX=/path/to/busybox test/run-all-checks.sh     # 2.
-{ printf '%s\n' install.sh; find lib payload hive -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } \
+{ printf '%s\n' install.sh; find lib payload -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } \
   | xargs sha256sum > MANIFEST.sha256   # 4.
 minisign -Sm MANIFEST.sha256 -s ~/.minisign/wasp.key \
   -t "WASP 10.30 — signed $(date -u +%Y-%m-%dT%H:%M:%SZ) — $(git rev-parse --short HEAD)"   # 5.
@@ -180,15 +181,14 @@ In order, and the order is the point:
 3. **The public key is already in `install.sh`**, as the default of
    `WASP_PUBKEY`. Only a key rotation changes it, and then it must change
    *before* step 4.
-4. **`MANIFEST.sha256`** over `install.sh` and every file under `lib/`,
-   `payload/` and `hive/`, sorted, with no extension filter. That is the set
+4. **`MANIFEST.sha256`** over `install.sh` and every file under `lib/` and
+   `payload/`, sorted, with no extension filter. That is the set
    `check-manifest-coverage.py` enforces, and the one
-   `wasp-sign-release.sh` builds. Leave out `hive/` and the Hive
-   installer refuses the release.
+   `wasp-sign-release.sh` builds.
 5. **The signature**, with a trusted comment naming the version and commit.
 6. **Verify exactly as `install.sh` does** — the next section.
 
-Any change to `install.sh`, `lib/`, `payload/` or `hive/` after step 4 — a version
+Any change to `install.sh`, `lib/` or `payload/` after step 4 — a version
 bump, a comment — means steps 4 and 5 again. A web upload of new files without
 a new `.minisig` publishes a release that every install refuses, which is the
 check working.

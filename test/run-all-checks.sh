@@ -92,28 +92,16 @@ if [ -f test/test-topology.sh ]; then
 else
   echo "  test-topology.sh MISSING"; rc=1
 fi
-if command -v python3 >/dev/null 2>&1; then
-  echo ""; echo "  test-hive.py (WASP Hive server)"
-  _hv_rc=0; _hv=$(python3 -W ignore::ResourceWarning test/test-hive.py 2>&1) || _hv_rc=$?
-  printf '%s\n' "$_hv" | grep -E '^(Ran|OK|FAILED|FAIL:|ERROR:)' | sed 's/^/  /'
-  [ "$_hv_rc" = 0 ] || rc=1
-else
-  echo "  python3 missing: WASP Hive server tests NOT run"; rc=1
-fi
-if command -v python3 >/dev/null 2>&1 && [ -f test/test-linkcheck.py ]; then
-  echo ""; echo "  test-linkcheck.py (where links to other sites lead, Hive side)"
-  _lc_rc=0; _lc=$(python3 -W ignore::ResourceWarning test/test-linkcheck.py 2>&1) || _lc_rc=$?
-  printf '%s\n' "$_lc" | grep -E '^(Ran|OK|FAILED|FAIL:|ERROR:)' | sed 's/^/  /'
-  [ "$_lc_rc" = 0 ] || rc=1
-else
-  echo "  test-linkcheck.py NOT run (python3 or the file missing)"; rc=1
-fi
+# The WASP Hive's server tests (test-hive.py, test-linkcheck.py) moved to the
+# WASP-Hive repository with the Hive (10.51). test-hive-report.sh, below, runs
+# this repository's reporter against that server when WASP_TEST_HIVE names a
+# WASP-Hive checkout, and says SKIPPED otherwise.
 if [ -f test/test-menu-guided.py ]; then
   python3 test/test-menu-guided.py || rc=1
 else
   echo "  test-menu-guided.py MISSING"; rc=1
 fi
-for _t in test-vuln-scan.sh test-import-source.sh test-import-findings.sh test-egress-temporary.sh test-egress-reconcile.sh test-threats.sh test-notify.sh test-hive-report.sh test-appsec.sh test-hive-role.sh test-updraft-import.sh test-import-separate-db.sh test-remoteip-fix.sh test-embeds.sh test-headers.sh test-smtp-config.sh test-malware-scan.sh test-malware-accept.sh test-tls-check.sh test-offsite-hypervisor.sh test-boot-wait.sh test-alerts.sh test-verify-integrity.sh test-links.sh test-link-destinations.sh test-triage-core.sh test-trivy-refresh.sh test-downloads-tool.sh test-site-tool.sh test-seo-tool.sh test-firewall-reload.sh test-wp-run.sh test-field-fixes.sh test-proxmox-backup.sh test-logo.sh test-alpine-image.sh test-update-wp-e2e.sh test-links-wordpress.sh test-mail-wordpress.sh test-users-wordpress.sh test-downloads-wordpress.sh test-site-wordpress.sh test-seo-wordpress.sh test-upgrade.sh test-upgrade-from-old.sh test-siem-events.sh test-busybox-run.sh; do
+for _t in test-vuln-scan.sh test-import-source.sh test-import-findings.sh test-egress-temporary.sh test-egress-reconcile.sh test-threats.sh test-notify.sh test-hive-report.sh test-appsec.sh test-hive-role.sh test-updraft-import.sh test-import-separate-db.sh test-remoteip-fix.sh test-embeds.sh test-headers.sh test-smtp-config.sh test-malware-scan.sh test-malware-accept.sh test-tls-check.sh test-offsite-hypervisor.sh test-boot-wait.sh test-alerts.sh test-verify-integrity.sh test-links.sh test-link-destinations.sh test-triage-core.sh test-trivy-refresh.sh test-downloads-tool.sh test-site-tool.sh test-seo-tool.sh test-firewall-reload.sh test-wp-run.sh test-field-fixes.sh test-proxmox-backup.sh test-logo.sh test-php-floor.sh test-trivy-gate.sh test-os-upgrade.sh test-pve-notes.sh test-ssh-kex.sh test-schema1.sh test-alpine-image.sh test-update-wp-e2e.sh test-links-wordpress.sh test-mail-wordpress.sh test-users-wordpress.sh test-downloads-wordpress.sh test-site-wordpress.sh test-transfer-wordpress.sh test-seo-wordpress.sh test-upgrade.sh test-upgrade-from-old.sh test-siem-events.sh test-busybox-run.sh; do
   if [ -f "test/${_t}" ]; then
     bash "test/${_t}" || rc=1
   else

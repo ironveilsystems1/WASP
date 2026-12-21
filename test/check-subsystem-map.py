@@ -12,8 +12,8 @@ or when a row names something that no longer exists.
 
 Components: install.sh, lib/*.sh, payload/install-wordpress.sh,
 payload/stages/*.sh (written stages/<name>), and by basename everything in
-payload/bin, payload/mu-plugins, payload/php-tools, payload/lib, plus
-hive/install-hive.sh and hive/*.py (written hive/<name>).
+payload/bin, payload/mu-plugins, payload/php-tools and payload/lib. (The
+Hive's own code, hive/, moved to the WASP-Hive repository in 10.51.)
 """
 import glob, os, re, sys
 
@@ -28,7 +28,6 @@ required |= rel("lib/*.sh", lambda r: r)
 required |= rel("payload/stages/*.sh", lambda r: "stages/" + os.path.basename(r))
 for d in ("payload/bin", "payload/mu-plugins", "payload/php-tools", "payload/lib"):
     required |= rel(d + "/*", os.path.basename)
-required |= rel("hive/*.py", lambda r: r) | {"hive/install-hive.sh"}
 
 text = open(os.path.join(ROOT, "ARCHITECTURE.md"), encoding="utf-8").read()
 m = re.search(r"^## Subsystems\n(.*?)(?=^---$|^## )", text, re.S | re.M)

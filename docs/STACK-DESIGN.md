@@ -370,8 +370,9 @@ be sequencing between three things that do not.
   administered through. The topology tool flags it and says to wrap it in a
   revert timer; it should not try to make the change.
 - **`tools/` is outside the signed manifest.** `MANIFEST.sha256` covers
-  `install.sh`, `lib/`, `payload/` and `hive/` — the files that execute during
-  an install, land on the VM or make up the Hive — and
+  `install.sh`, `lib/` and `payload/` — the files that execute during an
+  install or land on the VM (the Hive, `hive/` until 10.50, is WASP-Hive's
+  own signed release now) — and
   `check-manifest-coverage.py` enforces exactly that set. `wasp-topology.sh`
   runs as root on the Proxmox host and is not signed. (`wasp-sign-release.sh`
   is not in the repository at all: it lives with the key; see SIGNING.md.) The topology tool reads only and changes

@@ -82,9 +82,9 @@ check was written after a specific defect reached hardware:
 - `test-egress-reconcile.sh` — after a field site's licensed Elementor add-on was denied its licence server 134 times in a week, and an upgrade had no way to add it
 - `test-notify.sh` — after every alert e-mail was found to authenticate with an empty password
 - `test-hive-report.sh` — written with WASP Hive; its BusyBox run caught every severity arriving as `[HIGH]` on Alpine
-- `test-hive.py` — written with WASP Hive; caught refused POSTs reaching the client as a connection reset instead of a 401
+- `test-hive.py` — written with WASP Hive; caught refused POSTs reaching the client as a connection reset instead of a 401 (in WASP-Hive since 10.51)
 - `test-appsec.sh` — written with the AppSec option, which itself followed the finding that the `appsec-wordpress` rules installed on every VM had never inspected a request
-- `test-hive-role.sh` — written with install.sh's Hive role
+- `test-hive-role.sh` — written with install.sh's Hive role (in WASP-Hive as `test-installer.sh` since 10.51)
 - `test-updraft-import.sh` — written when an UpdraftPlus import still meant re-packing five files by hand, outside every import check
 - `test-remoteip-fix.sh` — written after every tenant's wp-admin answered its own administrator with 403, and the hand repair "did nothing" until a second file declaring the same proxy was found
 - `test-smtp-config.sh` — written after `wp-rotate-secrets.sh smtp` reported success, changed nothing, and the relay banned a whole premises for the failed logins that followed

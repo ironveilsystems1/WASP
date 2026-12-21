@@ -13,8 +13,8 @@ settings) and every signature check would still pass.
 
 The manifest now covers everything under install.sh, lib/ and payload/ with no
 extension filter, because that is precisely the set install.sh executes or
-copies onto the VM. Since 10.12 it covers hive/ too: install-hive.sh refuses
-to install a WASP Hive whose files the signed manifest does not cover. Documentation lives outside those paths, so nothing needs
+copies onto the VM. (From 10.12 to 10.50 it covered hive/ too; the Hive moved to
+its own repository, WASP-Hive, in 10.51.) Documentation lives outside those paths, so nothing needs
 excluding — the filter added risk for no benefit.
 
 This check re-derives that set and fails if a manifest exists that does not
@@ -22,7 +22,7 @@ cover all of it.
 """
 import os, sys, hashlib
 
-SIGNED_ROOTS = ['lib', 'payload', 'hive']
+SIGNED_ROOTS = ['lib', 'payload']
 SIGNED_FILES = ['install.sh']
 MANIFEST = 'MANIFEST.sha256'
 
@@ -55,7 +55,7 @@ if missing:
     for m in missing:
         print(f"  {m}")
     print("\n  These are copied onto the VM but not covered by the signature.")
-    print("  Re-sign with a manifest built from ALL files under lib/, payload/ and hive/,")
+    print("  Re-sign with a manifest built from ALL files under lib/ and payload/,")
     print("  not from an extension allowlist.")
     sys.exit(1)
 if extra:

@@ -164,6 +164,11 @@ install -m 0755 "${PAYLOAD_DIR}/bin/wp-links.sh" /usr/local/bin/wp-links.sh
 # on request. Replaces the per-release blocks of commands pasted by hand.
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-upgrade.sh" /usr/local/bin/wasp-upgrade.sh
 mkdir -p /var/lib/wasp-upgrade && chmod 0700 /var/lib/wasp-upgrade
+# 10.49: moving to the next Alpine release (snapshot, stop, apk upgrade
+# --available, a check after the reboot), and the command that brings this
+# VM's Proxmox notes up to date (the VM holds no Proxmox credential).
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-os-upgrade.sh" /usr/local/bin/wasp-os-upgrade.sh
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-pve-notes.sh" /usr/local/bin/wasp-pve-notes.sh
 /usr/local/bin/wasp-alerts.sh setup --quiet || true
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-selftest.sh" /usr/local/bin/wasp-selftest.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-verify-integrity.sh" /usr/local/bin/wasp-verify-integrity.sh
@@ -198,6 +203,10 @@ WASP_EVENT_SOURCE=install /usr/local/bin/wasp-event.sh system.install info \
 # throwaway container. It never runs on this VM.
 mkdir -p /usr/local/lib/wasp
 install -m 0644 "${PAYLOAD_DIR}/lib/wasp-wpress-reader.php" /usr/local/lib/wasp/wasp-wpress-reader.php
+# 10.50: the WASP Site Transfer plugin, for the OLD site of a live import
+# (wp-import.sh plugin / pull). Kept here only to be handed over; nothing on
+# this VM runs it.
+install -m 0644 "${PAYLOAD_DIR}/lib/wasp-transfer.zip" /usr/local/lib/wasp/wasp-transfer.zip
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-egress.sh" /usr/local/bin/wasp-egress.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wp-rotate-secrets.sh" /usr/local/bin/wp-rotate-secrets.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-capture.sh" /usr/local/bin/wasp-capture.sh

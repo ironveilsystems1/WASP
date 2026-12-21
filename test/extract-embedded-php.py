@@ -36,7 +36,7 @@ HEREDOC = re.compile(r"""<<-?\s*'?([A-Z_]*PHP[A-Z_]*)'?\s*\)?\s*\n""")
 SPLICE = re.compile(r"""'"[^"]*"'""")
 
 files = sorted(set(glob.glob('payload/**/*.sh', recursive=True))
-               | set(glob.glob('lib/*.sh')) | set(glob.glob('hive/**/*.sh', recursive=True))
+               | set(glob.glob('lib/*.sh'))
                | set(glob.glob('payload/bin/*')) )
 n = 0
 for f in files:

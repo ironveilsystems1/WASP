@@ -188,7 +188,8 @@ an auditor, not a certificate, and should be described that way to the
 client. The Hive holds no credential for any VM, so it can be given to
 first-line staff without handing them the fleet.
 
-Build the Hive with the same installer (`WASP_ROLE=hive ./install.sh`). For a
+Build the Hive with WASP-Hive's own installer (its repository, since WASP
+10.51). For a
 scripted rollout of WASP VMs, enroll each VM on the Hive first and pass the
 printed line as `WASP_HIVE_ENROLL`: the VM joins at the end of its own
 install. Opt into request inspection the same way (`WASP_APPSEC=light`,
