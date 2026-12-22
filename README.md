@@ -15,7 +15,7 @@ A small, git-cloneable repository (`install.sh` plus `lib/` and `payload/`) that
 
 No Ansible, no Terraform, no cloud-init dependency, nothing beyond what a Proxmox host already has. Answer around 16 interactive prompts and roughly 15 minutes later — most of it unattended — you have a WordPress site sitting behind its own firewall, intrusion-prevention engine, vulnerability scanner, and nightly database backups that are integrity-checked on creation.
 
-A note on how to read that sentence, and this README generally: "integrity-checked" means each backup's dump completion marker and gzip archive are verified before old backups are rotated — it does **not** mean the backup has been test-restored, or that a copy exists off this VM. Both of those are open items ([Known Limitations](#known-limitations), `TODO.md`). The same care applies elsewhere: the WordPress update "candidate" is isolated at the HTTP and filesystem level and reaches the live database only through a temporary read-only account bound to its own address, so it can read production data but not change it, and if that account cannot be made the update stops; CrowdSec provides firewall-level enforcement of ban decisions, not WAF request inspection; and rootful containers are contained primarily by the VM boundary rather than by the container runtime. Each of those is spelled out where it comes up below.
+A note on how to read that sentence, and this README generally: "integrity-checked" means each backup's dump completion marker and gzip archive are verified before old backups are rotated — it does **not** mean that backup has been test-restored, or that a copy exists off this VM. Both are separate mechanisms: a weekly restore test into a throwaway database, and encrypted offsite copies with a restore drill (proven on real hardware on 2026-08-20). Neither says anything about *your* VM until it has run there with your key and destination (`TODO.md`, "Awaiting client-environment validation"). The same care applies elsewhere: the WordPress update "candidate" is isolated at the HTTP and filesystem level and reaches the database only through a temporary read-only account bound to its own address, on a filtered view without password hashes, sessions, form entries or orders (10.57), and if that cannot be made the update stops; it can still read the site's files; CrowdSec provides firewall-level enforcement of ban decisions, not WAF request inspection; and rootful containers are contained primarily by the VM boundary rather than by the container runtime. Each of those is spelled out where it comes up below.
 
 | | |
 |---|---|
@@ -149,7 +149,7 @@ existing clones keep working, but new installs should use the current URL rather
 than rely on a redirect that is a courtesy and not a guarantee.
 
 **There is one version number.** `WASP_RELEASE` and `WASP_VERSION` carry the
-same value — currently `10.48` — and both exist only because the codebase
+same value — currently `10.57` — and both exist only because the codebase
 references each. It appears in the install banner and in
 `/etc/wp-install/vars.sh`, and it is what you quote on a change ticket.
 
@@ -4856,6 +4856,15 @@ Full notes for every fix live in **`CHANGELOG.md`** (this used to be the script'
 
 | Version(s) | Theme |
 |---|---|
+| 10.57 | **An update candidate sees a filtered view of the database**: no password hashes, sessions, form entries or orders. Critical files tested through every import format. See `CHANGELOG.md` |
+| 10.56 | **The import tells old spam traces from real pages.** Addresses left in a plugin's index or log no longer read as articles to delete; upgrades add the short tool names (`wasp-wp`); the test suite names what failed, and GitHub's checks are fixed. See `CHANGELOG.md` |
+| 10.55 | **CRITICAL files stay out at import**, plugins and themes included, with a second scan before anything is copied; an SQL-dump import rewrites the old address in the content. See `CHANGELOG.md` |
+| 10.54 | **The encoded-blob rule is linear**, and WPVulnerability entries with no score are read instead of counted as no answer. See `CHANGELOG.md` |
+| 10.53 | **The signature scan no longer stalls on a large site**. See `CHANGELOG.md` |
+| 10.52 | **Live pulls past host firewalls** (`--host-firewall`), and fewer false alarms at import. See `CHANGELOG.md` |
+| 10.51 | **The WASP Hive moved to its own repository**, WASP-Hive. See `CHANGELOG.md` |
+| 10.50 | **A live site pulled over HTTPS** with the WASP Site Transfer plugin; post-quantum SSH key exchange. See `CHANGELOG.md` |
+| 10.49 | **Alpine 3.24 to 3.25 in place** with `wasp-os-upgrade.sh`. See `CHANGELOG.md` |
 | 10.48 | **Upgrades no longer empty root's crontab.** Every upgrade tool up to 10.47 left `/etc/crontabs/root` holding only the lines an upgrade added when it retired none (backups, scans and the operator's own jobs gone). Fixed, with an upgrade step that puts back what an older tool removed and leaves a job listed twice listed once. Found by `test/test-upgrade-from-old.sh`, which upgrades a 10.26-built VM with its own 10.26 tool. The installer opens with the WASP seal and links to support WASP |
 | 10.47 | **CI tests WASP's PHP on the PHP production runs.** The real-WordPress tests run inside `wordpress:7.2-php8.5-apache`, and its php8.4 and php8.3 siblings. Every shipped PHP file, the PHP inside the shell scripts and every PHP test are checked with all error levels on, and every PHP error during the WordPress tests is recorded and checked (`test/test-php-compat.sh`). It found seven reads of `$http_response_header`, which PHP 8.5 deprecates, in the health and header checks; they now use `http_get_last_response_headers()`. The Alpine job moves to 3.25 and PHP 8.5 |
 | 10.46 | **A second Wordfence token.** Optional, for the production feed when the feed is `both`, so it no longer waits behind the scanner request or is skipped when that one was refused. Asked at install; `wp-plugins.sh set-key wordfence2` on a VM |

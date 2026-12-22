@@ -1890,6 +1890,40 @@ __scan)
         _high=$(( _high + 1 ))
         _vadd HIGH "$_hid" "link(s) hidden with CSS" "remove after import (wp-links.sh spam)"
       fi
+      # Which of them are pages (10.56)? An address also survives in an SEO
+      # plugin's index, its IndexNow log or an old revision long after the
+      # article is gone. On a real import all 17 were such leftovers, and the
+      # advice to delete the articles sent someone looking for nothing. A page
+      # or category has its slug in the posts or terms table. If neither table
+      # is found in the dump, nothing is called a leftover.
+      _left=""
+      if [ -n "$_own" ]; then
+        awk '/^INSERT INTO `/ { t = $0; sub(/^INSERT INTO `/, "", t); sub(/`.*/, "", t); k = (t ~ /_(posts|terms)$/) }
+             k { print } /;[[:space:]]*$/ { k = 0 }' "$_cn" > "${_cn}.slugs" 2>/dev/null
+        if [ -s "${_cn}.slugs" ]; then
+          _real=""
+          while IFS= read -r _ou; do
+            _os=${_ou%%#*}
+            case "$_os" in *\?*) _os="" ;; *) _os=${_os%/}; _os=${_os##*/} ;; esac
+            if [ -n "$_os" ] && grep -qiF "'${_os}'" "${_cn}.slugs"; then _real="${_real}${_ou}
+"; else _left="${_left}${_ou}
+"; fi
+          done <<OWN_EOF
+$_own
+OWN_EOF
+          _own=$(printf '%s' "$_real"); _left=$(printf '%s' "$_left")
+        fi
+        rm -f "${_cn}.slugs"
+      fi
+      if [ -n "$_left" ]; then
+        _nlf=$(printf '%s\n' "$_left" | grep -c .)
+        _warn "${_nlf} old spam address(es) on the site's own domain, with no page behind them:"
+        printf '%s\n' "$_left" | head -5 | cut -c1-150 | sed 's/^/       /'
+        [ "$_nlf" -gt 5 ] && _note "  … and $((_nlf - 5)) more"
+        _note "Traces of spam removed earlier, in a plugin's index or log. Nothing to delete;"
+        _note "if a search engine still lists them, ask it to drop them (Search Console: Removals)."
+        _vadd REVIEW "$_nlf" "old spam address(es) with no page behind them" "nothing to delete; ask search engines to drop any still listed"
+      fi
       if [ -n "$_own" ]; then
         _no=$(printf '%s\n' "$_own" | grep -c .)
         _bad "${_no} spam page address(es) on the site's own domain (articles, or URLs announced to search engines):"
@@ -1897,7 +1931,7 @@ __scan)
         [ "$_no" -gt 8 ] && _note "  … and $((_no - 8)) more (full list in the report)"
         _high=$(( _high + 1 ))
         _vadd HIGH "$_no" "spam page address(es) on the site's own domain" "delete the articles after import; ask search engines to drop the URLs"
-      elif [ -n "$_sh" ]; then
+      elif [ -n "$_sh" ] && [ -z "$_left" ]; then
         _ok "No spam page addresses on ${_sh}"
       fi
       # Titles and addresses from the posts table itself (10.18): an advert

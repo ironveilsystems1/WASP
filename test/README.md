@@ -446,3 +446,16 @@ runtime gate this static checking can't replace.
 - **Backup integrity is structural, not a restore test.** It proves the archive is complete and decompresses with the dump marker — not that the SQL restores, or that users/grants/routines/triggers come back. A true restore test needs a disposable MariaDB container to load into; that is deferred.
 - The rollback assertion proves a bad target fails *safely* and leaves no half-swapped state — not the full candidate-health-then-cutover-then-rollback path, which needs a purpose-built image that pulls but fails validation from a test registry. Deferred.
 - The `--ssh-host` doas check still records a SKIP (not a FAIL) when elevation would need a password or auth otherwise fails, because ssh's merged output cannot cleanly separate an expected password-required policy from a genuine auth failure. Treat a SKIP here as "verify the operator path manually," or gate the whole run with `--strict`.
+
+## Looking at a site from outside
+
+`outside-check.py` is not part of the suite: it is pointed at a real site, from a
+workstation, by someone who runs that site.
+
+    python3 test/outside-check.py https://site.example --authorized
+    python3 test/outside-check.py https://test.example --connect 192.0.2.10 --insecure --authorized
+
+It asks plain questions and changes nothing. CrowdSec may still ban the address
+it comes from. `test-outside-check.sh` runs it against a tight and a leaky
+stand-in. `test-candidate-view.sh` and `test-import-critical-paths.sh` (10.57)
+cover the update candidate's view of the database and backdoors in each format.

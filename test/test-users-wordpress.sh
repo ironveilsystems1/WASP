@@ -37,7 +37,7 @@ if [ -n "$TF" ] && [ -f "$TF/two-factor.php" ]; then
     echo ""; printf '  passed %d   failed %d\n' "$PASS" "$FAIL"; exit 1
   fi
 fi
-T=$(mktemp -d); PORT=$((36000 + RANDOM % 2000))
+T=$(mktemp -d); PORT=$((22000 + RANDOM % 8000))
 cleanup() { [ -n "${DBPID:-}" ] && kill "$DBPID" 2>/dev/null; wait 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
 mariadb-install-db --no-defaults --datadir="$T/db" --user=root --auth-root-authentication-method=normal >/dev/null 2>&1

@@ -26,7 +26,7 @@ echo "On-VM tooling integrity check"
 BB="${BUSYBOX:-$(command -v busybox 2>/dev/null || true)}"
 
 # The release manifest, by the documented recipe.
-( cd "$REPO" && { printf '%s\n' install.sh; find lib payload hive -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } \
+( cd "$REPO" && { printf '%s\n' install.sh; find lib payload -type f ! -path '*/__pycache__/*' | LC_ALL=C sort; } \
     | xargs sha256sum ) > "$T/MANIFEST.sha256"
 
 _suite() { # label shell pathprefix

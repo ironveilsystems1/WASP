@@ -201,6 +201,17 @@ jobs:
           if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the transfer test skipped"; exit 1; fi
           exit "$rc"
 
+      # The update candidate's filtered view of the database (10.57), served by
+      # WordPress 7.2 and searched for what it must not hold.
+      - name: test/test-candidate-view.sh
+        run: |
+          rc=0
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-candidate-view.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the candidate view test skipped"; exit 1; fi
+          exit "$rc"
+
       # Search engines (11-wasp-seo.php, 10.39): titles carried over from Yoast,
       # Rank Math, All in One SEO and SEOPress, sharing tags, JSON-LD, noindex,
       # the sitemap, redirects imported, the check, on WordPress 7.2.

@@ -167,9 +167,22 @@ if command -v trivy >/dev/null 2>&1; then
 fi
 
   ok "  Pre-seeding vulnerability DB (~100 MB, takes 30-90s)..."
-  trivy image --cache-dir "${TRIVY_CACHE_DIR}" --download-db-only --quiet 2>/dev/null \
-    && ok "  Trivy DB cached at ${TRIVY_CACHE_DIR}" \
-    || warn "  Trivy DB pre-seed failed (will download on first update scan)"
+  # Tried three times, and a failure says why (10.56): its message went to
+  # /dev/null, so a failed pre-seed on a real install left nothing to go on.
+  _tv_ok=0; _tv_err=$(mktemp)
+  for _tv_try in 1 2 3; do
+    if trivy image --cache-dir "${TRIVY_CACHE_DIR}" --download-db-only --quiet 2>"$_tv_err"; then
+      _tv_ok=1
+      break
+    fi
+    [ "$_tv_try" -lt 3 ] && sleep $((_tv_try * 10))
+  done
+  if [ "$_tv_ok" = 1 ]; then
+    ok "  Trivy DB cached at ${TRIVY_CACHE_DIR}"
+  else
+    warn "  Trivy DB pre-seed failed three times (will download on first update scan): $(tail -1 "$_tv_err" | cut -c1-300)"
+  fi
+  rm -f "$_tv_err"
 fi
 
 # ════════════════════════════════════════════════════════════════════════════

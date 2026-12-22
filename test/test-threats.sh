@@ -153,7 +153,7 @@ printf '%s\n' "$_o" | grep -q 'CRITICAL.*Obfuscated PHP.*mu-plugins/_x7Qe2k.php.
 printf '%s\n' "$_o" | grep -q 'HIGH.*Obfuscated PHP.*plugins/odd/vendor-blob.php' && _p "obfuscated inside a plugin: HIGH" || _f "high obf" ""
 printf '%s\n' "$_o" | grep -q 'HIGH.*renamed so it no longer runs.*_x7Qe2k.php.bak' && _p "renamed PHP: HIGH, by name" || _f "renamed" ""
 printf '%s\n' "$_o" | grep -q 'SUSPECT.*mu-plugin not installed by WASP.*host-cache.php' && _p "a foreign mu-plugin: SUSPECT" || _f "foreign mu" ""
-printf '%s\n' "$_o" | grep -qE 'entities.php|DES.php|01-wpvm-smtp' && _f "false positive in scan" "$(printf '%s\n' "$_o" | grep -E 'entities|DES|01-wpvm')" \
+printf '%s\n' "$_o" | grep -qE '/(entities\.php|DES\.php|01-wpvm-smtp)' && _f "false positive in scan" "$(printf '%s\n' "$_o" | grep -E 'entities|DES|01-wpvm')" \
   || _p "nothing said about the look-alikes or WASP's own mu-plugin"
 
 echo ""
@@ -170,7 +170,7 @@ done
 [ "$(printf '%s\n' "$_o" | grep -c 'QUARANTINE.*_x7Qe2k')" = 1 ] && _p "a file matching two rules is planned once" || _f "dupe" ""
 printf '%s\n' "$_o" | grep -q 'QUARANTINE.*gravity_forms/.htaccess' && _f "Gravity Forms' PHP-off .htaccess was planned" "$_o" \
   || _p "plan leaves Gravity Forms' PHP-off .htaccess alone, as the scan does"
-printf '%s\n' "$_o" | grep -qE 'QUARANTINE.*(jobs/a/index.php|host-cache|01-wpvm|entities|DES|a.gif|readme.bak)' \
+printf '%s\n' "$_o" | grep -qE 'QUARANTINE.*/(jobs/a/index\.php|host-cache\.php|01-wpvm[^/]*|entities\.php|DES\.php|a\.gif|readme\.bak)' \
   && _f "plan includes an innocent file" "$_o" || _p "plan leaves the guard, WASP's files, the look-alikes and media alone"
 [ -f "$S/wp-content/uploads/2024/05/x.php" ] && [ -f "$S/wp-content/mu-plugins/_x7Qe2k.php.bak" ] \
   && _p "without --apply nothing moved" || _f "dry run moved files" ""

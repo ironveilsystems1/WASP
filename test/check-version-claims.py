@@ -75,6 +75,15 @@ def main():
         print("check-version-claims: could not read the shipped tag — skipping")
         return 0
     self_test()
+    # README says "currently `X`" and TODO says "As of X". Both went stale from
+    # 10.48 and 10.52 to 10.55 while this check passed (10.56).
+    inst = open(os.path.join(REPO, "install.sh"), encoding="utf-8", errors="replace").read()
+    now = installer_versions(inst)[0]
+    for doc, rx in (("README.md", r"currently `([\d.]+)`"), ("TODO.md", r"\*As of ([\d.]+) \(")):
+        m = re.search(rx, open(os.path.join(REPO, doc), encoding="utf-8").read())
+        if not m or m.group(1) != now:
+            print("Version claims: %s says %s, install.sh says %s" % (doc, m.group(1) if m else "nothing", now))
+            return 1
     # There is one version. 10.5 shipped WASP_VERSION=10.5 beside
     # WASP_RELEASE=10.4, and the signing tool reads WASP_RELEASE, so the
     # release's signed trusted comment would have named the wrong build.

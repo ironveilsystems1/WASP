@@ -6,9 +6,13 @@
 # failure modes are absent. Validate on real hardware.
 set -u
 cd "$(dirname "$0")/.." || exit 2
-rc=0
+rc=0; BAD=""
+# Every step that fails is named again at the end: a check that printed its
+# reason 2,600 lines earlier kept CI red for five releases (10.56).
+_bad() { rc=1; BAD="${BAD}  $1
+"; }
 echo "── static checks ─────────────────────────────────────────"
-for c in test/check-*.py; do python3 "$c" || rc=1; done
+for c in test/check-*.py; do python3 "$c" || _bad "$c"; done
 echo ""
 echo "── syntax sweeps ─────────────────────────────────────────"
 mapfile -t files < <(find . -type f -exec sh -c 'head -1 "$1" 2>/dev/null | grep -qE "^#!.*sh" && echo "$1"' _ {} \;)
@@ -35,33 +39,33 @@ if command -v php >/dev/null 2>&1; then
   [ $pf = 0 ] && echo "  php -l: all mu-plugins OK"
   # 10.47: every shipped PHP file and every PHP test with all error levels on.
   # php -l above passes a file that is deprecated but still parses.
-  bash test/test-php-compat.sh || rc=1
+  bash test/test-php-compat.sh || _bad "test/test-php-compat.sh"
   if [ -f test/test-mfa-enforcement.php ]; then
-    php test/test-mfa-enforcement.php || rc=1
+    php test/test-mfa-enforcement.php || _bad "test/test-mfa-enforcement.php"
   fi
   if [ -f test/test-login-guard.php ]; then
     php test/test-login-guard.php 2>/dev/null | grep -v '^\[wpvm-login\]' || true
-    php test/test-login-guard.php >/dev/null 2>&1 || rc=1
+    php test/test-login-guard.php >/dev/null 2>&1 || _bad "test/test-login-guard.php"
   else
     echo "  test-login-guard.php MISSING"; rc=1
   fi
   if [ -f test/test-csp-report.php ]; then
-    php test/test-csp-report.php || rc=1
+    php test/test-csp-report.php || _bad "test/test-csp-report.php"
   else
     echo "  test-csp-report.php MISSING"; rc=1
   fi
   if [ -f test/test-siem-events.php ]; then
-    php test/test-siem-events.php || rc=1
+    php test/test-siem-events.php || _bad "test/test-siem-events.php"
   else
     echo "  test-siem-events.php MISSING"; rc=1
   fi
   if [ -f test/test-wpress-reader.php ]; then
-    php test/test-wpress-reader.php || rc=1
+    php test/test-wpress-reader.php || _bad "test/test-wpress-reader.php"
   else
     echo "  test-wpress-reader.php MISSING"; rc=1
   fi
   if [ -f test/test-wpress-import.sh ]; then
-    bash test/test-wpress-import.sh || rc=1
+    bash test/test-wpress-import.sh || _bad "test/test-wpress-import.sh"
   else
     echo "  test-wpress-import.sh MISSING"; rc=1
   fi
@@ -83,12 +87,12 @@ fi
 echo ""
 echo "── shell test harnesses ──────────────────────────────────"
 if [ -f test/test-fail-closed.sh ]; then
-  bash test/test-fail-closed.sh || rc=1
+  bash test/test-fail-closed.sh || _bad "test/test-fail-closed.sh"
 else
   echo "  test-fail-closed.sh MISSING — the negative tests are gone"; rc=1
 fi
 if [ -f test/test-topology.sh ]; then
-  bash test/test-topology.sh || rc=1
+  bash test/test-topology.sh || _bad "test/test-topology.sh"
 else
   echo "  test-topology.sh MISSING"; rc=1
 fi
@@ -97,17 +101,17 @@ fi
 # this repository's reporter against that server when WASP_TEST_HIVE names a
 # WASP-Hive checkout, and says SKIPPED otherwise.
 if [ -f test/test-menu-guided.py ]; then
-  python3 test/test-menu-guided.py || rc=1
+  python3 test/test-menu-guided.py || _bad "test/test-menu-guided.py"
 else
   echo "  test-menu-guided.py MISSING"; rc=1
 fi
-for _t in test-vuln-scan.sh test-import-source.sh test-import-findings.sh test-egress-temporary.sh test-egress-reconcile.sh test-threats.sh test-notify.sh test-hive-report.sh test-appsec.sh test-updraft-import.sh test-import-separate-db.sh test-remoteip-fix.sh test-embeds.sh test-headers.sh test-smtp-config.sh test-malware-scan.sh test-malware-accept.sh test-tls-check.sh test-offsite-hypervisor.sh test-boot-wait.sh test-alerts.sh test-verify-integrity.sh test-links.sh test-link-destinations.sh test-triage-core.sh test-trivy-refresh.sh test-downloads-tool.sh test-site-tool.sh test-seo-tool.sh test-firewall-reload.sh test-wp-run.sh test-field-fixes.sh test-proxmox-backup.sh test-logo.sh test-php-floor.sh test-trivy-gate.sh test-os-upgrade.sh test-pve-notes.sh test-ssh-kex.sh test-schema1.sh test-alpine-image.sh test-update-wp-e2e.sh test-links-wordpress.sh test-mail-wordpress.sh test-users-wordpress.sh test-downloads-wordpress.sh test-site-wordpress.sh test-transfer-wordpress.sh test-seo-wordpress.sh test-upgrade.sh test-upgrade-from-old.sh test-siem-events.sh test-busybox-run.sh; do
+for _t in test-vuln-scan.sh test-import-source.sh test-import-findings.sh test-egress-temporary.sh test-egress-reconcile.sh test-threats.sh test-notify.sh test-hive-report.sh test-appsec.sh test-updraft-import.sh test-import-separate-db.sh test-remoteip-fix.sh test-embeds.sh test-headers.sh test-smtp-config.sh test-malware-scan.sh test-malware-accept.sh test-tls-check.sh test-offsite-hypervisor.sh test-boot-wait.sh test-alerts.sh test-verify-integrity.sh test-links.sh test-link-destinations.sh test-triage-core.sh test-trivy-refresh.sh test-downloads-tool.sh test-site-tool.sh test-seo-tool.sh test-firewall-reload.sh test-wp-run.sh test-field-fixes.sh test-proxmox-backup.sh test-logo.sh test-php-floor.sh test-trivy-gate.sh test-os-upgrade.sh test-pve-notes.sh test-ssh-kex.sh test-short-names.sh test-import-critical-paths.sh test-outside-check.sh test-schema1.sh test-alpine-image.sh test-update-wp-e2e.sh test-links-wordpress.sh test-mail-wordpress.sh test-users-wordpress.sh test-downloads-wordpress.sh test-site-wordpress.sh test-transfer-wordpress.sh test-candidate-view.sh test-seo-wordpress.sh test-upgrade.sh test-upgrade-from-old.sh test-siem-events.sh test-busybox-run.sh; do
   if [ -f "test/${_t}" ]; then
-    bash "test/${_t}" || rc=1
+    bash "test/${_t}" || _bad "test/${_t}"
   else
     echo "  ${_t} MISSING"; rc=1
   fi
 done
 echo ""
-[ $rc = 0 ] && echo "ALL CHECKS PASSED" || echo "CHECKS FAILED"
+if [ $rc = 0 ]; then echo "ALL CHECKS PASSED"; else echo "CHECKS FAILED"; printf '%s' "$BAD"; fi
 exit $rc

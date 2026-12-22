@@ -87,6 +87,7 @@ if mode == "spam":
     hid = '<div style="position:absolute;left:-9999px"><a href="https://cheap-meds.example/">x</a></div><a href="https://www.supplier.example/">Supplier</a>'
     sql += ("INSERT INTO `wp_postmeta` VALUES (1,327,'_elementor_data','%s');\n" % sqlq(el)).encode()
     sql += ("INSERT INTO `wp_options` VALUES (9,'rank_math_indexnow_log','%s','no');\n" % sqlq(ix)).encode()
+    sql += b"INSERT INTO `wp_yoast_indexable` VALUES (1,'https://old.example.com/kasinon-esimerkki-artikkeli/'),(2,'https://old.example.com/category/casino/'),(3,'https://old.example.com/?s=poker-spam');\n"
     sql += ("INSERT INTO `wp_posts` VALUES (40,'page','%s');\n" % sqlq(hid)).encode()
     # 10.18: whole rows, WordPress's column order: a casino advert on a real
     # title, a spam article by its address, a real page beside them.
@@ -183,6 +184,11 @@ printf '%s' "$_o" | grep -q '1 link(s) inside content hidden with CSS' \
   && _p "a link hidden with CSS is reported" || _f "hidden" "$(printf '%s' "$_o" | sed -n '/Content:/,/Verdict/p')"
 printf '%s' "$_o" | grep -q 'https://old.example.com/kasinon-arvo-esimerkki-artikkeli/' \
   && _p "a spam article address on the site's own domain (IndexNow log) is reported" || _f "own spam url" ""
+# 10.56: the article that exists is HIGH; addresses with no page behind them are not.
+{ printf '%s' "$_o" | grep -q '1 spam page address(es) on the site' && printf '%s' "$_o" | grep -q '^ *https://old.example.com/kasinon-esimerkki-artikkeli/'; } \
+  && _p "only the address that has a page counts as a spam page" || _f "real page" "$(printf '%s' "$_o" | sed -n '/Content:/,/Verdict/p')"
+printf '%s' "$_o" | grep -q '3 old spam address(es)' && printf '%s' "$_o" | grep -q 'review    3 × old spam address(es) with no page behind them' \
+  && _p "the log entry, the deleted category and the search address are leftovers, for review" || _f "leftovers" "$(printf '%s' "$_o" | grep -i 'spam address')"
 { [ "$_rc" = 1 ] && printf '%s' "$_o" | grep -q 'REVIEW BEFORE IMPORTING' \
   && printf '%s' "$_o" | grep -q 'HIGH      1 × spam link(s) in page content, to: casino-spam.example' \
   && printf '%s' "$_o" | grep -q '→ imported as content; remove after import (wp-links.sh spam'; } \

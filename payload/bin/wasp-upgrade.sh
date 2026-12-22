@@ -495,6 +495,12 @@ _apply_files() {
     esac
   done < "${_WORK}/plan"
   [ "$_fail" = 0 ] && _ok "Tools, rules and mu-plugins installed"
+  # The short names (wasp-wp for wasp-wp.sh), as the installer makes them. Only
+  # the installer did until 10.56, so a tool an upgrade brought had none.
+  for _p in "${R}"/usr/local/bin/*.sh; do
+    [ -f "$_p" ] || continue
+    [ -e "${_p%.sh}" ] || [ -L "${_p%.sh}" ] || ln -s "${_p#"$R"}" "${_p%.sh}" 2>/dev/null || true
+  done
   # Cron: drop retired lines, append new ones under a dated header.
   if [ -s "${_WORK}/cron.del" ] || [ -s "${_WORK}/cron.add" ]; then
     _ct="${_WORK}/crontab.new"; : > "$_ct"

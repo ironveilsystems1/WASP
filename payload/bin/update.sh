@@ -1075,9 +1075,9 @@ _drop_cand_user() {
   [ -n "$_CAND_DB_USER" ] || return 0
   _du="$_CAND_DB_USER"; _dh="${_CAND_DB_HOST:-%}"
   _CAND_DB_USER=""; _CAND_DB_HOST=""      # once, even if the drop fails
-  printf "DROP USER IF EXISTS '%s'@'%s'; FLUSH PRIVILEGES;\n" "$_du" "$_dh" | _db_root >/dev/null || true
+  printf "DROP USER IF EXISTS '%s'@'%s'; DROP DATABASE IF EXISTS \`%s\`; FLUSH PRIVILEGES;\n" "$_du" "$_dh" "$_du" | _db_root >/dev/null || true
   # Confirmed by asking, not assumed from the exit status.
-  _left=$(printf "SELECT COUNT(*) FROM mysql.user WHERE user = '%s';\n" "$_du" | _db_root) || _left=""
+  _left=$(printf "SELECT (SELECT COUNT(*) FROM mysql.user WHERE user = '%s') + (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '%s');\n" "$_du" "$_du" | _db_root) || _left=""
   [ "$_left" = 0 ] && return 0
   _CAND_LEFT="${_du}@${_dh}"
   echo "✗  The temporary database account ${_du}@${_dh} could not be confirmed removed." >&2
@@ -1118,6 +1118,11 @@ _cand_sweep() {
     if ! printf '%s' "$_cs_a" | grep -qE '^wp_cand_[0-9]+@[0-9.%]+$'; then _cs_bad=$((_cs_bad + 1)); continue; fi
     printf "DROP USER IF EXISTS '%s'@'%s';\n" "${_cs_a%@*}" "${_cs_a#*@}" | _db_root >/dev/null || true
     _cs_n=$((_cs_n + 1))
+  done
+  # Its filtered views (10.57): a database of the same name, no data of its own.
+  for _cs_a in $(printf '%s\n' "SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 'wp\\_cand\\_%';" | _db_root); do
+    printf '%s' "$_cs_a" | grep -qE '^wp_cand_[0-9]+$' || continue
+    printf 'DROP DATABASE IF EXISTS `%s`;\n' "$_cs_a" | _db_root >/dev/null || true
   done
   printf 'FLUSH PRIVILEGES;\n' | _db_root >/dev/null || true
   rm -f "${WASP_CAND_ENV_DIR:-/run}"/wasp-cand-env.* 2>/dev/null
@@ -1177,8 +1182,8 @@ _cand_db_prepare() {
   _CAND_DB_USER="wp_cand_$$"
   # The candidate's own login goes in this file too, not on podman's command
   # line, where the host's process list would show it.
-  { grep '^WORDPRESS_' "$WP_ENV_FILE" | grep -v -e '^WORDPRESS_DB_USER=' -e '^WORDPRESS_DB_PASSWORD=' || true
-    printf 'WORDPRESS_DB_USER=%s\nWORDPRESS_DB_PASSWORD=%s\n' "$_CAND_DB_USER" "$_CAND_PASS"; } > "$_CAND_ENV"
+  { grep '^WORDPRESS_' "$WP_ENV_FILE" | grep -v -e '^WORDPRESS_DB_USER=' -e '^WORDPRESS_DB_PASSWORD=' -e '^WORDPRESS_DB_NAME=' || true
+    printf 'WORDPRESS_DB_USER=%s\nWORDPRESS_DB_PASSWORD=%s\nWORDPRESS_DB_NAME=%s\n' "$_CAND_DB_USER" "$_CAND_PASS" "$_CAND_DB_USER"; } > "$_CAND_ENV"
   CAND_ENV_FILE="$_CAND_ENV"
   CAND_DB_ARGS=""
   echo "  → The candidate gets a temporary SELECT-only database account, bound to its own address"
@@ -1221,6 +1226,52 @@ _cand_docroot_clean() {
   fi
   return 0
 }
+# What the candidate may see of the database (10.57). Until now its account could
+# read everything: password hashes, stored keys, form entries. It now gets a
+# temporary database of views over the live tables, and nothing on the live
+# database itself:
+#   - password, token, key, e-mail, phone and IP columns read "-"
+#   - tables of form entries, orders, sessions, logs and mail queues are empty
+#   - options and meta whose NAME says secret, token, licence ... are left out
+# Views hold no data, so this takes a moment at any size and is always current.
+# It goes by names: a secret stored under an innocent one is still readable, and
+# so are the docroot's files. Any table that cannot be covered stops the update.
+_cand_views() { # live-database view-database table-prefix
+  # The names are letters, digits, "_", "-" and "$" (checked by the caller).
+  _cv_sql=$(sed -e "s/@LIVE@/$1/g" -e "s/@VIEW@/$2/g" -e "s/@PFX@/$3/g" <<'CV_SQL' | _db_root
+SET SESSION group_concat_max_len = 4000000;
+SELECT CONCAT('CREATE SQL SECURITY DEFINER VIEW `@VIEW@`.`', t.table_name, '` AS SELECT ',
+  GROUP_CONCAT(IF(c.data_type IN ('char','varchar','tinytext','text','mediumtext','longtext')
+      AND c.column_name REGEXP '(^|_)(pass|passwd|password|pwd|secret|token|activation_key|api_key|private_key|email|phone|ip)(_|$)',
+      CONCAT('IF(`', c.column_name, '` = '''', '''', ''-'') AS `', c.column_name, '`'),
+      CONCAT('`', c.column_name, '`')) ORDER BY c.ordinal_position),
+  ' FROM `@LIVE@`.`', t.table_name, '`',
+  CASE
+    WHEN t.b = 'options' AND SUM(c.column_name = 'option_name') > 0 THEN
+      ' WHERE option_name NOT REGEXP ''secret|token|passw|_pass$|api_?key|private_?key|licen[cs]e|smtp|(auth|nonce|logged_in)_(key|salt)|gforms_key|stripe|paypal|mailchimp|recaptcha|_transient_'''
+    WHEN t.b IN ('usermeta','postmeta','termmeta','commentmeta') THEN
+      ' WHERE meta_key NOT REGEXP ''session_tokens|two_factor|application_passwords|secret|token|passw|phone|billing_|shipping_|_customer_|_payment|^_field_'''
+    WHEN t.b = 'posts' THEN
+      ' WHERE post_type NOT IN (''revision'',''shop_order'',''shop_order_refund'',''shop_subscription'',''flamingo_inbound'',''flamingo_contact'',''nf_sub'',''feedback'',''user_request'',''give_payment'',''scheduled-action'')'
+    WHEN t.b IN ('options','users','comments','terms','term_taxonomy','term_relationships','links') THEN ''
+    WHEN t.b REGEXP 'entr(y|ies)|submission|(^|_)subs?$|session|hits|logins?$|(^|_)logs?(_|$)|lead|mail|order|customer|payment|donat|address|subscriber|queue|actionscheduler'
+      THEN ' WHERE 1 = 0'
+    ELSE '' END, ';')
+FROM (SELECT table_name, REGEXP_REPLACE(SUBSTRING(table_name, CHAR_LENGTH('@PFX@') + 1), '^[0-9]+_', '') AS b
+        FROM information_schema.tables
+       WHERE table_schema = '@LIVE@' AND LEFT(table_name, CHAR_LENGTH('@PFX@')) = '@PFX@') t
+JOIN information_schema.columns c ON c.table_schema = '@LIVE@' AND c.table_name = t.table_name
+GROUP BY t.table_name, t.b;
+CV_SQL
+) || return 1
+  _cv_n=$(printf '%s\n' "$_cv_sql" | grep -c '^CREATE SQL SECURITY DEFINER VIEW .*;$') || _cv_n=0
+  [ "$_cv_n" -gt 0 ] || return 1
+  printf 'CREATE DATABASE `%s`;\n%s\n' "$2" "$_cv_sql" | _db_root >/dev/null || return 1
+  # Every table has its view, or the update stops.
+  _cv_want=$(printf "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '%s' AND LEFT(table_name, CHAR_LENGTH('%s')) = '%s';\n" "$1" "$3" "$3" | _db_root) || return 1
+  _cv_have=$(printf "SELECT COUNT(*) FROM information_schema.views WHERE table_schema = '%s';\n" "$2" | _db_root) || return 1
+  [ "$_cv_have" = "$_cv_want" ]
+}
 # Once the candidate is on wp-db: the account, for the candidate's address only,
 # then proof from the candidate's own PHP, with its own login, that it reads
 # this database and is refused a write, and proof from production's container
@@ -1235,12 +1286,21 @@ _cand_db_grant() { # container
   _CAND_DB_HOST="$_cg_ip"
   _cg_db=$(sed -n 's/^WORDPRESS_DB_NAME=//p' "$WP_ENV_FILE" 2>/dev/null | head -1 | tr -d '"'"'"'\r')
   case "$_cg_db" in ''|*[!A-Za-z0-9_\$-]*) _cg_db=wordpress ;; esac
+  _cg_pfx=$(sed -n 's/^WORDPRESS_TABLE_PREFIX=//p' "$WP_ENV_FILE" 2>/dev/null | head -1 | tr -d '"'"'"'\r')
+  case "$_cg_pfx" in ''|*[!A-Za-z0-9_]*) _cg_pfx=wp_ ;; esac
+  if ! _cand_views "$_cg_db" "$_CAND_DB_USER" "$_cg_pfx"; then
+    echo "✗  The filtered view of the database could not be made for every table." >&2
+    return 1
+  fi
+  # "_" is a wildcard in a GRANT's database name, so it is escaped.
+  _cg_vdb=$(printf '%s' "$_CAND_DB_USER" | sed 's/_/\\_/g')
   if ! printf "CREATE USER '%s'@'%s' IDENTIFIED BY '%s';\nGRANT SELECT ON \`%s\`.* TO '%s'@'%s';\nFLUSH PRIVILEGES;\n" \
-         "$_CAND_DB_USER" "$_cg_ip" "$_CAND_PASS" "$_cg_db" "$_CAND_DB_USER" "$_cg_ip" | _db_root >/dev/null; then
+         "$_CAND_DB_USER" "$_cg_ip" "$_CAND_PASS" "$_cg_vdb" "$_CAND_DB_USER" "$_cg_ip" | _db_root >/dev/null; then
     echo "✗  MariaDB refused the candidate's read-only account." >&2
     return 1
   fi
-  # Exit 0 read and refused a write; 2 no login; 3 no read; 4 a write allowed.
+  # Exit 0 read and refused a write; 2 no login; 3 no read; 4 a write allowed;
+  # 5 the live tables or a password hash could be read.
   _cg_rc=0
   _cg_out=$(podman exec --user www-data "$1" php -r '
     mysqli_report(MYSQLI_REPORT_OFF);
@@ -1252,10 +1312,15 @@ _cand_db_grant() { # container
     $t = $r ? mysqli_fetch_row($r) : null;
     if (!$t) { echo "it can log in but read nothing"; exit(3); }
     if (@mysqli_query($c, "DELETE FROM `" . str_replace("`", "``", $t[0]) . "` WHERE 1 = 0")) { echo "a write was allowed"; exit(4); }
-    exit(0);' 2>&1) || _cg_rc=$?
+    $q = function ($s) { return "`" . str_replace("`", "``", $s) . "`"; };
+    if (@mysqli_query($c, "SELECT 1 FROM " . $q($argv[1]) . "." . $q($t[0]) . " LIMIT 1")) { echo "the live tables can be read"; exit(5); }
+    $r = @mysqli_query($c, "SELECT COUNT(*) FROM " . $q($argv[2] . "users") . " WHERE user_pass NOT IN (\"\", \"-\")");
+    if ($r && (int) mysqli_fetch_row($r)[0] > 0) { echo "password hashes can be read"; exit(5); }
+    exit(0);' "$_cg_db" "$_cg_pfx" 2>&1) || _cg_rc=$?
   case "$_cg_rc" in
     0) : ;;
     4) echo "✗  The candidate's account was ALLOWED to write. Not going on." >&2; return 1 ;;
+    5) echo "✗  The candidate could see more than its filtered view: ${_cg_out}. Not going on." >&2; return 1 ;;
     *) echo "✗  The candidate could not use its read-only account: ${_cg_out:-no answer}" >&2; return 1 ;;
   esac
   # The same login from production's container, a different address on wp-db,
@@ -1264,13 +1329,14 @@ _cand_db_grant() { # container
   _cg_out=$(printf '%s\n' "$_CAND_PASS" | podman exec -i --user www-data wordpress php -r '
     mysqli_report(MYSQLI_REPORT_OFF);
     $hp = explode(":", getenv("WORDPRESS_DB_HOST") ?: "mariadb", 2);
-    $c = @mysqli_connect($hp[0], $argv[1], trim(fgets(STDIN)), getenv("WORDPRESS_DB_NAME"), isset($hp[1]) ? (int) $hp[1] : 3306);
+    $c = @mysqli_connect($hp[0], $argv[1], trim(fgets(STDIN)), null, isset($hp[1]) ? (int) $hp[1] : 3306);
     if ($c) { echo "let in"; exit(1); }
     echo mysqli_connect_errno() === 1045 ? "refused" : "no answer: " . mysqli_connect_error();
     exit(mysqli_connect_errno() === 1045 ? 0 : 2);' "$_CAND_DB_USER" 2>&1) || _cg_rc=$?
   case "$_cg_rc" in
     0) echo "  ✔  The candidate's account reads this database, was refused a write, and is refused"
        echo "     from any address but the candidate's (${_cg_ip})"
+       echo "  ✔  It sees a filtered view: no password hashes, sessions, form entries or orders"
        return 0 ;;
     1) echo "✗  Production's container could log in with the candidate's account: it is not bound" >&2
        echo "   to the candidate's address. Not going on." >&2 ;;
@@ -1392,9 +1458,10 @@ do_wp_update() {
   # path. If that cannot be done the update stops (fail closed); production's
   # own login is used only with --candidate-production-login, confirmed.
   #
-  # RESIDUAL RISK, deliberately not closed: the candidate READS production
-  # data, password hashes and form submissions included, so a malicious image
-  # could still read them. And a read-only candidate cannot prove a schema
+  # RESIDUAL RISK. Since 10.57 the candidate sees a filtered view, not the live
+  # tables: no password hashes, sessions, form entries or orders (_cand_views).
+  # What is stored under an innocent name, and the docroot's files, it can
+  # still read. And a read-only candidate cannot prove a schema
   # migration will succeed. Closing both needs a restored copy in a throwaway
   # MariaDB for every update: double the disk and minutes per gigabyte each
   # time. wasp-selftest.sh restore-test proves a dump restores, on its own

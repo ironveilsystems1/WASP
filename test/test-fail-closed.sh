@@ -1237,7 +1237,7 @@ else
   _p "the YARA findings loop runs in the scanner's own shell"
 fi
 _guard "the YARA loop reads from a file, keeping counters in scope" \
-  "payload/bin/wp-malware-scan.sh" 'done < "\$_ytmp"'
+  "payload/bin/wp-malware-scan.sh" 'done 3< "\$_ytmp"'
 
 # ── An uploads-scoped rule must not be run against the whole tree ───────────
 #

@@ -6,6 +6,31 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.57 — What an update candidate can see
+
+- **An update candidate no longer reads the live database.** `update.sh wp` checks a new image beside the running site. Since 10.40 that candidate could not write, but its account could read everything, password hashes and form entries included. It now gets a temporary database of views, and its account has no right on the live one.
+  - Password, token, key, e-mail, phone and IP columns read `-`. Tables of form entries, orders, sessions, logs and mail queues are empty. Options and meta whose name says secret, token or licence are left out, and so are order and submission posts.
+  - Views hold no data: they take a moment at any size, and the site is not copied.
+  - It stops if any table cannot be covered. The candidate's own PHP then proves it: a live table must be refused, and no password hash readable.
+  - The views go with the account on every way out; the daily sweep removes what a killed run left.
+  - **What it does not do.** It goes by names, so a secret stored under an innocent one is still readable, and so are the site's files, `wp-config.php` with its salts among them. The candidate keeps production's way out. It still does not test a schema upgrade.
+  - `test-candidate-view.sh`: a real WordPress serves its front page, a post and its login through the views, and nothing planted is found in anything the account can read. `test-update-wp-e2e.sh`: the views failing, and an account that can also read the live tables, both stop the update with nothing left.
+- **CRITICAL files stay out, tested through every import format.** `test-import-critical-paths.sh` brings one site with a backdoor in a plugin and one in a theme in as a tar.gz, a zip, a cPanel export, two files (what a live pull leaves), an UpdraftPlus set and a `.wpress`. 10.54's import let them in through all six.
+- **`test/outside-check.py`: what the site gives away to a stranger.** Run from a workstation against a site you run: headers, login, user names, leftover files, listings, old TLS and, on request, the lockout. A few dozen plain requests, nothing exploited or changed. It needs `--authorized`.
+- The malware scan reads its list of matches on a descriptor of its own, so no command it runs along the way can swallow the rest.
+
+## 10.56 — The checks on GitHub, and what the import calls spam
+
+- **Fixed: GitHub's checks had failed on every release since 10.51, and 10.52's note that they pass again was wrong.** Three faults had been fixed; two were left.
+  - `check-transfer-zip.py` compared the plugin's zip byte for byte with one it built. Compressed bytes depend on the zlib Python was built with, so on GitHub's machines the same source gave another zip. It compares the content, name, date and mode now.
+  - The tests on real WordPress picked ports Linux also gives to outgoing connections, so a test database could find its port taken. All of them use 22000-30000 now.
+  - `test-threats.sh` looked for the bare letters `DES` in full paths, and a random temporary folder name can hold them. It matches file names now.
+  - `run-all-checks.sh` names every step that failed at the end. The zip check had printed its reason 2,600 lines above "CHECKS FAILED".
+- **The import scan tells old spam traces from spam pages.** It reported 17 "spam page addresses" on a real import and advised deleting the articles. None existed: the addresses were left in an SEO plugin's index and in logs. An address counts as a page only if its slug is in the dump's posts or terms table. The rest are listed for review, with nothing to delete. If those tables cannot be found in the dump, nothing is called a leftover.
+- **Fixed: tools that came with an upgrade had no short name.** The installer links `wasp-wp` to `wasp-wp.sh`; upgrades did not, so a VM built before 10.45 answered "not found" to a command WASP's own hint gave. The 10.56 step adds the missing names, and every upgrade does so from now on.
+- **A failed Trivy database pre-seed says why.** It is tried three times, and the last error is in the install log. It had gone to `/dev/null`.
+- **README and TODO name the current version, and a check holds them to it.** README said 10.48 and TODO 10.52 while the release was 10.55. README also called offsite copies and test restores open items; both exist and were proven on hardware.
+
 ## 10.55 — The import keeps out what its scan calls CRITICAL
 
 - **Fixed: a backdoor the scan had named CRITICAL was imported into the live site.** The verdict said "quarantined at import, not copied into the site". That was true only of PHP in uploads and of renamed or obfuscated files outside plugins and themes. A file matched by signature inside a plugin or theme was copied with the rest. It happened on a real import, and `wp-malware-scan.sh full` found the file afterwards.

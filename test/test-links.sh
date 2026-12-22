@@ -81,7 +81,7 @@ switch ($u) {
   default: http_response_code(404); echo 'not found'; return true;
 }
 PHP
-PORT=$(( 20000 + RANDOM % 20000 ))
+PORT=$(( 22000 + RANDOM % 8000 ))
 php -S "127.0.0.1:${PORT}" -t "$T/site" "$T/site/router.php" >/dev/null 2>&1 & SRV=$!
 for _i in $(seq 1 50); do curl -s -o /dev/null -A t "http://127.0.0.1:${PORT}/" && break; sleep 0.1; done
 BASE="http://127.0.0.1:${PORT}/"

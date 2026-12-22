@@ -45,7 +45,7 @@ if [ "$(id -u)" != 0 ] || ! command -v unshare >/dev/null 2>&1 || ! command -v m
 fi
 if ! unshare -m true 2>/dev/null; then echo "  SKIPPED: this kernel/container will not make a mount namespace"; exit 0; fi
 T=$(mktemp -d -p /var/tmp wasp-e2e.XXXXXX)
-PORT=$((47000 + $$ % 1000)); WEB=$((PORT + 1000)); DEAD=$((PORT + 1500))
+PORT=$((23000 + $$ % 1000)); WEB=$((PORT + 1000)); DEAD=$((PORT + 1500))
 cleanup() { for p in ${DBPID:-} ${WSPID:-}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
 S="$T/state"; mkdir -p "$S/c" "$T/dbbin"
@@ -62,10 +62,13 @@ ROOTPW="root$$x"; PRODPW="prodPW$$-not-a-real-one"
   ALTER USER 'root'@'localhost' IDENTIFIED BY '$ROOTPW';
   CREATE DATABASE wordpress; CREATE TABLE wordpress.wp_options (option_id int PRIMARY KEY, option_value text);
   INSERT INTO wordpress.wp_options VALUES (1, 'live');
+  CREATE TABLE wordpress.wp_users (ID int PRIMARY KEY, user_login varchar(60), user_pass varchar(255), user_email varchar(100));
+  INSERT INTO wordpress.wp_users VALUES (1, 'owner', 'HASH-SECRET', 'owner@shop.example');
+  CREATE TABLE wordpress.wp_gf_entry (id int PRIMARY KEY, ip varchar(39)); INSERT INTO wordpress.wp_gf_entry VALUES (1, '192.0.2.9');
   CREATE USER 'wpdb'@'localhost' IDENTIFIED BY '$PRODPW'; GRANT ALL ON wordpress.* TO 'wpdb'@'localhost';
   CREATE USER 'wpdb'@'127.0.0.1' IDENTIFIED BY '$PRODPW'; GRANT ALL ON wordpress.* TO 'wpdb'@'127.0.0.1';"
 Q() { "$MDB" --no-defaults -S "$T/m.sock" -u root -p"$ROOTPW" -N -e "$1" 2>/dev/null; }
-cands() { Q "SELECT CONCAT(user,'@',host) FROM mysql.user WHERE user LIKE 'wp\\_cand\\_%'"; }
+cands() { Q "SELECT CONCAT(user,'@',host) FROM mysql.user WHERE user LIKE 'wp\\_cand\\_%'"; Q "SELECT CONCAT('db:',schema_name) FROM information_schema.schemata WHERE schema_name LIKE 'wp\\_cand\\_%'"; }
 printf '#!/bin/sh\nexec "%s" --no-defaults -S "%s" "$@"\n' "$MDB" "$T/m.sock" > "$T/dbbin/mariadb"; chmod +x "$T/dbbin/mariadb"
 
 # "Apache inside a container": the in-container HTTP probe lands here.
@@ -145,6 +148,8 @@ case "$1" in
       [ -f "$S/root_down" ] && exit 1
       sq=$(mktemp); [ "$inp" = 1 ] && cat > "$sq" || : > "$sq"
       if [ -f "$S/drop_fails" ] && grep -q 'DROP USER' "$sq"; then rm -f "$sq"; exit 1; fi
+      if [ -f "$S/view_fails" ] && grep -q 'CREATE SQL SECURITY' "$sq"; then rm -f "$sq"; exit 1; fi
+      [ -f "$S/live_grant" ] && sed -i 's/^GRANT SELECT ON .* TO \(.*\);$/&\nGRANT SELECT ON `wordpress`.* TO \1;/' "$sq"
       if [ -f "$S/grant_fails" ] && grep -q 'CREATE USER' "$sq"; then rm -f "$sq"; exit 1; fi
       [ -f "$S/grant_all" ] && sed -i 's/GRANT SELECT ON/GRANT ALL ON/' "$sq"
       MARIADB_ROOT_PASSWORD="$ROOTPW" PATH="$DB:$PATH" "$@" < "$sq"; rc=$?; rm -f "$sq"; exit $rc
@@ -181,7 +186,7 @@ chmod +x "$UL/podman"
 _fresh() {
   rm -rf "$T/etc" "$T/home" "$T/run" "$T/varlog" "$T/varcache" "$T/tmp" "$S/c" "$S/log" "$S/events" \
          "$S"/env-at-run.* "$S/accounts-during" "$S/at_probe" "$S/release"
-  rm -f "$S/root_down" "$S/drop_fails" "$S/cand_http_dead" "$S/kill_at_probe" "$S/prod_same_ip" "$S/cand_ip" "$S/grant_fails" "$S/grant_all"
+  rm -f "$S/root_down" "$S/drop_fails" "$S/cand_http_dead" "$S/kill_at_probe" "$S/prod_same_ip" "$S/cand_ip" "$S/grant_fails" "$S/grant_all" "$S/view_fails" "$S/live_grant"
   cp -a /etc "$T/etc" 2>/dev/null
   mkdir -p "$T/etc/wordpress" "$T/etc/wp-install" "$T/home/wpuser/wp/html/wp-includes" "$T/home/wpuser/wp/html/wp-content/uploads" \
            "$T/run/lock" "$T/varlog" "$T/varcache" "$T/tmp" "$S/c/wordpress" "$S/c/mariadb"
@@ -201,7 +206,7 @@ CFG
   cp "$T/etc/wordpress/wp.env" "$S/c/wordpress/env"; printf 'wp-front\nwp-db\n' > "$S/c/wordpress/nets"
   echo "docker.io/library/mariadb:11" > "$S/c/mariadb/image"; echo running > "$S/c/mariadb/state"; echo wp-db > "$S/c/mariadb/nets"
   Q "DROP USER IF EXISTS 'wp_cand_1'@'127.0.0.1'" >/dev/null
-  for a in $(cands); do Q "DROP USER '${a%@*}'@'${a#*@}'"; done
+  for a in $(cands); do case "$a" in db:*) Q "DROP DATABASE \`${a#db:}\`"; continue ;; esac; Q "DROP USER '${a%@*}'@'${a#*@}'"; done
 }
 # Run a command with the scratch tree in place of the real paths.
 # An operator at a terminal answering yes to update.sh's own questions.
@@ -252,6 +257,15 @@ _suite() { # label shell PATH
     && _p "$L: the candidate's env holds its own login only; no password on any podman command line; no secrets mounted" \
     || _f "$L: candidate env" "$(cat "$ce" 2>/dev/null) / $(grep -n 'PASSWORD\|private' "$S/log" | head -3)"
   [ "$(Q "SELECT option_value FROM wordpress.wp_options WHERE option_id=1")" = live ] && _p "$L: ... production's data unchanged" || _f "$L: data" ""
+
+  printf '%s' "$o" | grep -q "It sees a filtered view" && grep -q '^WORDPRESS_DB_NAME=wp_cand_[0-9]*$' "$ce" && [ "$(grep -c '^WORDPRESS_DB_NAME=' "$ce")" = 1 ] \
+    && _p "$L: the candidate is pointed at its filtered view, not the live database (10.57)" || _f "$L: view" "$(cat "$ce") $o"
+  o=$(PRE=view_fails upd wp $TAG); rc=$?
+  { [ "$rc" != 0 ] && printf '%s' "$o" | grep -q "filtered view of the database could not be made" && untouched && nothing_left; } \
+    && _p "$L: the view cannot be made: stops, nothing left" || _f "$L: view fails" "rc=$rc $o / $(cands)"
+  o=$(PRE=live_grant upd wp $TAG); rc=$?
+  { [ "$rc" != 0 ] && printf '%s' "$o" | grep -q "the live tables can be read" && untouched && nothing_left; } \
+    && _p "$L: an account that can also read the live tables: caught, stops" || _f "$L: live grant" "rc=$rc $o / $(cands)"
 
   # ── fails closed, nothing left, production untouched ──
   o=$(PRE=root_down upd wp $TAG); rc=$?

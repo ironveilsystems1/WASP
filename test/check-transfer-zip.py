@@ -9,9 +9,8 @@ byte for byte the file in payload/lib/. A zip left behind after the PHP changed
 would put an older plugin on client sites than the one the tests ran.
 
   python3 test/check-transfer-zip.py           check
-  python3 test/check-transfer-zip.py --write   rebuild it (deterministic: fixed
-                                               timestamp, so the same source
-                                               always gives the same zip)
+  python3 test/check-transfer-zip.py --write   rebuild it (fixed timestamp and
+                                               mode)
 """
 import os, sys, zipfile, io
 
@@ -44,11 +43,15 @@ with zipfile.ZipFile(ZIP) as z:
     if names != [NAME]:
         print("check-transfer-zip: FAIL\n  the zip holds %r, not only %s" % (names, NAME))
         sys.exit(1)
+    zi = z.getinfo(NAME)
+    # Compared by content, not by bytes (10.56). Deflate output depends on the
+    # zlib Python was built with, so the same source gives different bytes on
+    # another machine: this failed on every GitHub run from 10.50 to 10.55.
+    if zi.date_time != (2026, 1, 1, 0, 0, 0) or (zi.external_attr >> 16) & 0o777 != 0o644:
+        print("check-transfer-zip: FAIL\n  the zip was not made by this script: python3 test/check-transfer-zip.py --write")
+        sys.exit(1)
     if z.read(NAME) != data:
         print("check-transfer-zip: FAIL\n  the zip's plugin differs from payload/lib/wasp-transfer.php:"
               "\n  python3 test/check-transfer-zip.py --write")
         sys.exit(1)
-if open(ZIP, "rb").read() != build(data):
-    print("check-transfer-zip: FAIL\n  the zip is not the deterministic build: python3 test/check-transfer-zip.py --write")
-    sys.exit(1)
 print("check-transfer-zip: OK")
