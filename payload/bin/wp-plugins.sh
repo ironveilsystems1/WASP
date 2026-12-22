@@ -1626,9 +1626,50 @@ QUARANTINE="${QUARANTINE:-/var/lib/wp-quarantine}"
 # installed version: a changed file, or one that was added. One slug per line.
 # Commercial and bespoke plugins have no published checksums and never appear
 # here; they are skipped by wp-cli, not passed.
+# Plugins found identical to wordpress.org's own download although its
+# checksum list disagrees (10.55): slug, version and a hash of every file.
+# Read by _modified_plugins, so the same plugin is not "modified" every day.
+KNOWN_GOOD="${KNOWN_GOOD:-/var/lib/wp-malware-scan/plugins-known-good.tsv}"
+
+_tree_hash() {   # dir -> one hash over every file's path and content
+  ( cd "$1" 2>/dev/null && find . -type f -exec sha256sum {} + 2>/dev/null | LC_ALL=C sort | sha256sum | cut -c1-64 )
+}
+
+_plugin_known_good() {   # slug: 0 if its files are exactly the ones recorded as wordpress.org's
+  [ -r "$KNOWN_GOOD" ] && [ -d "${WP_HTML_DIR}/wp-content/plugins/$1" ] || return 1
+  _kh=$(awk -F '\t' -v s="$1" '$1==s {h=$3} END {print h}' "$KNOWN_GOOD")
+  [ -n "$_kh" ] && [ "$_kh" = "$(_tree_hash "${WP_HTML_DIR}/wp-content/plugins/$1")" ]
+}
+
+_plugin_record_good() {   # slug version
+  mkdir -p "$(dirname "$KNOWN_GOOD")" 2>/dev/null || true
+  { grep -v "^$1	" "$KNOWN_GOOD" 2>/dev/null
+    printf '%s\t%s\t%s\n' "$1" "$2" "$(_tree_hash "${WP_HTML_DIR}/wp-content/plugins/$1")"
+  } > "${KNOWN_GOOD}.new" && mv -f "${KNOWN_GOOD}.new" "$KNOWN_GOOD"
+}
+
+# Hello Dolly is a single file that WordPress itself ships, and the copy in
+# WordPress differs from the one on wordpress.org's plugin directory (the
+# header lines), so wordpress.org's checksum never matches a site that kept
+# WordPress's. It is checked against the copy in the pinned WordPress image
+# instead, with comments and whitespace removed (php -w): the same code is the
+# same plugin (10.55; flagged on a real import).
+_hello_is_core() {
+  podman exec wordpress sh -c '
+    a=$(php -w /usr/src/wordpress/wp-content/plugins/hello.php 2>/dev/null) || exit 1
+    b=$(php -w /var/www/html/wp-content/plugins/hello.php 2>/dev/null) || exit 1
+    [ -n "$a" ] && [ "$a" = "$b" ]' >/dev/null 2>&1
+}
+
 _modified_plugins() {
   _wp plugin verify-checksums --all --format=csv --skip-plugins --skip-themes 2>/dev/null \
-    | awk -F, 'NR>1 && $1!="" && $1!="plugin_name" {print $1}' | tr -d '"' | sort -u
+    | awk -F, 'NR>1 && $1!="" && $1!="plugin_name" {print $1}' | tr -d '"\r' | sort -u \
+    | while IFS= read -r _ms; do
+        case "$_ms" in ''|*[!A-Za-z0-9._-]*) printf '%s\n' "$_ms"; continue ;; esac
+        [ "$_ms" = hello ] && [ ! -d "${WP_HTML_DIR}/wp-content/plugins/hello" ] && _hello_is_core && continue
+        _plugin_known_good "$_ms" && continue
+        printf '%s\n' "$_ms"
+      done
 }
 
 # Reinstall each modified wordpress.org plugin at the version it claims to be,
@@ -1680,16 +1721,43 @@ do_repair_modified() {
     _v=$(printf '%s\n' "$_vers" | awk -F, -v s="$_s" '$1==s {print $2}' | tr -d '"')
     _dir="${WP_HTML_DIR}/wp-content/plugins/${_s}"
     if [ ! -d "$_dir" ]; then
+      # Hello Dolly: WordPress's own copy, from the pinned image (10.55).
+      if [ "$_s" = hello ] && [ -f "${WP_HTML_DIR}/wp-content/plugins/hello.php" ]; then
+        mv "${WP_HTML_DIR}/wp-content/plugins/hello.php" "${_qd}/hello.php" \
+          && printf '%s\t%s\tplugin hello (single file)\n' "${_qd}/hello.php" "${WP_HTML_DIR}/wp-content/plugins/hello.php" >> "${QUARANTINE}/manifest.tsv" \
+          && podman exec wordpress cat /usr/src/wordpress/wp-content/plugins/hello.php > "${WP_HTML_DIR}/wp-content/plugins/hello.php" 2>/dev/null \
+          && [ -s "${WP_HTML_DIR}/wp-content/plugins/hello.php" ] \
+          && { echo "  ✔ hello: replaced with WordPress's own copy; the modified one is in ${_qd}/hello.php"; continue; }
+        [ -f "${_qd}/hello.php" ] && mv -f "${_qd}/hello.php" "${WP_HTML_DIR}/wp-content/plugins/hello.php"
+        echo "  ✗ hello: WordPress's own copy could not be read from the image — the ORIGINAL is back in place"; _fail=$((_fail+1)); continue
+      fi
       echo "  ✗ ${_s}: not a plugin directory (single-file plugin) — repair by hand"; _fail=$((_fail+1)); continue
     fi
     case "$_v" in ''|*[!A-Za-z0-9.+_-]*) echo "  ✗ ${_s}: version '${_v}' is not usable — repair by hand"; _fail=$((_fail+1)); continue ;; esac
     mv "$_dir" "${_qd}/${_s}" || { echo "  ✗ ${_s}: could not move it aside"; _fail=$((_fail+1)); continue; }
     printf '%s\t%s\tplugin %s %s\n' "${_qd}/${_s}" "$_dir" "$_s" "$_v" >> "${QUARANTINE}/manifest.tsv"
-    if _wp plugin install "$_s" --version="$_v" --skip-plugins --skip-themes >/dev/null 2>&1 \
-       && [ -d "$_dir" ] \
-       && _wp plugin verify-checksums "$_s" --skip-plugins --skip-themes >/dev/null 2>&1; then
-      echo "  ✔ ${_s} ${_v}: reinstalled from wordpress.org; the modified copy is in ${_qd}/${_s}"
-      logger -t wasp-remediate "plugin ${_s} ${_v} reinstalled clean; modified copy ${_qd}/${_s}" 2>/dev/null || true
+    # The fresh copy is checked too. wordpress.org's checksum list sometimes
+    # omits files that are in its own download (Elementor 4.4.2 on a real
+    # import), so "File was added" alone does not reject it (10.55): it came
+    # from wordpress.org over HTTPS a moment ago. A file whose checksum does
+    # NOT match does. And if the fresh copy is identical to the one that was
+    # flagged, the flag was the list's fault: that is said, and remembered.
+    _fresh=0; _vfy=""
+    if _wp plugin install "$_s" --version="$_v" --skip-plugins --skip-themes >/dev/null 2>&1 && [ -d "$_dir" ]; then
+      _vfy=$(_wp plugin verify-checksums "$_s" --format=csv --skip-plugins --skip-themes 2>/dev/null | tr -d '"\r')
+      if ! printf '%s\n' "$_vfy" | awk -F, 'NR>1 && $1!="" && $3!="File was added"' | grep -q .; then _fresh=1; fi
+    fi
+    if [ "$_fresh" = 1 ]; then
+      _added=$(printf '%s\n' "$_vfy" | awk -F, 'NR>1 && $3=="File was added"' | grep -c .) || _added=0
+      if diff -r "$_dir" "${_qd}/${_s}" >/dev/null 2>&1; then
+        echo "  ✔ ${_s} ${_v}: identical to wordpress.org's own download — its checksum list omits ${_added} file(s). Nothing was wrong; remembered."
+        rm -rf "${_qd:?}/${_s}"
+        sed -i "\#^${_qd}/${_s}	#d" "${QUARANTINE}/manifest.tsv" 2>/dev/null || true
+      else
+        echo "  ✔ ${_s} ${_v}: reinstalled from wordpress.org; the modified copy is in ${_qd}/${_s}"
+        logger -t wasp-remediate "plugin ${_s} ${_v} reinstalled clean; modified copy ${_qd}/${_s}" 2>/dev/null || true
+      fi
+      [ "$_added" -gt 0 ] && _plugin_record_good "$_s" "$_v"
     else
       rm -rf "$_dir" 2>/dev/null
       mv "${_qd}/${_s}" "$_dir"

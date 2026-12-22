@@ -38,7 +38,9 @@ if [ -z "$WPSRC" ] || [ ! -f "$WPSRC/wp-load.php" ] || [ -z "$WPCLI" ] || [ ! -f
   echo "  SKIPPED: set WASP_TEST_WP=<WordPress checkout> and WASP_TEST_WPCLI=<wp-cli.phar>; needs mariadbd, php-mysqli, python3, openssl"
   exit 0
 fi
-T=$(mktemp -d); PORT=$((36000 + RANDOM % 2000)); OP=$((PORT + 1)); CL=$((PORT + 2))
+# Below 32768: Linux hands out ports above that to outgoing connections, and one
+# of those can hold the port a stand-in server wants (10.55).
+T=$(mktemp -d); PORT=$((22000 + RANDOM % 8000)); OP=$((PORT + 1)); CL=$((PORT + 2))
 cleanup() {
   for p in ${DBPID:-} ${S1:-} ${S2:-}; do kill "$p" 2>/dev/null; done
   wait 2>/dev/null; rm -rf "$T"

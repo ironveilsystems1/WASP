@@ -6,6 +6,20 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.55 — The import keeps out what its scan calls CRITICAL
+
+- **Fixed: a backdoor the scan had named CRITICAL was imported into the live site.** The verdict said "quarantined at import, not copied into the site". That was true only of PHP in uploads and of renamed or obfuscated files outside plugins and themes. A file matched by signature inside a plugin or theme was copied with the rest. It happened on a real import, and `wp-malware-scan.sh full` found the file afterwards.
+  - `apply` now moves every CRITICAL file in the findings record to the staging set's `quarantined/critical/`, with its path, and names each one. `--force` and `--no-remediate` do not change that.
+  - The signatures then run again over what is left. Anything still critical stops the import before a file is copied. That also catches a file changed after the scan.
+  - **Any site imported with `--force` by an earlier release should be scanned:** `wp-malware-scan.sh full`. Upgrade first: before 10.52 the signature scan could stop listing matches part way.
+  - A signature match in a path with a space was recorded cut off at the space. The whole path is kept now.
+- **Fixed: importing an SQL dump onto a VM with another address left the old one in the content.** `home` and `siteurl` were changed, but only a `.wpress` import rewrote posts, builder data and widgets. Every import does now, from the addresses in the dump itself: http and https, with and without www, plain and JSON-escaped. The number of changes is printed.
+- **Fixed: remediation after an import acted on files that were fine.**
+  - It quarantined Wordfence's and Gravity Forms' `.htaccess` files that turn PHP off. The scan had passed them since 10.52; the plan now uses the same test.
+  - It called a plugin modified when wordpress.org's checksum list omits a file that is in wordpress.org's own download (Elementor 4.4.2). The repair now accepts a fresh download whose only difference from the list is such an extra file; a file whose checksum does not match is still refused. If the fresh copy is identical to the one flagged, it says so and remembers it until a file changes.
+  - Hello Dolly as WordPress ships it differs from wordpress.org's copy in its header. It is compared with the pinned image's copy, comments aside. One whose code differs is replaced with that copy.
+- `test-import-findings.sh` and `test-threats.sh` cover all of it, and the new cases fail on 10.54.
+
 ## 10.54 — The encoded-blob rule is linear; WPVulnerability answers are all read
 
 - **Fixed: on 10.53 the import scan still sat at "Summary", now in the PHP-only pass.** The site's PHP was 13,531 files, 117 MB. One of them, Wordfence's `wp-content/wflogs/config-transient.php` (1.6 MB), holds a single long base64 run. The regex started again at every character inside such a run and ran each attempt to its end, so a run of n characters cost about n²/2 steps. On a test machine, that one file took 398 seconds.

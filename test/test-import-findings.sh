@@ -35,8 +35,11 @@ mkdir -p "$T/bin" "$T/inbox" "$T/staging" "$T/html/wp-content" "$T/etc" "$T/log"
 for s in chown stty; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$s"; done
 cat > "$T/bin/podman" <<'STUB'
 #!/bin/sh
+[ -n "${WPLOG:-}" ] && case "$*" in *"wp --path"*) echo "${*#*wp --path=/var/www/html }" >> "$WPLOG" ;; esac
 case "$*" in
+  *"option_name IN ('siteurl','home')"*) printf 'https://www.old.example\nhttps://www.old.example/\n' ;;
   *WORDPRESS_TABLE_PREFIX*) printf 'wp_' ;;
+  *"search-replace"*) echo 3 ;;
   *stranded*|*'-N -B'*) cat >/dev/null; echo 'stranded-remaining:0' ;;
   *'ps '*) echo wordpress ;;
   *) [ -t 0 ] || cat >/dev/null ;;
@@ -55,6 +58,9 @@ sed -e "$_noroot" \
     -e "s#/etc/wp-install/pinned.env#$T/etc/pinned.env#g" \
     -e "s#^QUARANTINE=.*#QUARANTINE=$T/quar#" \
     -e "s#^STATE=.*#STATE=$T/scan-state#" \
+    -e "s#^RULES=.*#RULES=$REPO/payload/malware/wp-malware.yar#" \
+    -e "s#^RULES_UPLOADS=.*#RULES_UPLOADS=$REPO/payload/malware/wp-malware-uploads.yar#" \
+    -e "s#^RULES_PHP=.*#RULES_PHP=$REPO/payload/malware/wp-malware-php.yar#" \
     -e "s#/usr/local/bin/wp-plugins.sh#$T/wp-plugins.sh#g" \
     -e "s#/usr/local/bin/wp-forensics.sh#$T/nope#g" -e "s#/usr/local/bin/wp-notify.sh#$T/nope#g" \
     "$REPO/payload/bin/wp-malware-scan.sh" > "$T/wp-malware-scan.sh"
@@ -204,6 +210,41 @@ printf '%s' "$_o" | grep -q 'Kept out: wp-content/plugins/jobs/includes/old.php.
 [ -f "$T/html/wp-content/plugins/jobs/includes/installer.php" ] && [ -f "$T/html/wp-content/plugins/jobs/jobs.php" ] \
   && _p "while the plugin's own files arrive" || _f "plugin files" ""
 grep -q 'remediate=1' "$T/staging/import-log.txt" && _p "the import record says remediation ran" || _f "record" "$(cat "$T/staging/import-log.txt" 2>/dev/null)"
+
+echo ""
+echo "── 10.55: a CRITICAL file inside a plugin stays out, and addresses are rewritten"
+export WPLOG="$T/wp.log"; : > "$WPLOG"
+S3="$T/build3"; mkdir -p "$S3/wp-includes" "$S3/wp-content/plugins/pro/vendor prefixed" "$S3/wp-content/uploads"
+printf '<?php\n' > "$S3/wp-includes/version.php"
+printf '<?php // Plugin Name: Pro\n' > "$S3/wp-content/plugins/pro/pro.php"
+printf '<?php eval($_POST["x"]);\n' > "$S3/wp-content/plugins/pro/vendor prefixed/index.php"
+mkdir -p "$S3/wp-content/updraft"; cp "$S/wp-content/updraft/backup_db.sql" "$S3/wp-content/updraft/"
+if command -v yara >/dev/null 2>&1; then
+  ( cd "$S3" && tar -czf "$T/inbox/backdoor.tar.gz" . )
+  sleep 1; _imp extract backdoor.tar.gz >/dev/null 2>&1; _id3=$(cat "$T/staging/.latest")
+  _o=$(_imp scan "$_id3" 2>&1)
+  printf '%s' "$_o" | grep -q 'quarantined at import' && _p "the verdict promises the quarantine" || _f "verdict" "$(printf '%s' "$_o" | tail -20)"
+  # A second one, put there after the scan: the check before the copy finds it.
+  _late="$T/staging/$_id3/files/wp-content/plugins/pro/late.php"
+  printf '<?php eval($_POST["y"]);\n' > "$_late"
+  _o=$(printf 'IMPORT\n' | _imp apply "$_id3" --force 2>&1); rc=$?
+  [ "$rc" = 2 ] && printf '%s' "$_o" | grep -q 'Nothing was imported' && printf '%s' "$_o" | grep -q 'plugins/pro/late.php' \
+    && [ ! -e "$T/html/wp-content/plugins/pro" ] \
+    && _p "a critical file the scan did not list stops the import before anything is copied" || _f "recheck" "rc=$rc $(printf '%s' "$_o" | tail -12)"
+  rm -f "$_late"
+  _o=$(printf 'IMPORT\n' | _imp apply "$_id3" --force --no-remediate 2>&1); rc=$?
+  [ ! -e "$T/html/wp-content/plugins/pro/vendor prefixed/index.php" ] && [ -f "$T/html/wp-content/plugins/pro/pro.php" ] \
+    && _p "the backdoor is not in the site, the rest of its plugin is (even with --no-remediate)" || _f "backdoor imported" "$(printf '%s' "$_o" | tail -30)"
+  [ -f "$T/staging/$_id3/quarantined/critical/wp-content/plugins/pro/vendor prefixed/index.php" ] \
+    && _p "and it is kept as evidence, its path (with a space) intact" || _f "evidence" "$(find "$T/staging/$_id3/quarantined" -type f)"
+  grep -q "search-replace https://old.example https://new.example " "$WPLOG" && grep -q "search-replace https://www.old.example https://new.example " "$WPLOG" \
+    && grep -q "search-replace http://old.example https://new.example " "$WPLOG" && grep -qF 'search-replace https:\/\/www.old.example https:\/\/new.example ' "$WPLOG" \
+    && _p "an SQL-dump import rewrites the old address in the content: www or not, http or https, escaped or not" || _f "addresses" "$(grep search-replace "$WPLOG")"
+  printf '%s' "$_o" | grep -q 'Addresses in the content: old.example -> https://new.example (24 changed)' && _p "and says how many changed" || _f "count" "$(printf '%s' "$_o" | grep -i addresses)"
+else
+  echo "  SKIPPED: no yara here"
+fi
+unset WPLOG
 
 echo ""
 echo "── the scanner on its own"

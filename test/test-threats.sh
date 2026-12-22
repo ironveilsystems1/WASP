@@ -158,6 +158,9 @@ printf '%s\n' "$_o" | grep -qE 'entities.php|DES.php|01-wpvm-smtp' && _f "false 
 
 echo ""
 echo "── remediate, on a staged tree"
+# 10.55: the PHP-off files Wordfence and Gravity Forms write are not planned.
+mkdir -p "$W/wp-content/uploads/gravity_forms"
+printf '# BEGIN Gravity Forms\n<Files *>\n  SetHandler none\n  SetHandler default-handler\n  Options -ExecCGI\n  RemoveHandler .cgi .php .php3 .php4 .php5 .phtml .pl .py .pyc .pyo\n</Files>\n<IfModule mod_php5.c>\n  php_flag engine off\n</IfModule>\n# END Gravity Forms\n' > "$W/wp-content/uploads/gravity_forms/.htaccess"
 cp -a "$W" "$T/stage"; S="$T/stage"
 _o=$(_scan --path "$S" remediate)
 for _e in 'QUARANTINE.*uploads/2024/05/x.php' 'QUARANTINE.*_x7Qe2k.php.bak' 'QUARANTINE.*old.php.orig' \
@@ -165,6 +168,8 @@ for _e in 'QUARANTINE.*uploads/2024/05/x.php' 'QUARANTINE.*_x7Qe2k.php.bak' 'QUA
   printf '%s\n' "$_o" | grep -q "$_e" && _p "plan: $(printf '%s' "$_e" | sed 's/\.\*/ … /')" || _f "plan $_e" "$_o"
 done
 [ "$(printf '%s\n' "$_o" | grep -c 'QUARANTINE.*_x7Qe2k')" = 1 ] && _p "a file matching two rules is planned once" || _f "dupe" ""
+printf '%s\n' "$_o" | grep -q 'QUARANTINE.*gravity_forms/.htaccess' && _f "Gravity Forms' PHP-off .htaccess was planned" "$_o" \
+  || _p "plan leaves Gravity Forms' PHP-off .htaccess alone, as the scan does"
 printf '%s\n' "$_o" | grep -qE 'QUARANTINE.*(jobs/a/index.php|host-cache|01-wpvm|entities|DES|a.gif|readme.bak)' \
   && _f "plan includes an innocent file" "$_o" || _p "plan leaves the guard, WASP's files, the look-alikes and media alone"
 [ -f "$S/wp-content/uploads/2024/05/x.php" ] && [ -f "$S/wp-content/mu-plugins/_x7Qe2k.php.bak" ] \
@@ -234,18 +239,30 @@ printf '<?php // backdoor\n' > "$H/wp-content/plugins/akismet/added.php"
 printf '<?php\n' > "$H/wp-content/plugins/gone/gone.php"
 sed -e "$_noroot" -e "s#^WP_HTML_DIR=.*#WP_HTML_DIR=$H#" -e "s#/etc/wp-install/vars.sh#$T/etc/vars.sh#g" \
     -e "s#^QUARANTINE=.*#QUARANTINE=$T/pq#" -e 's#^QUARANTINE="\${QUARANTINE:-/var/lib/wp-quarantine}"#QUARANTINE='"$T/pq"'#' \
+    -e "s#^KNOWN_GOOD=.*#KNOWN_GOOD=$T/known-good.tsv#" \
     "$REPO/payload/bin/wp-plugins.sh" > "$T/plugins.sh"
+grep -q "KNOWN_GOOD=$T/known-good.tsv" "$T/plugins.sh" || _f "harness" "could not redirect the known-good list"
 grep -q "QUARANTINE=$T/pq" "$T/plugins.sh" || _f "harness" "could not redirect the quarantine"
 # wp-cli stand-in, inside `podman run`: answers the commands repair and lock use.
 cat > "$T/bin/podman" <<STUB
 #!/bin/sh
 case "\$*" in
   *"ps --filter"*) echo wordpress; exit 0 ;;
+  *"exec wordpress sh -c"*) [ -f "$T/hello-is-core" ]; exit \$? ;;
+  *"exec wordpress cat /usr/src/wordpress/wp-content/plugins/hello.php"*) printf '<?php // WordPress own Hello Dolly\n'; exit 0 ;;
 esac
 a="\$*"; echo "\${a#*wp --path=/var/www/html }" >> "$T/wpcli-calls"
 case "\$a" in
   *"plugin verify-checksums --all --format=csv"*)
-     printf 'plugin_name,file,message\nakismet,akismet.php,"Checksum does not match"\nakismet,added.php,"File was added"\ngone,gone.php,"Checksum does not match"\n'; exit 1 ;;
+     printf 'plugin_name,file,message\nakismet,akismet.php,"Checksum does not match"\nakismet,added.php,"File was added"\ngone,gone.php,"Checksum does not match"\n'
+     [ -f "$T/more-plugins" ] && printf 'listgap,robots-txt-handler.php,"File was added"\nbadzip,core.php,"Checksum does not match"\nhello,hello.php,"Checksum does not match"\n'
+     exit 1 ;;
+  *"plugin list --fields=name,version"*"--skip"*|*"plugin list --fields=name,version"*)
+     printf 'name,version\nakismet,5.3.1\ngone,2.0\nlistgap,4.4.2\nbadzip,1.0\nhello,1.7.2\n' ;;
+  *"plugin install listgap"*) mkdir -p "$H/wp-content/plugins/listgap"; printf '<?php // main\n' > "$H/wp-content/plugins/listgap/listgap.php"; printf '<?php // robots\n' > "$H/wp-content/plugins/listgap/robots-txt-handler.php" ;;
+  *"plugin verify-checksums listgap"*) printf 'plugin_name,file,message\nlistgap,robots-txt-handler.php,"File was added"\n'; exit 1 ;;
+  *"plugin install badzip"*) mkdir -p "$H/wp-content/plugins/badzip"; printf '<?php // odd\n' > "$H/wp-content/plugins/badzip/core.php" ;;
+  *"plugin verify-checksums badzip"*) printf 'plugin_name,file,message\nbadzip,core.php,"Checksum does not match"\n'; exit 1 ;;
   *"plugin list --fields=name,version"*) printf 'name,version\nakismet,5.3.1\ngone,2.0\n' ;;
   *"plugin install akismet"*) mkdir -p "$H/wp-content/plugins/akismet"; printf '<?php // clean\n' > "$H/wp-content/plugins/akismet/akismet.php" ;;
   *"plugin install gone"*) exit 1 ;;
@@ -270,6 +287,38 @@ grep -q 'plugin install akismet --version=5.3.1' "$T/wpcli-calls" && _p "reinsta
 [ -f "$H/wp-content/plugins/gone/gone.php" ] && _p "no clean copy available: the original is put back" || _f "restore" "$_o"
 [ "$rc" != 0 ] && printf '%s\n' "$_o" | grep -q 'ORIGINAL is back' && _p "and that is reported as a failure" || _f "failure rc" "rc=$rc"
 : > "$T/wpcli-calls"
+# 10.55: wordpress.org's checksum list omits a file that its own download has
+# (Elementor 4.4.2 on a real import); Hello Dolly as WordPress ships it; and a
+# download whose files do not match is still refused.
+rm -rf "$T/pq"; : > "$T/wpcli-calls"; touch "$T/more-plugins"
+mkdir -p "$H/wp-content/plugins/listgap" "$H/wp-content/plugins/badzip"
+printf '<?php // main\n' > "$H/wp-content/plugins/listgap/listgap.php"; printf '<?php // robots\n' > "$H/wp-content/plugins/listgap/robots-txt-handler.php"
+printf '<?php // as found\n' > "$H/wp-content/plugins/badzip/core.php"
+printf '<?php // Hello Dolly as found\n' > "$H/wp-content/plugins/hello.php"
+touch "$T/hello-is-core"
+_o=$(_pl repair-modified --plan)
+printf '%s\n' "$_o" | grep -q 'REINSTALL  hello' && _f "Hello Dolly as WordPress ships it was listed" "$_o" \
+  || _p "Hello Dolly identical in code to WordPress's own copy is not modified"
+printf '%s\n' "$_o" | grep -q 'REINSTALL  listgap 4.4.2' && _p "a plugin with a file the list omits is still checked" || _f "listgap plan" "$_o"
+_o=$(_pl repair-modified --yes listgap badzip)
+printf '%s\n' "$_o" | grep -q "listgap 4.4.2: identical to wordpress.org's own download — its checksum list omits 1 file" \
+  && _p "...and found identical to wordpress.org's download: said so, nothing kept in quarantine" || _f "listgap repair" "$_o"
+[ ! -e "$T/pq"/plugins-*/listgap ] && _p "...no duplicate left in quarantine" || _f "listgap quarantine" "$(ls -R "$T/pq" | head)"
+_o=$(_pl repair-modified --plan)
+printf '%s\n' "$_o" | grep -q 'REINSTALL  listgap' && _f "listgap flagged again after it was found identical" "$_o" \
+  || _p "...and remembered: the next check does not flag it again"
+printf '<?php // changed later\n' >> "$H/wp-content/plugins/listgap/listgap.php"
+_o=$(_pl repair-modified --plan)
+printf '%s\n' "$_o" | grep -q 'REINSTALL  listgap' && _p "until one of its files changes" || _f "known-good kept after a change" "$_o"
+grep -q '// as found' "$H/wp-content/plugins/badzip/core.php" && _p "a fresh download whose checksum does not match is refused, the original put back" || _f "badzip" "$(cat "$H/wp-content/plugins/badzip/core.php")"
+rm -f "$T/hello-is-core"
+_o=$(_pl repair-modified --plan)
+printf '%s\n' "$_o" | grep -q 'REINSTALL  hello' && _p "a Hello Dolly whose code differs is listed" || _f "hello plan" "$_o"
+_o=$(_pl repair-modified --yes hello)
+grep -q 'WordPress own Hello Dolly' "$H/wp-content/plugins/hello.php" && ls "$T/pq"/plugins-*/hello.php >/dev/null 2>&1 \
+  && _p "...and replaced with WordPress's own copy, the modified one quarantined" || _f "hello repair" "$_o"
+rm -f "$T/more-plugins"; : > "$T/wpcli-calls"
+
 _o=$(_pl lock-user 3 "signals: midnight,backdated")
 grep -q '^user remove-role 3' "$T/wpcli-calls" && grep -q 'user update 3 --user_pass=[A-Za-z0-9]\{40\} --user_email=locked-3@wasp.invalid --skip-email' "$T/wpcli-calls" \
   && grep -q '^user session destroy 3 --all' "$T/wpcli-calls" && _p "lock-user: no role, new password, unreachable e-mail, sessions ended" || _f "lock" "$(cat "$T/wpcli-calls")"

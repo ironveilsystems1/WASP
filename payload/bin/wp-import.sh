@@ -2260,6 +2260,39 @@ apply)
     [ "$_rmq" -gt 0 ] && _warn "Kept ${_rmq} renamed or obfuscated PHP file(s) out of the import (in ${_q}/remediated)"
   fi
 
+  # ── Every file the scan called CRITICAL, wherever it lives (10.55) ───────
+  # The verdict has always said "quarantined at import, not copied into the
+  # site". It was only true of PHP in uploads and of renamed files: a backdoor
+  # matched by signature inside a PLUGIN was copied into the live site by a
+  # real import. Each one is moved out here, whatever the options, and then
+  # the signatures run again over what is left. Anything critical still there
+  # stops the import before a file is copied.
+  _qc=0
+  _ffc="${_st}/meta/file-findings.tsv"
+  if [ -s "$_ffc" ] && grep -q '^CRITICAL' "$_ffc"; then
+    awk -F '\t' -v r="${_src}/" '$1 == "CRITICAL" { i = index($2, r); if (i) print substr($2, i) }' "$_ffc" \
+      | sort -u > "${_st}/meta/critical-files.txt"
+    while IFS= read -r _cf1; do
+      [ -f "$_cf1" ] || continue          # already set aside above, or core
+      _rel="${_cf1#"${_src}/"}"
+      mkdir -p "$_q/critical/$(dirname "$_rel")"
+      if mv "$_cf1" "$_q/critical/${_rel}"; then
+        _qc=$((_qc + 1)); _note "Quarantined (critical): ${_rel}"
+      fi
+    done < "${_st}/meta/critical-files.txt"
+    [ "$_qc" -gt 0 ] && _warn "Kept ${_qc} CRITICAL file(s) out of the import (in ${_q}/critical)"
+    _note "Checking that nothing critical is left …"
+    _ffr="${_st}/meta/recheck-findings.tsv"; : > "$_ffr"
+    WASP_FINDINGS_OUT="$_ffr" /usr/local/bin/wp-malware-scan.sh --path "$_src" yara >/dev/null 2>&1
+    if grep -q '^CRITICAL' "$_ffr"; then
+      _bad "Still critical after the quarantine. Nothing was imported:"
+      grep '^CRITICAL' "$_ffr" | cut -f2 | sed "s|${_src}/||; s/^/       /" >&2
+      _note "Move those files out of ${_src}, then run apply again."
+      exit 2
+    fi
+    _ok "No critical file is left in what will be copied"
+  fi
+
   # ── Files ────────────────────────────────────────────────────────────────
   _hdr "Importing content"
   for _d in uploads plugins themes; do
@@ -2437,6 +2470,14 @@ SELECT CONCAT('stranded-remaining:', (SELECT COUNT(*) FROM ${_ourpfx}options WHE
   }
 
   _url="${WP_SCHEME:-https}://${WP_DOMAIN:-localhost}"
+  # The addresses the dump came with, read before they are replaced (10.55).
+  # From the table: wp-cli would answer with this VM's WP_HOME constant.
+  _oldaddr=""
+  if [ -n "$_dump" ]; then
+    _oldaddr=$(podman exec mariadb sh -c \
+      'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -N -B "${WORDPRESS_DB_NAME:-wordpress}" -e "$1"' _ \
+      "SELECT option_value FROM ${_ourpfx}options WHERE option_name IN ('siteurl','home')" </dev/null 2>/dev/null | tr -d '\r')
+  fi
   _wp option update home "$_url"    >/dev/null && _ok "home    -> ${_url}"
   _wp option update siteurl "$_url" >/dev/null && _ok "siteurl -> ${_url}"
 
@@ -2488,31 +2529,37 @@ SELECT CONCAT('stranded-remaining:', (SELECT COUNT(*) FROM ${_ourpfx}options WHE
       '') _note "No plugin list in package.json — keeping the one in the dump." ;;
       *) _bad "The active-plugin list is malformed. No plugins were activated." ;;
     esac
-
-    # home/siteurl above are not the only places the old address lives. Posts,
-    # builder data and widgets carry it too, serialised and JSON-escaped, which
-    # is why this is wp-cli's search-replace and not sed.
-    for _su in "$(_wmeta site_url)" "$(_wmeta home_url)"; do
-      case "$_su" in
-        http://*|https://*) : ;;
-        *) continue ;;
-      esac
-      case "$_su" in *[!A-Za-z0-9.:/_~%-]*) continue ;; esac
-      _bare=${_su#*://}
-      for _old in "https://${_bare}" "http://${_bare}"; do
-        [ "$_old" = "$_url" ] && continue
-        _oldj=$(printf '%s' "$_old" | sed 's|/|\\/|g')
-        _urlj=$(printf '%s' "$_url" | sed 's|/|\\/|g')
-        _wp search-replace "$_old" "$_url" --all-tables-with-prefix --skip-columns=guid \
-          --skip-plugins --skip-themes >/dev/null \
-          && _wp search-replace "$_oldj" "$_urlj" --all-tables-with-prefix --skip-columns=guid \
-               --skip-plugins --skip-themes >/dev/null \
-          || _warn "search-replace failed for ${_old}"
-      done
-      _ok "Rewrote ${_bare} -> ${_url}"
-      [ "$(_wmeta home_url)" = "$(_wmeta site_url)" ] && break
-    done
+    _oldaddr="${_oldaddr}
+$(_wmeta site_url)
+$(_wmeta home_url)"
   fi
+
+  # home/siteurl above are not the only places the old address lives. Posts,
+  # builder data and widgets carry it too, serialised and JSON-escaped, which
+  # is why this is wp-cli's search-replace and not sed. Until 10.55 only a
+  # .wpress import did this: any other import onto a VM with another address
+  # kept every link and image pointing at the old site.
+  _bares=$(printf '%s\n' "$_oldaddr" | sed -n 's|^https\{0,1\}://||p' | sed 's|/*$||' \
+           | grep -v '[^A-Za-z0-9.:/_~%-]' | sed 's|^www\.||' | grep . | sort -u)
+  _urlj=$(printf '%s' "$_url" | sed 's|/|\\/|g')
+  for _bare in $_bares; do
+    _rwbad=0; _rwn=0
+    for _old in "https://${_bare}" "http://${_bare}" "https://www.${_bare}" "http://www.${_bare}"; do
+      [ "$_old" = "$_url" ] && continue
+      _oldj=$(printf '%s' "$_old" | sed 's|/|\\/|g')
+      for _pair in plain json; do
+        case "$_pair" in plain) _ra="$_old"; _rb="$_url" ;; *) _ra="$_oldj"; _rb="$_urlj" ;; esac
+        if _rc1=$(_wp search-replace "$_ra" "$_rb" --all-tables-with-prefix --skip-columns=guid \
+                    --format=count --skip-plugins --skip-themes </dev/null); then
+          _rc1=$(printf '%s\n' "$_rc1" | tail -1)
+          case "$_rc1" in ''|*[!0-9]*) : ;; *) _rwn=$((_rwn + _rc1)) ;; esac
+        else
+          _rwbad=1; _warn "search-replace failed for ${_old}"
+        fi
+      done
+    done
+    [ "$_rwbad" = 0 ] && _ok "Addresses in the content: ${_bare} -> ${_url} (${_rwn} changed)"
+  done
 
   # ── Plugins WASP replaces: out of the imported active_plugins (10.30) ────
   # Their files were set aside at extract; the imported database still lists
@@ -2612,7 +2659,7 @@ SELECT CONCAT('stranded-remaining:', (SELECT COUNT(*) FROM ${_ourpfx}options WHE
   # ── Record and verify ────────────────────────────────────────────────────
   {
     printf '%s  id=%s critical=%s high=%s force=%s quarantined=%s remediate=%s by=%s\n' \
-      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_id" "${_c:-0}" "${_h:-0}" "$_force" "${_qp:-0}" "$_remed" \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_id" "${_c:-0}" "${_h:-0}" "$_force" "$(( ${_qp:-0} + ${_qc:-0} ))" "$_remed" \
       "${SUDO_USER:-${DOAS_USER:-${USER:-unknown}}}"
   } >> "${STAGING}/import-log.txt"
   chmod 600 "${STAGING}/import-log.txt" 2>/dev/null || true
