@@ -755,7 +755,10 @@ now enforced by *which paths are scanned* — uploads-scoped rules live in
 `wp-malware-uploads.yar` and are only ever pointed at uploads and cache —
 rather than by a comment in the rule's `meta` block, which the scanner never
 reads. A scanner whose output is entirely false positives trains the operator
-to ignore it, which is worse than having no scanner.
+to ignore it, which is worse than having no scanner. The same goes for cost
+(10.53): `wpvm_large_encoded_blob` has no fixed text for YARA to search for, so
+it lives in `wp-malware-php.yar` and is handed the list of PHP files only --
+over a whole 1.1 GB site it ran for more than half an hour.
 
 **A verdict must be capable of being negative.** The same scan summarised
 those 48 findings as `suspicious 0`, because the findings loop sat on the

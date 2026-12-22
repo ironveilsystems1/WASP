@@ -179,12 +179,12 @@ fi
 # that is silently wrong is worse than one that carries less information.
 #
 # If a build stamp is wanted again later, generate it rather than typing it.
-WASP_RELEASE="10.52"
-WASP_VERSION="10.52"
+WASP_RELEASE="10.53"
+WASP_VERSION="10.53"
 # One line, this release only (10.45): validate-wordpress.sh prints it under
 # its header, and it used to carry every release back to 10.12. CHANGELOG.md
 # holds the history.
-WASP_VERSION_NOTE="10.52: a live pull gets past web host firewalls (wp-import.sh pull --host-firewall, and by itself); the import scan no longer blocks on the PHP-off .htaccess files Wordfence and Gravity Forms write, or on an index.php with no PHP in it; web-allow changes both web rules"
+WASP_VERSION_NOTE="10.53: the signature scan no longer stalls on a large site: the encoded-blob rule runs on PHP files only"
 
 # Persist a durable record that this install skipped signature verification.
 # validate-wordpress.sh and wasp-testreport.sh surface it, so an unverified

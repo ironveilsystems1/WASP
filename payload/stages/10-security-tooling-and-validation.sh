@@ -269,6 +269,8 @@ install -m 0644 "${PAYLOAD_DIR}/malware/wp-malware.yar" /etc/wp-install/malware/
 # against the whole tree they flagged 48 legitimate files on a real VM,
 # including wp-config.php and the mu-plugins.
 install -m 0644 "${PAYLOAD_DIR}/malware/wp-malware-uploads.yar" /etc/wp-install/malware/wp-malware-uploads.yar
+# PHP-only rules (10.52): the scanner hands them the list of PHP files.
+install -m 0644 "${PAYLOAD_DIR}/malware/wp-malware-php.yar" /etc/wp-install/malware/wp-malware-php.yar
 mkdir -p /var/lib/wp-quarantine /var/lib/wp-malware-scan
 chmod 700 /var/lib/wp-quarantine
 ok "wp-malware-scan.sh installed (structural / core / yara / db / clamav)"

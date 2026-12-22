@@ -6,6 +6,15 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.53 — The signature scan no longer stalls on a large site
+
+- **Fixed: the import scan sat at "Structural checks … Summary" for more than half an hour on a 1.1 GB site.** The signature scan was running, at full CPU on both cores, inside one rule: `large_encoded_blob`. Its regex (400 or more base64 characters) has no fixed text for YARA to search for, so YARA tries it at every byte of every file. That is 285 seconds for WordPress core alone, and far longer for a site with large JavaScript bundles, images and fonts. More CPU would not have fixed it.
+  - It was always that slow. Until 10.52 the output was cut at 200 lines (`| head -200`), which also stopped YARA early on a site with many matches. 10.52 removed that cut so no match goes unreported, and the cost showed.
+  - The rule moved to `wp-malware-php.yar`, and YARA gets the list of PHP files only (`--scan-list`: .php, .php5 and the like, .phtml, .phar, .inc), which is what the rule describes: "A very long base64-looking string inside a PHP file". WordPress core's 2,072 PHP files take about a second.
+  - Fonts and images no longer need exceptions in it (10.45, 10.52). An image or font that hides PHP is reported by `php_in_nonphp_extension` and the uploads rules.
+  - `test-malware-scan.sh`: a 40 MB JavaScript bundle is scanned in under 20 seconds. With the rule over the whole tree, the test took 45 s and failed. The blob in a PHP file is still found.
+  - Installed by stage 10 and by the upgrade (files.map).
+
 ## 10.52 — Live pulls past host firewalls; fewer false alarms at import
 
 From the first live pull of a client site on a shared host.
