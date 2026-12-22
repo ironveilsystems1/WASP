@@ -60,14 +60,21 @@ while IFS= read -r _line; do
 done < /etc/sysctl.d/99-hardening.conf
 if [ -z "$SYSCTL_BAD" ]; then
   ok "Sysctls applied and verified (${SYSCTL_OK_N}/${SYSCTL_OK_N} keys read back with the expected value)"
-elif [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-  # Same fail-closed rule this profile already applies to image verification,
-  # digest pinning, and the CrowdSec bouncer: in production, a hardening
-  # control that didn't actually take effect is a failed install, not a note.
-  err "$(printf 'Kernel hardening sysctls did not all take effect:%b\n  Refusing to continue under DEPLOYMENT_PROFILE=production. Re-run under standard if this kernel genuinely cannot support these keys and that is acceptable for this deployment.' "$SYSCTL_BAD")"
 else
-  warn "$(printf '%s of the kernel hardening sysctls did not take effect:%b' "some" "$SYSCTL_BAD")"
-  warn "  ${SYSCTL_OK_N} key(s) verified OK. Continuing under DEPLOYMENT_PROFILE=standard."
+  # A hardening control that did not take effect is a failed install, not a note.
+  err "$(printf 'Kernel hardening sysctls did not all take effect:%b\n  Refusing to continue. The kernel this image boots supports every one of them, so find out why before building on it.' "$SYSCTL_BAD")"
+fi
+
+# Two parts of the kernel nothing here uses (10.59). TLS inside the kernel:
+# CVE-2026-145930 turns it into root, from inside a container too, but only where
+# the module is loaded. Multipath TCP: the published route to root through
+# CVE-2026-98432, and Go programs (CrowdSec) listen with it by default.
+install -m 0644 "${PAYLOAD_DIR}/etc/modprobe.d/wasp-unused.conf" /etc/modprobe.d/wasp-unused.conf
+if grep -q '^tls ' /proc/modules 2>/dev/null; then warn "the kernel's TLS module is loaded; it stays away from the next restart"; else ok "Kernel TLS will not load"; fi
+if [ -e /proc/sys/net/mptcp/enabled ]; then
+  install -m 0644 "${PAYLOAD_DIR}/etc/sysctl.d/98-wasp-mptcp.conf" /etc/sysctl.d/98-wasp-mptcp.conf
+  sysctl -p /etc/sysctl.d/98-wasp-mptcp.conf >/dev/null 2>&1
+  [ "$(cat /proc/sys/net/mptcp/enabled)" = 0 ] && ok "Multipath TCP is off" || warn "Multipath TCP could not be switched off"
 fi
 
 ts "Installing Podman"
@@ -372,16 +379,14 @@ if [ "${USE_DIGEST_PINNING:-1}" = "1" ]; then
   WP_IMAGE=$(_pin_digest "$WP_IMAGE" "WordPress")
   DB_IMAGE=$(_pin_digest "$DB_IMAGE" "MariaDB")
   CROWDSEC_IMAGE=$(_pin_digest "$CROWDSEC_IMAGE" "CrowdSec")
-  # Squid only exists when egress filtering is enabled. Pin it on the same
+  # Pin Squid on the same
   # footing as the rest so update.sh can check/scan/bump it -- a filtering
   # proxy that cannot be updated is a proxy that silently ages on exactly the
   # axis (CVEs) that made us add mitigations for it in the first place.
-  if [ "${EGRESS_PROXY:-0}" = "1" ]; then
-    SQUID_IMAGE="${SQUID_IMAGE:-docker.io/ubuntu/squid:latest}"
-    SQUID_IMAGE=$(_pin_digest "$SQUID_IMAGE" "Squid")
-    SQUID_TAG_INIT="${SQUID_IMAGE##*:}"
-    case "$SQUID_IMAGE" in *@sha256:*) SQUID_TAG_INIT="latest" ;; esac
-  fi
+  SQUID_IMAGE="${SQUID_IMAGE:-docker.io/ubuntu/squid:latest}"
+  SQUID_IMAGE=$(_pin_digest "$SQUID_IMAGE" "Squid")
+  SQUID_TAG_INIT="${SQUID_IMAGE##*:}"
+  case "$SQUID_IMAGE" in *@sha256:*) SQUID_TAG_INIT="latest" ;; esac
 
   if [ -s /tmp/.wasp-schema1-refused ]; then
     err "Refused images served as Docker Schema 1 manifests (digests can be forged, CVE-2026-111361): $(tr '\n' ';' < /tmp/.wasp-schema1-refused). Nothing was started. Check the registry or mirror, then run the install again."
@@ -391,36 +396,19 @@ if [ "${USE_DIGEST_PINNING:-1}" = "1" ]; then
   # reassign WP_IMAGE to a locally-built (never digest-pinned) image, which
   # would otherwise make a successfully-pinned upstream pull look like a
   # failure in any summary computed after that point. ──────────────────────
-  # Squid must be counted too when egress filtering installed it. It was not,
-  # so the denominator was hardcoded to 3 and a real install that pinned FOUR
-  # images reported "3/3 pinned". Worse than cosmetic: this gate is fail-closed
-  # under production, so a Squid digest that fell back to tag-only would have
-  # passed the check silently -- the egress proxy was outside the very
-  # guarantee the gate exists to enforce.
+  # All four count: a Squid that fell back to its tag must fail this gate too.
   DIGEST_PIN_COUNT=0
-  DIGEST_PIN_TOTAL=3
   case "$WP_IMAGE" in *@sha256:*) DIGEST_PIN_COUNT=$((DIGEST_PIN_COUNT+1)) ;; esac
   case "$DB_IMAGE" in *@sha256:*) DIGEST_PIN_COUNT=$((DIGEST_PIN_COUNT+1)) ;; esac
   case "$CROWDSEC_IMAGE" in *@sha256:*) DIGEST_PIN_COUNT=$((DIGEST_PIN_COUNT+1)) ;; esac
-  if [ "${EGRESS_PROXY:-0}" = "1" ]; then
-    DIGEST_PIN_TOTAL=4
-    case "${SQUID_IMAGE:-}" in *@sha256:*) DIGEST_PIN_COUNT=$((DIGEST_PIN_COUNT+1)) ;; esac
-  fi
+  DIGEST_PIN_TOTAL=4
+  case "${SQUID_IMAGE:-}" in *@sha256:*) DIGEST_PIN_COUNT=$((DIGEST_PIN_COUNT+1)) ;; esac
   DIGEST_PIN_SUMMARY="${DIGEST_PIN_COUNT}/${DIGEST_PIN_TOTAL} pinned"
   if [ "$DIGEST_PIN_COUNT" = "$DIGEST_PIN_TOTAL" ]; then
     ok "Digest pinning: ${DIGEST_PIN_SUMMARY}"
   else
-    # BUG FIX (v7-13, ChatGPT Finding 9): under DEPLOYMENT_PROFILE=production
-    # anything less than 3/3 pinned aborts the install. Under
-    # DEPLOYMENT_PROFILE=standard (default) it stays a warning — the same
-    # silent-degradation behavior v7-12 had, deliberately preserved so a
-    # temporary registry outage doesn't brick a homelab install. See
-    # DEPLOYMENT_PROFILE's own definition at prompt time for the full
-    # rationale on why this is a per-install choice, not a hardcoded policy.
-    if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-      err "Digest pinning: ${DIGEST_PIN_SUMMARY} — refusing to continue under DEPLOYMENT_PROFILE=production. Every image must resolve to a real @sha256: digest before the install proceeds. See ${DIGEST_PIN_LOG} for exactly which lookups failed and why. Retry once registry access recovers, or re-run under DEPLOYMENT_PROFILE=standard if this is a lab install where tag-only fallback is acceptable."
-    fi
-    warn "Digest pinning: ${DIGEST_PIN_SUMMARY} — see ${DIGEST_PIN_LOG} for exactly why the rest fell back to tag-only"
+    # Anything short of every image pinned aborts the install.
+    err "Digest pinning: ${DIGEST_PIN_SUMMARY} — refusing to continue. Every image must resolve to a real @sha256: digest before the install proceeds. See ${DIGEST_PIN_LOG} for exactly which lookups failed and why. Retry once registry access recovers."
   fi
 else
   WP_TAG_INIT="${WP_IMAGE##*:}"

@@ -23,8 +23,9 @@ surrounding spaces behind, "Malware & Integrity Scanning" becomes
 "malware--integrity-scanning" with a DOUBLE hyphen. This implements that, so a
 reported break is a real break.
 
-Only same-file `](#anchor)` links are checked. Cross-file links are left alone:
-verifying those needs the target file's headings and is a different job.
+Links between files are checked too since 10.59, the file and the heading in it:
+the README became a manual and a set of reference pages, and every link between
+them would otherwise have been taken on trust.
 """
 
 import glob
@@ -71,6 +72,24 @@ def links_of(text: str):
     return re.findall(r"\]\(#([^)]+)\)", stripped)
 
 
+def file_links(path: str, text: str):
+    """Relative links to other files: [(link, what is wrong)]"""
+    out = []
+    n = 0
+    stripped = re.sub(r"`[^`\n]*`", " ", re.sub(r"```.*?```", " ", text, flags=re.S))
+    for link in re.findall(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", stripped) + re.findall(r'(?:src|href)="([^"]+)"', stripped):
+        if re.match(r"[a-z]+:|#|//", link):
+            continue
+        n += 1
+        target, _, anchor = link.partition("#")
+        full = os.path.normpath(os.path.join(os.path.dirname(path), target))
+        if not os.path.exists(full):
+            out.append((link, "no such file"))
+        elif anchor and full.endswith(".md") and anchor not in headings_of(open(full, encoding="utf-8").read()):
+            out.append((link, "no such heading there"))
+    return n, out
+
+
 def scan(text: str):
     heads = headings_of(text)
     return [l for l in links_of(text) if l not in heads]
@@ -104,7 +123,7 @@ def main():
 
     files = sorted(
         glob.glob(os.path.join(REPO, "*.md"))
-        + glob.glob(os.path.join(REPO, "docs", "*.md"))
+        + [p for p in glob.glob(os.path.join(REPO, "docs", "**", "*.md"), recursive=True) if "/history/" not in p]
         + glob.glob(os.path.join(REPO, "test", "*.md"))
         + glob.glob(os.path.join(REPO, "tools", "*.md"))
     )
@@ -121,6 +140,10 @@ def main():
         checked += len(links)
         for bad in scan(text):
             problems.append(f"{name}: link #{bad} matches no heading")
+        n, wrong = file_links(path, text)
+        checked += n
+        for link, why in wrong:
+            problems.append(f"{name}: {link}: {why}")
 
     if problems:
         print(f"FOUND {len(problems)} broken internal link(s):")

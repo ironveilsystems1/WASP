@@ -204,8 +204,8 @@ B
     file-mods)
       # "disable file-mods" means DISABLE THE RESTRICTION, i.e. allow installs.
       #
-      # Why this toggle exists: DISALLOW_FILE_MODS is set automatically under
-      # DEPLOYMENT_PROFILE=production, and it removes Plugins → Add New,
+      # Why this toggle exists: DISALLOW_FILE_MODS is set on every
+      # install, and it removes Plugins → Add New,
       # Appearance → Themes → Add New, and the theme/plugin UPLOAD form
       # entirely. That is the intent -- a hijacked admin session cannot install
       # arbitrary PHP -- but it also means an operator cannot upload a
@@ -1308,243 +1308,139 @@ case "${1:-status}" in
     echo "    location ^~ /.well-known/ { allow all; proxy_pass http://VM-IP:80; }" ;;
 
   nginx-snippet)
-    # Prints proxy-side configuration filled in with THIS VM's actual values.
-    # Generated rather than documented because the useful version needs the
-    # admin CIDR, the extra allowed IP, the login slug and the VM's address --
-    # and a snippet transcribed by hand with one of those wrong is worse than
-    # none, since it looks configured.
-    . /etc/wp-install/vars.sh 2>/dev/null || true
+    # Prints proxy-side configuration filled in with THIS VM's actual values: a
+    # snippet transcribed by hand with one of them wrong is worse than none,
+    # since it looks configured.
+    #
+    # Rewritten in 10.59 against NPM's and NPMplus's own templates, and run in a
+    # real nginx (test/test-nginx-snippet.sh). The one before it
+    #   * hid the VM's security headers and re-added them at server level, where
+    #     NPM's "location /" ignores add_header: the front page lost them;
+    #   * printed "deny all" alone on a VM whose wp-admin is open, and a whole
+    #     list on one allow line where there was more than one address;
+    #   * matched every path that began with the login address.
+    . "${WASP_VARS:-/etc/wp-install/vars.sh}" 2>/dev/null || true
     _vmip=$(ip -4 addr show scope global 2>/dev/null \
             | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -1)
+    [ -n "$_vmip" ] || _vmip=VM_IP
     _slug="${WP_ADMIN_SLUG:-}"
-    # Written out rather than as ${_slug:-a}${_slug:+b}. That form is correct
-    # here, but it is the same shape as a bug fixed earlier in this project --
-    # where ${V:+X}${V:-Y} was mistaken for if/else and silently appended the
-    # variable. Anything requiring a reader to reason about expansion
-    # semantics to confirm a display string is not worth the two saved lines.
     if [ -n "$_slug" ]; then _loginpath="/${_slug}"; else _loginpath="/wp-login.php"; fi
-    cat <<SNIPPET
-
-═══════════════════════════════════════════════════════════════════
- Nginx Proxy Manager configuration for this VM
-═══════════════════════════════════════════════════════════════════
-
-  VM address        : ${_vmip:-<unknown>}
-  Admin CIDR        : ${ADMIN_CIDR:-<none>}
-  Extra allowed IP  : ${ALLOWED_ADMIN_IP:-<none>}
-  Login path        : ${_loginpath}
-  Trusted proxy     : ${PROXY_IP:-<none configured>}
-
-───────────────────────────────────────────────────────────────────
- 1. PROXY HOST -> Advanced tab   (the important one)
-───────────────────────────────────────────────────────────────────
-
- Why this beats the Apache-side rule: nginx is the edge, so \$remote_addr
- IS the client. There is no header to trust and no substitution step to
- fail. The Apache rule stays as a second, independent layer.
-
-SNIPPET
-    printf '# ── Client IP forwarding — SERVER LEVEL, not inside a location ─\n'
-    printf '# THIS IS THE BLOCK PEOPLE GET WRONG, and it was wrong on a real\n'
-    printf '# deployment. Setting these inside the admin location only covers\n'
-    printf '# the paths that location matches. Every other request -- the site\n'
-    printf '# itself, assets, the REST API -- goes through NPM default config,\n'
-    printf '# which does not forward the client address. Apache then sees the\n'
-    printf '# PROXY as the client for those, and the symptom is a log where\n'
-    printf '# %s shows the real IP while / shows 192.168.x.x.\n' "$_loginpath"
-    printf '#\n'
-    printf '# When that happens, three controls degrade together and none of\n'
-    printf '# them says so: rate limiting becomes collective (one person\n'
-    printf '# fumbling a password locks out everybody), CrowdSec can only ever\n'
-    printf '# see the proxy address (which is whitelisted, correctly, so it\n'
-    printf '# bans nobody), and GeoIP resolves one country forever.\n'
-    printf '#\n'
-    printf '# Directives at this level inherit into every location that does\n'
-    printf '# not override them, so put them HERE, outside any block.\n'
-    printf 'proxy_set_header Host              $host;\n'
-    printf 'proxy_set_header X-Real-IP         $remote_addr;\n'
-    printf '# REPLACE, not append. $proxy_add_x_forwarded_for appends to\n'
-    printf '# whatever the CLIENT sent, so a forged header arrives as\n'
-    printf '# "<forged>, <real>". mod_remoteip should still pick the right one,\n'
-    printf '# but only if RemoteIPInternalProxy is exactly right. Replacing it\n'
-    printf '# states the truth and removes the class of bug entirely.\n'
-    printf 'proxy_set_header X-Forwarded-For   $remote_addr;\n'
-    printf 'proxy_set_header X-Forwarded-Proto $scheme;\n\n'
-    printf '# ── admin-ajax.php MUST stay open ──────────────────────────────\n'
-    printf '# admin-post.php serves logged-out visitors too: it is where WASP'"'"'s\n'
-    printf '# own contact form posts. Apache keeps both open for the same reason.\n'
-    printf '#\n'
-    printf '# The PUBLIC front end calls this: Elementor, contact forms, and\n'
-    printf '# most plugins with any interactive element. The admin location\n'
-    printf '# below matches /wp-admin/ and therefore matches this path too,\n'
-    printf '# so without this block an IP restriction on the admin area also\n'
-    printf '# breaks the site for ordinary visitors -- while every admin page\n'
-    printf '# keeps working, so the cause is not where anyone looks.\n'
-    printf '#\n'
-    printf '# An EXACT-match location (=) outranks a regex location whatever\n'
-    printf '# the order in the file, which is what keeps this one path open\n'
-    printf '# without widening the restriction by a single byte.\n'
-    _public_location() {
-      printf '    proxy_pass http://%s:80;\n' "${_vmip:-VM_IP}"
+    _allow=$(printf '%s %s' "${ADMIN_CIDR:-}" "${ALLOWED_ADMIN_IP:-}" | tr ',' ' ' | tr -s ' ' '\n' | grep . | sort -u)
+    _to_vm() {
+      printf '    proxy_pass http://%s:80;\n' "$_vmip"
       printf '    proxy_set_header Host              $host;\n'
       printf '    proxy_set_header X-Real-IP         $remote_addr;\n'
       printf '    proxy_set_header X-Forwarded-For   $remote_addr;\n'
       printf '    proxy_set_header X-Forwarded-Proto $scheme;\n'
       printf '}\n\n'
     }
-    printf 'location = /wp-admin/admin-ajax.php {\n'
-    _public_location
-    printf 'location = /wp-admin/admin-post.php {\n'
-    _public_location
-    printf 'location ~* ^/(wp-admin/|wp-login\\.php'
-    [ -n "$_slug" ] && printf '|%s' "$_slug"
-    printf ') {\n'
-    [ -n "${ADMIN_CIDR:-}" ]       && printf '    allow %s;\n' "$ADMIN_CIDR"
-    [ -n "${ALLOWED_ADMIN_IP:-}" ] && printf '    allow %s;\n' "$ALLOWED_ADMIN_IP"
-    printf '    deny all;\n\n'
-    printf '    # Rate limiting is SAFE here now: the zone keys on POST only,\n'
-    printf '    # so the assets this page loads are never counted. Requires the\n'
-    printf '    # map + limit_req_zone from section 1 to exist first.\n'
-    printf '    limit_req zone=wplogin burst=5 nodelay;\n'
-    printf '    # 429, not the default 503. A rate-limited client should be told\n'
-    printf '    # to slow down, not that the service is broken.\n'
-    printf '    limit_req_status 429;\n\n'
-    printf '    proxy_pass http://%s:80;\n' "${_vmip:-VM_IP}"
-    printf '    # Repeated here deliberately. They are inherited from the\n'
-    printf '    # server level above, but a location block that sets ANY\n'
-    printf '    # proxy_set_header discards all inherited ones -- so if you\n'
-    printf '    # ever add a header here, these must already be present or\n'
-    printf '    # they vanish silently. Stating them costs nothing.\n'
-    printf '    proxy_set_header Host              $host;\n'
-    printf '    proxy_set_header X-Real-IP         $remote_addr;\n'
-    printf '    # REPLACE, not append. NPM defaults to\n'
-    printf '    #   $proxy_add_x_forwarded_for\n'
-    printf '    # which appends to whatever the CLIENT sent, so a forged header\n'
-    printf '    # arrives as "<forged>, <real>". mod_remoteip should still pick\n'
-    printf '    # the right one, but only if RemoteIPInternalProxy is exactly\n'
-    printf '    # right. Replacing it states the truth and removes the class.\n'
-    printf '    proxy_set_header X-Forwarded-For   $remote_addr;\n'
-    printf '    proxy_set_header X-Forwarded-Proto $scheme;\n'
-    printf '}\n\n'
-    printf 'location = /xmlrpc.php { deny all; }\n\n'
-    printf '# ── Never serve these, whatever WordPress or a plugin thinks ───\n'
-    printf '# readme.html and license.txt publish the exact core version, which\n'
-    printf '# is the first thing a scanner reads to pick an exploit. wp-config\n'
-    printf '# should never be served, but a PHP outage serves it as plain text.\n'
-    printf 'location ~* ^/(wp-config\\.php|readme\\.html|license\\.txt)$ { deny all; }\n\n'
-    printf '# .well-known FIRST. The dotfile rule below would otherwise block\n'
-    printf '# ACME challenges and security.txt, since the path begins with a\n'
-    printf '# dot -- and a blocked ACME challenge means certificate renewal\n'
-    printf '# fails silently, weeks later, with no connection to this change.\n'
-    printf '# ^~ makes it a prefix match, which beats the regex either way.\n'
-    printf 'location ^~ /.well-known/ { proxy_pass http://%s:80; }\n' "${_vmip:-VM_IP}"
-    printf 'location ~* /\\.(git|env|svn|ht) { deny all; }\n\n'
-    printf '# Uploads must never execute. This is the control that would have\n'
-    printf '# contained the web shell found in a client import -- it sat in\n'
-    printf '# wp-content/uploads for two years behind a plugin directory name.\n'
-    printf '# Apache enforces this too; two layers that fail differently.\n'
-    printf 'location ~* ^/wp-content/uploads/.*\\.(php|phtml|phar|php[0-9])$ { deny all; }\n\n'
-    printf '# ── Security headers, set at the EDGE ──────────────────────────\n'
-    printf '# The VM already sets these in Apache. An external scan of a live\n'
-    printf '# deployment found NONE of them reaching the internet — only HSTS,\n'
-    printf '# which the proxy adds itself. Headers that protect the visitor are\n'
-    printf '# worth nothing if they die at the proxy, and whether they survive\n'
-    printf '# depends on proxy configuration the VM cannot see or control.\n'
-    printf '#\n'
-    printf '# proxy_hide_header first, then add_header: without hiding, nginx\n'
-    printf '# appends rather than replaces and the client receives the header\n'
-    printf '# twice, which some browsers resolve by taking the STRICTER value\n'
-    printf '# and others by taking the first. Deterministic beats lucky.\n'
-    printf '#\n'
-    printf '# always: send these on error responses too. A 403 or 500 page is\n'
-    printf '# still a page a browser renders.\n'
-    printf 'proxy_hide_header X-Frame-Options;\n'
-    printf 'proxy_hide_header X-Content-Type-Options;\n'
-    printf 'proxy_hide_header Referrer-Policy;\n'
-    printf 'proxy_hide_header Permissions-Policy;\n'
-    printf 'add_header X-Frame-Options        "SAMEORIGIN" always;\n'
-    printf 'add_header X-Content-Type-Options "nosniff" always;\n'
-    printf 'add_header Referrer-Policy        "strict-origin-when-cross-origin" always;\n'
-    printf 'add_header Permissions-Policy     "camera=(), microphone=(), geolocation=(), payment=()" always;\n'
-    printf '\n'
-    printf '# includeSubDomains added. The scan found "max-age=63072000; preload"\n'
-    printf '# WITHOUT it — which is not merely weaker, it is INVALID for the HSTS\n'
-    printf '# preload list. A preload submission is rejected without\n'
-    printf '# includeSubDomains, so the directive was doing nothing.\n'
-    printf '# Only add this once you are certain EVERY subdomain serves HTTPS.\n'
-    printf 'add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;\n'
-    printf '\n'
-    printf '# CSP is deliberately NOT set here. The VM tailors it per-path --\n'
-    printf '# wp-admin needs unsafe-eval, the public site does not -- and a\n'
-    printf '# single blanket policy at the edge would either break the admin\n'
-    printf '# interface or weaken the public site to match it. Check the VM is\n'
-    printf '# emitting it, and that the proxy forwards it:\n'
-    printf '#   curl -sI https://YOUR-DOMAIN/ | grep -i content-security\n'
-    cat <<'SNIPPET2'
+    cat <<SNIPPET
+
+═══════════════════════════════════════════════════════════════════
+ NPMplus / Nginx Proxy Manager configuration for this VM
+═══════════════════════════════════════════════════════════════════
+
+  VM address        : ${_vmip}
+  wp-admin open to  : $(printf '%s' "${_allow:-everyone}" | tr '\n' ' ')
+  Login path        : ${_loginpath}
+  Trusted proxy     : ${PROXY_IP:-<none configured>}
+
+  Do step 1 before step 2. Step 2 names a zone that step 1 creates, and
+  without it nginx refuses the whole site.
 
 ───────────────────────────────────────────────────────────────────
- 2. NPM HOST -> http_top.conf   (the path depends on which NPM)
+ 1. ONCE PER PROXY: http_top.conf
 ───────────────────────────────────────────────────────────────────
 
- limit_req_zone lives in the http block, which the Advanced tab cannot
- reach. Create the file if it does not exist, then restart NPM.
+   NPMplus   /opt/npmplus/custom_nginx/http_top.conf   on its host
+   NPM       /data/nginx/custom/http_top.conf          in its container
 
-   NPMplus   /opt/npmplus/custom_nginx/http_top.conf   on the host
-             (/data/custom_nginx/ inside the container. NPMplus migrates
-             /data/nginx/custom/ once and then deletes it, so a file put
-             there later is never read.)
-   NPM       /data/nginx/custom/http_top.conf          inside the container
-
- Check it was loaded:   nginx -T 2>/dev/null | grep 'zone=wplogin'
- It must print the limit_req_zone line. Nothing printed means section 1's
- limit_req will refuse to load.
-
-# Keyed on POST only. An empty key is not rate limited, so GETs — every
-# CSS, JS and image the login page pulls — pass freely.
-#
-# The earlier version keyed on $binary_remote_addr and the location
-# matched the whole admin tree. A single login page load is a dozen or
-# more requests, so the budget was spent by the page loading itself and
-# nginx answered 503 — its DEFAULT status for limit_req — for everything
-# after. The front page kept working because it did not match.
+SNIPPET
+    cat <<'SNIPPET1'
 map $request_method $wplogin_limit_key {
     POST    $binary_remote_addr;
     default "";
 }
 limit_req_zone $wplogin_limit_key zone=wplogin:10m rate=6r/m;
 
-───────────────────────────────────────────────────────────────────
- 3. Verify, in this order
-───────────────────────────────────────────────────────────────────
+ Restart the proxy, then see that it was read (it must print a line):
 
- a) From an ALLOWED address, load the login page. It must still work.
-    Locking yourself out is the likeliest way this goes wrong.
-
- b) From a phone on mobile data (wifi OFF):
-       expect 403 from nginx — it should not reach this VM at all
-
- c) Back on this VM, confirm what Apache now sees:
-       wp-hardening.sh proxy-check
-    interpreted= should show the REAL client, never the proxy.
-
- d) Rate limit, from an allowed address:
-       for i in $(seq 1 10); do curl -o /dev/null -s -w "%{http_code} "          https://YOUR-DOMAIN/YOUR-LOGIN-PATH; done; echo
-    Expect a few 200s then 429s.
+   docker exec npmplus nginx -T 2>/dev/null | grep 'zone=wplogin'
 
 ───────────────────────────────────────────────────────────────────
- What this does NOT fix
+ 2. THIS SITE'S PROXY HOST: the Advanced (custom Nginx) box
 ───────────────────────────────────────────────────────────────────
 
- Restricting at nginx protects the admin paths. The login rate limiter,
- CrowdSec and GeoIP on the VM still identify clients from
- X-Forwarded-For, so they still depend on mod_remoteip working. Section 1
- makes that header trustworthy; it does not remove the dependency.
+SNIPPET1
+    printf '# The largest single file the VM accepts. Bigger is refused here.\n'
+    printf 'client_max_body_size 64m;\n\n'
+    printf '# Visitors use these two: forms, page builders, WASP'"'"'s contact form.\n'
+    printf '# Without them the limit below would break the public site.\n'
+    printf 'location = /wp-admin/admin-ajax.php {\n'; _to_vm
+    printf 'location = /wp-admin/admin-post.php {\n'; _to_vm
+    _limits() {
+      if [ -n "$_allow" ]; then
+        printf '%s\n' "$_allow" | sed 's/^/    allow /; s/$/;/'
+        printf '    deny all;\n'
+      else
+        printf '    # Open to everyone, as on the VM. To limit it, add here:\n'
+        printf '    #   allow 203.0.113.0/24;    (your network, one line each)\n'
+        printf '    #   deny all;\n'
+      fi
+    }
+    printf '# The login page. The limit counts sign-in attempts, not page loads.\n'
+    printf 'location ~* ^/(wp-login\\.php'
+    [ -n "$_slug" ] && printf '|%s(/|$)' "$_slug"
+    printf ') {\n'; _limits
+    printf '    limit_req zone=wplogin burst=5 nodelay;\n'
+    printf '    limit_req_status 429;\n'
+    _to_vm
+    printf '# The admin area. No limit: uploading ten pictures is ten requests.\n'
+    printf 'location ~* ^/wp-admin/ {\n'; _limits
+    _to_vm
+    printf '# Never needed by a visitor. The VM refuses them as well.\n'
+    printf 'location = /xmlrpc.php { deny all; }\n'
+    printf 'location ~* ^/(wp-config\\.php|readme\\.html|license\\.txt)$ { deny all; }\n'
+    printf 'location ~* /\\.(git|env|svn|ht) { deny all; }\n'
+    printf 'location ~* ^/wp-content/uploads/.*\\.(php|phtml|phar|php[0-9])$ { deny all; }\n'
+    cat <<'SNIPPET2'
 
- The edge rate limit is the exception — it works on $remote_addr directly
- and holds even if everything downstream is misconfigured. That is why it
- is worth adding even though the VM already rate-limits logins.
+ Nothing here sets security headers: the VM sends them and the proxy
+ passes them on. If an older version of this is in the box (it has lines
+ starting proxy_hide_header and add_header), replace all of it: on NPM it
+ removed them from the site's pages.
+
+───────────────────────────────────────────────────────────────────
+ 3. THE BUTTONS
+───────────────────────────────────────────────────────────────────
+
+   Force SSL, HTTP/2        on
+   HSTS                     on, once HTTPS works. "Subdomains" only if
+                            every subdomain has HTTPS
+   Websockets (NPM)         off, unless a plugin needs it
+   X-Frame-Options (NPMplus)  "upstream": the VM decides
+   CrowdSec AppSec (NPMplus)  refuses uploads over 10 MB. For a site that
+                            takes larger ones: "Disable CrowdSec AppSec"
+
+───────────────────────────────────────────────────────────────────
+ 4. CHECK, IN THIS ORDER
+───────────────────────────────────────────────────────────────────
 
 SNIPPET2
+    printf ' a) From an allowed address, load %s. It must still work.\n' "$_loginpath"
+    if [ -n "$_allow" ]; then
+      printf ' b) From a phone with wifi off: %s says 403, and the site loads.\n' "$_loginpath"
+    else printf ' b) From a phone with wifi off: the site loads.\n'; fi
+    cat <<'SNIPPET3'
+ c) Send yourself something through a form.
+ d) On this VM:  doas wp-hardening.sh proxy-check
+    It must show visitors' own addresses, never the proxy's.
+ e) From your computer, the headers must arrive:
+      curl -sI https://YOUR-DOMAIN/ | grep -iE 'x-frame|nosniff|referrer|content-security'
+
+ More: the manual, chapter 9.
+
+SNIPPET3
     ;;
 
   exceptions)

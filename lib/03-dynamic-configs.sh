@@ -127,39 +127,25 @@ if [[ -n "$SMTP_DEST_RULE" ]]; then
   msg_info "  If the relay changes IP, mail stops until you re-run:"
   msg_info "    doas wp-hardening.sh smtp-repin"
 else
-  # ── Resolution failed. What happens next depends on the profile. ──────────
+  # ── Resolution failed: mail is closed, not left open ──────────────────────
   #
-  # This used to stay port-only in every case, and the reasoning was that
-  # silently breaking a client's password resets to close a theoretical channel
-  # is the wrong trade to make on their behalf. That is still true for a lab
-  # install. It is NOT true under production, and an external evaluation was
-  # right to say so: "any host on port 587" is a real exfiltration path out of
-  # a boundary whose entire purpose is that there are no such paths.
-  #
-  # Under production the rule is therefore omitted entirely -- mail is blocked
-  # rather than unrestricted -- and a PRODUCTION-BLOCKER records why, because a
-  # control that closes silently is as bad as one that opens silently. The
-  # operator learns at install that mail will not send and is given the command
-  # that fixes it, rather than discovering it when a password reset does not
-  # arrive.
+  # "Any host on port 587" is a way out of a boundary whose whole purpose is
+  # that there are none, so the rule is left out and a PRODUCTION-BLOCKER says
+  # why: a control that closes silently is as bad as one that opens silently.
+  # The operator learns at install that mail will not send, and gets the command
+  # that fixes it.
   #
   # The retry above matters for exactly this reason: failing closed on a
   # transient DNS blip would be a poor trade, so it is not a single attempt.
   _SMTP_DADDR=""
   if [[ -n "${SMTP_HOST:-}" ]]; then
-    if [[ "${DEPLOYMENT_PROFILE:-production}" == "production" ]]; then
-      SMTP_RATE_LIMIT=""      # no rule at all: submission is blocked
-      msg_warn "Could not resolve ${SMTP_HOST} after retries."
-      msg_warn "  PRODUCTION: SMTP egress is CLOSED rather than left open to any"
-      msg_warn "  host on those ports. WordPress cannot send mail until this is"
-      msg_warn "  resolved -- password resets and alerts will not be delivered."
-      msg_warn "  Fix DNS, then:  doas wp-hardening.sh smtp-repin"
-      SMTP_FAILED_CLOSED=1
-    else
-      msg_warn "Could not resolve ${SMTP_HOST} — SMTP egress stays port-only"
-      msg_warn "  (any destination on those ports). Acceptable for a lab; under"
-      msg_warn "  DEPLOYMENT_PROFILE=production this would be closed instead."
-    fi
+    SMTP_RATE_LIMIT=""      # no rule at all: submission is blocked
+    msg_warn "Could not resolve ${SMTP_HOST} after retries."
+    msg_warn "  SMTP egress is CLOSED rather than left open to any"
+    msg_warn "  host on those ports. WordPress cannot send mail until this is"
+    msg_warn "  resolved -- password resets and alerts will not be delivered."
+    msg_warn "  Fix DNS, then:  doas wp-hardening.sh smtp-repin"
+    SMTP_FAILED_CLOSED=1
   fi
 fi
 
@@ -169,67 +155,59 @@ SMTP_RATE_LIMIT="        # Outbound mail submission — rate limited AND, where 
         ip saddr 10.89.10.0/24 tcp dport ${_SMTP_PORTS} ct state new limit rate 5/minute counter log prefix \"nft-smtp-ratelimit \" level warn
         ip saddr 10.89.10.0/24 tcp dport ${_SMTP_PORTS} ct state new counter drop"
 
-# When the proxy is ON, SMTP is handled inside that block; expanding it twice
-# would duplicate the rules and the rate limit would count each connection once
-# per copy, halving the effective allowance.
-SMTP_RATE_LIMIT_IF_NO_PROXY="${SMTP_RATE_LIMIT}"
-if [[ "${EGRESS_PROXY:-0}" == "1" ]]; then
-  SMTP_RATE_LIMIT_IF_NO_PROXY=""
-  EGRESS_PROXY_FORWARD="        # WordPress -> Squid only. Everything else outbound is dropped.
-        ip saddr 10.89.10.0/24 ip daddr 10.89.10.2 tcp dport 3128 accept
-        # DNS is pinned to the network's OWN resolver (the wp-front gateway,
-        # where aardvark-dns listens), NOT allowed to any destination. Allowing
-        # 53 to the whole internet leaves a DNS tunnel open: a compromised
-        # WordPress can exfiltrate by encoding data into lookups to a resolver
-        # it controls, entirely bypassing Squid. Squid resolves external names
-        # itself (rule below), so WordPress only needs to resolve 'mariadb' and
-        # the handful of names its own direct paths use -- all via the gateway.
-        ip saddr 10.89.10.0/24 ip daddr 10.89.10.1 udp dport 53 accept
-        ip saddr 10.89.10.0/24 ip daddr 10.89.10.1 tcp dport 53 accept
-        # NTP to the gateway/host time service only, for the same reason: no
-        # arbitrary-destination UDP 123 from the container subnet.
-        ip saddr 10.89.10.0/24 ip daddr 10.89.10.1 udp dport 123 accept
-        # Squid reaches the web, and resolves external destinations itself. It
-        # is the only thing that may leave, and its DNS also goes to the
-        # gateway resolver rather than anywhere.
-        ip saddr 10.89.10.2 ip daddr 10.89.10.1 udp dport 53 accept
-        ip saddr 10.89.10.2 ip daddr 10.89.10.1 tcp dport 53 accept
-        # Squid resolves external names itself, so it must reach the REAL
-        # resolvers -- not only the podman gateway. Relying on aardvark-dns to
-        # forward external queries was the single point of failure that made
-        # every outbound request fail: Squid could not resolve anything, and
-        # the symptom looked exactly like a policy denial. These are the
-        # specific servers chosen at install, so DNS is still pinned to named
-        # destinations and the tunnel stays closed.
+# Expanded once, inside the block below: twice would halve the allowance.
+EGRESS_PROXY_FORWARD="        # WordPress -> Squid only. Everything else outbound is dropped.
+      ip saddr 10.89.10.0/24 ip daddr 10.89.10.2 tcp dport 3128 accept
+      # DNS is pinned to the network's OWN resolver (the wp-front gateway,
+      # where aardvark-dns listens), NOT allowed to any destination. Allowing
+      # 53 to the whole internet leaves a DNS tunnel open: a compromised
+      # WordPress can exfiltrate by encoding data into lookups to a resolver
+      # it controls, entirely bypassing Squid. Squid resolves external names
+      # itself (rule below), so WordPress only needs to resolve 'mariadb' and
+      # the handful of names its own direct paths use -- all via the gateway.
+      ip saddr 10.89.10.0/24 ip daddr 10.89.10.1 udp dport 53 accept
+      ip saddr 10.89.10.0/24 ip daddr 10.89.10.1 tcp dport 53 accept
+      # NTP to the gateway/host time service only, for the same reason: no
+      # arbitrary-destination UDP 123 from the container subnet.
+      ip saddr 10.89.10.0/24 ip daddr 10.89.10.1 udp dport 123 accept
+      # Squid reaches the web, and resolves external destinations itself. It
+      # is the only thing that may leave, and its DNS also goes to the
+      # gateway resolver rather than anywhere.
+      ip saddr 10.89.10.2 ip daddr 10.89.10.1 udp dport 53 accept
+      ip saddr 10.89.10.2 ip daddr 10.89.10.1 tcp dport 53 accept
+      # Squid resolves external names itself, so it must reach the REAL
+      # resolvers -- not only the podman gateway. Relying on aardvark-dns to
+      # forward external queries was the single point of failure that made
+      # every outbound request fail: Squid could not resolve anything, and
+      # the symptom looked exactly like a policy denial. These are the
+      # specific servers chosen at install, so DNS is still pinned to named
+      # destinations and the tunnel stays closed.
 ${SQUID_DNS_RULES}
-        ip saddr 10.89.10.2 tcp dport { 80, 443 } accept
-        # ── SMTP, and it MUST be here rather than further down the chain ──────
-        # nftables is first-match-wins, and the drop immediately below matches
-        # the whole container subnet. The SMTP allow rule used to live AFTER
-        # this block (as SMTP_RATE_LIMIT, six lines later in the chain), so
-        # it was never reached: enabling the egress proxy silently broke
-        # WordPress's ability to send mail entirely. Password resets, order
-        # confirmations and admin notifications all failed, and the only
-        # symptom was 'wp-mail.sh doctor' reporting
-        # \"TCP 587: UNREACHABLE (Connection timed out)\" while every other
-        # mail check passed.
-        #
-        # Mail cannot go through Squid: Squid is an HTTP proxy and speaks
-        # nothing else. So submission needs its own hole, and the honest
-        # framing is that this is a real gap in the egress boundary -- one
-        # outbound TCP path that is not destination-filtered. The rate limit is
-        # what keeps it from being a bulk exfiltration channel: 30 new
-        # connections/hour with a burst of 10 is ample for a WordPress site
-        # and useless for moving a database.
+      ip saddr 10.89.10.2 tcp dport { 80, 443 } accept
+      # ── SMTP, and it MUST be here rather than further down the chain ──────
+      # nftables is first-match-wins, and the drop immediately below matches
+      # the whole container subnet. The SMTP allow rule used to live AFTER
+      # this block (as SMTP_RATE_LIMIT, six lines later in the chain), so
+      # it was never reached: enabling the egress proxy silently broke
+      # WordPress's ability to send mail entirely. Password resets, order
+      # confirmations and admin notifications all failed, and the only
+      # symptom was 'wp-mail.sh doctor' reporting
+      # \"TCP 587: UNREACHABLE (Connection timed out)\" while every other
+      # mail check passed.
+      #
+      # Mail cannot go through Squid: Squid is an HTTP proxy and speaks
+      # nothing else. So submission needs its own hole, and the honest
+      # framing is that this is a real gap in the egress boundary -- one
+      # outbound TCP path that is not destination-filtered. The rate limit is
+      # what keeps it from being a bulk exfiltration channel: 30 new
+      # connections/hour with a burst of 10 is ample for a WordPress site
+      # and useless for moving a database.
 ${SMTP_RATE_LIMIT}
-        # Everything else from wp-front, logged then dropped. The log is what
-        # discovery reads to find destinations the allowlist is missing, and
-        # now also catches any attempt to reach an off-network resolver.
-        ip saddr 10.89.10.0/24 limit rate 10/minute log prefix \"nft-egress-bypass \" level warn
-        ip saddr 10.89.10.0/24 counter drop"
-else
-  EGRESS_PROXY_FORWARD="        # Egress proxy not enabled — WordPress reaches the web directly."
-fi
+      # Everything else from wp-front, logged then dropped. The log is what
+      # discovery reads to find destinations the allowlist is missing, and
+      # now also catches any attempt to reach an off-network resolver.
+      ip saddr 10.89.10.0/24 limit rate 10/minute log prefix \"nft-egress-bypass \" level warn
+      ip saddr 10.89.10.0/24 counter drop"
 
 # ── Web restriction, enforced where published ports actually pass ────────────
 # VERIFIED BROKEN ON A LIVE VM: with WEB_CIDR=192.168.100.101, a curl from
@@ -422,6 +400,18 @@ table inet filter {
     set egress_extra_tcp { type inet_service; flags interval; }
     set egress_extra_udp { type inet_service; flags interval; }
 
+    # Before anything else looks at a packet (10.59). Two kernel flaws are reached
+    # by packets no visitor sends, so they are dropped here whatever the kernel's
+    # version: IPv4 TCP carrying IP options (CVE-2026-98432, remote code execution
+    # through any open port), and IPv6 fragments (CVE-2026-139281, which get past
+    # the stateful rules below). Ahead of defragmentation, and in prerouting,
+    # because a published container port never reaches the input chain.
+    chain early {
+        type filter hook prerouting priority -450; policy accept;
+        ip protocol tcp ip hdrlength > 5 counter drop comment "wasp-cve-2026-98432"
+        meta nfproto ipv6 exthdr frag exists counter drop comment "wasp-cve-2026-139281"
+    }
+
     chain input {
         type filter hook input priority filter; policy drop;
         iif lo accept
@@ -488,11 +478,8 @@ ${EGRESS_PROXY_FORWARD}
         # wp-db (10.89.20.0/24) is --internal: netavark never routes it to
         # the internet, so this permits only the container-to-container path.
         ip saddr 10.89.20.0/24 accept
-        # NOTE: SMTP_RATE_LIMIT used to be expanded here. It is now inside
-        # the egress-proxy block above, because the drop at the end of that
-        # block made this position unreachable. When the proxy is OFF, the
-        # block below still needs it -- see EGRESS_SMTP_FALLBACK.
-${SMTP_RATE_LIMIT_IF_NO_PROXY}
+        # Mail submission is allowed inside the egress-proxy block above, ahead of
+        # its drop. Down here it would never be reached.
 ${EGRESS_FORWARD}
     }
     chain output {
@@ -904,6 +891,13 @@ ${SLUG_BLOCK}
     <FilesMatch "\.ph(p[0-9]?|tml)$">
         Require all denied
     </FilesMatch>
+</DirectoryMatch>
+
+# WordPress unpacks every update into wp-content/upgrade before moving it into
+# place. Nothing there is for a browser, and CVE-2026-119977 (exploited since
+# November 2026) ran code from it while an update was in progress.
+<DirectoryMatch "^/var/www/html/wp-content/(upgrade|upgrade-temp-backup)(/|$)">
+    Require all denied
 </DirectoryMatch>
 
 # Block access to sensitive files that must never be served via HTTP.

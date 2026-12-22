@@ -308,7 +308,7 @@ _running() {
 echo ""
 echo "═══════════════════════════════════════════════════════════"
 echo "  WordPress VM — Validation & Diagnostics"
-echo "  $(date '+%Y-%m-%d %H:%M:%S')   build=${WASP_VERSION:-unknown}   profile=${DEPLOYMENT_PROFILE:-production}"
+echo "  $(date '+%Y-%m-%d %H:%M:%S')   build=${WASP_VERSION:-unknown}"
 # The build line is not cosmetic. Behaviour that an operator interacts with
 # has changed between builds -- most visibly the login slug moving from
 # "/<slug>-login" to the bare "/<slug>" -- and a diagnostic that does not say
@@ -573,6 +573,23 @@ else
   fi
 fi
 
+# MariaDB (10.59). Its image comes from MariaDB's own packages, which Trivy has no
+# advisories for, so nothing else notices an old one. CVE-2026-92262 and
+# CVE-2026-85746: code execution for anyone with a database login. A warning: only
+# WordPress can reach this database, so it takes a hacked site first.
+_mdb=$(podman exec mariadb mariadbd --version 2>/dev/null | sed -n 's/.*Ver \([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' | head -1)
+_mdb_old() { # yes when older than the release that fixed both; "?" for another branch
+  printf '%s\n' "$1" | awk -F. '{ f["10.6"] = 28; f["10.11"] = 19; f["11.4"] = 13; f["11.8"] = 9; f["12.3"] = 3; f["13.0"] = 2
+    k = $1 "." $2; if ($1 > 13 || ($1 == 13 && $2 > 0)) print "no"; else if (!(k in f)) print "?"; else print ($3 + 0 < f[k] ? "yes" : "no") }'
+}
+if [ -n "$_mdb" ]; then
+  case "$(_mdb_old "$_mdb")" in
+    no)  pass "MariaDB ${_mdb} has the fixes for CVE-2026-92262 and CVE-2026-85746" ;;
+    yes) warn "MariaDB ${_mdb} is open to CVE-2026-92262 and CVE-2026-85746" "A hacked site could go on to run code in the database container." "update.sh db    # after a snapshot" ;;
+    *)   warn "MariaDB ${_mdb} is on a branch this check does not know" "" "update.sh check" ;;
+  esac
+fi
+
 # 10.49: the Alpine release. Alpine supports a release's community repository
 # (Podman, crun, netavark, the CrowdSec firewall bouncer) only until the next
 # release, so a VM still on 3.24 after 3.25 gets no fixes for the runtime that
@@ -587,6 +604,25 @@ case "$_alp" in
   '')    : ;;
   *)     warn "Alpine ${_alp} is a release WASP has not tested" "" "wasp-os-upgrade.sh status" ;;
 esac
+
+# 10.59: a kernel update does nothing until the VM restarts, and nothing said so.
+# Alpine removes the old kernel's modules when it installs the new one.
+if [ -d "/lib/modules/$(uname -r)" ]; then
+  pass "The running kernel is the installed one ($(uname -r))"
+else
+  warn "A newer kernel is installed, and the old one is still running ($(uname -r))" \
+       "Its security fixes take effect at the next restart." \
+       "doas reboot    # at a quiet time; the site is down for about a minute"
+fi
+_hsl=/var/lib/wasp-host-scan
+if [ -f "$_hsl/patch.failed" ]; then
+  fail "Alpine's nightly updates are failing" "The kernel, SSH and Podman get no security fixes while this lasts." "wasp-host-scan.sh patch"
+elif [ -r "$_hsl/last" ]; then
+  case "$(sed -n 's/^rc=//p' "$_hsl/last")" in
+    0) pass "Alpine, Podman and the running images: nothing to do at the last check" ;;
+    *) warn "Alpine, Podman and the running images: $(sed -n 's/^result=//p' "$_hsl/last")" "" "wasp-host-scan.sh status" ;;
+  esac
+fi
 
 # session.upload_progress is the documented trigger for 109619 and is on by
 # default. Checked separately from the version because it is the one part a
@@ -1016,22 +1052,36 @@ else
        "update.sh check    # regenerates it"
 fi
 
+# Squid is not optional (10.58). Three things make it a boundary: it runs, the
+# VM was built for it, and the firewall sends WordPress nowhere else.
+if [ "${EGRESS_PROXY:-0}" != "1" ]; then
+  fail "No egress proxy: WordPress can reach any host on the internet" \
+       "This VM was built before 10.58 with the proxy answered 'no'. A compromised plugin can send the database anywhere." \
+       "Build a new VM with this release and import the site: the firewall rules are made by the installer"
+elif [ "$(_running squid)" != "running" ]; then
+  fail "The egress proxy (Squid) is not running" \
+       "WordPress has no way out: updates, licence checks and every API call fail until it is back." \
+       "rc-service squid-container start ; podman logs --tail 30 squid"
+elif ! nft list ruleset 2>/dev/null | grep -qE 'ip saddr 10\.89\.10\.0/24 counter.* drop'; then
+  fail "The firewall does not hold WordPress to the egress proxy" \
+       "Squid runs, but nothing stops a plugin going round it." \
+       "doas nft -c -f /etc/nftables.nft && doas nft -f /etc/nftables.nft ; wasp-egress test"
+else
+  pass "Egress proxy: Squid is running and the firewall holds WordPress to it"
+fi
+
 if [ "${USE_DIGEST_PINNING:-1}" = "1" ]; then
   pinned=0
-  for v in WP_DIGEST DB_DIGEST CS_DIGEST; do
-    eval "d=\${$v}"
+  for v in WP_DIGEST DB_DIGEST CS_DIGEST SQUID_DIGEST; do
+    eval "d=\${$v:-}"
     case "$d" in sha256:*) pinned=$((pinned+1)) ;; esac
   done
-  if [ "$pinned" = "3" ]; then
-    pass "Digest pinning: 3/3 images pinned"
-  elif [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-    fail "Digest pinning: only ${pinned}/3 pinned under production profile" \
-         "Production profile requires all three images pinned to a digest." \
-         "cat /var/log/wp-digest-pinning.log    # shows which lookup failed and why"
+  if [ "$pinned" = "4" ]; then
+    pass "Digest pinning: 4/4 images pinned"
   else
-    warn "Digest pinning: only ${pinned}/3 images pinned" \
-         "The unpinned images run from a mutable tag." \
-         "update.sh digest-check    # re-resolves and re-pins"
+    fail "Digest pinning: only ${pinned}/4 pinned" \
+         "Every image must be pinned to a digest; the others run from a mutable tag." \
+         "update.sh digest-check    # re-resolves and re-pins; /var/log/wp-digest-pinning.log says what failed"
   fi
 
   # Live test of the Skopeo path itself. This is what silently regressed in

@@ -21,8 +21,7 @@ if [ -f /etc/nftables.nft ]; then
       ok "Rules loaded (syntax pre-checked)"
     else
       warn "Ruleset load failed despite passing syntax check — check /etc/nftables.nft"
-      [ "${DEPLOYMENT_PROFILE:-production}" = "production" ] && \
-        block_production "The nftables ruleset passed its syntax check but failed to LOAD, so this VM has no host firewall. Check: doas nft -f /etc/nftables.nft"
+      block_production "The nftables ruleset passed its syntax check but failed to LOAD, so this VM has no host firewall. Check: doas nft -f /etc/nftables.nft"
     fi
     rc-service nftables start 2>/dev/null || true
   else
@@ -42,9 +41,7 @@ if [ -f /etc/nftables.nft ]; then
     # Every other fail-closed control here blocks production. This -- the one
     # whose failure means there is no perimeter -- did not, which was an
     # oversight rather than a decision.
-    if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-      block_production "The nftables ruleset FAILED to load, so this VM has NO host firewall: no L1 packet filter, no admin-IP restriction, and no egress boundary. Everything else that reports 'enabled' is describing rules that are not in the kernel. Inspect /etc/nftables.nft, fix it, then: doas nft -c -f /etc/nftables.nft && doas nft -f /etc/nftables.nft"
-    fi
+    block_production "The nftables ruleset FAILED to load, so this VM has NO host firewall: no L1 packet filter, no admin-IP restriction, and no egress boundary. Everything else that reports 'enabled' is describing rules that are not in the kernel. Inspect /etc/nftables.nft, fix it, then: doas nft -c -f /etc/nftables.nft && doas nft -f /etc/nftables.nft"
   fi
   rm -f /tmp/nft-check.err
 else
@@ -186,30 +183,24 @@ ts "Starting WordPress (pulling ~180 MB)"
 # hardcoded string, because the site-address handling below is conditional.
 WP_CONFIG_EXTRA='define("WP_DEBUG",false);define("DISALLOW_FILE_EDIT",true);define("WP_POST_REVISIONS",10);define("WP_AUTO_UPDATE_CORE","minor");define("WP_MEMORY_LIMIT","256M");define("WP_MAX_MEMORY_LIMIT","512M");define("DISABLE_WP_CRON",true);'
 
-# DISALLOW_FILE_MODS under production, from an external evaluation and it is a
-# fair point. DISALLOW_FILE_EDIT above only removes the theme/plugin CODE
+# DISALLOW_FILE_MODS, from an external evaluation. DISALLOW_FILE_EDIT above only removes the theme/plugin CODE
 # EDITOR; an administrator (or anyone who has taken over an admin session) can
 # still install a plugin from wp-admin, which is a far more direct route to
 # running arbitrary PHP than the editor ever was. DISALLOW_FILE_MODS closes
 # installs, updates and deletes for plugins and themes together.
 #
-# It is deliberately NOT the default for standard/lab installs: it makes the
-# admin UI meaningfully less useful, and someone running this for a personal
-# site should not have that forced on them. Under production -- the profile
-# that already refuses unverified releases and fails closed on Squid -- the
-# trade lands the other way, and plugins are installed deliberately from the
-# console with `wp-plugins.sh install`, which is auditable and logged.
-if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-  WP_CONFIG_EXTRA="${WP_CONFIG_EXTRA}define(\"DISALLOW_FILE_MODS\",true);"
-  # Verified: WP-CLI is NOT affected by this constant (the sole documented
-  # exception is `wp core language install`), so wp-plugins.sh keeps working.
-  # That is precisely the split we want -- blocked in the admin UI where a
-  # hijacked session lives, available from the console path that is logged.
-  # It also happens to make the site immune to CVE-2024-31210, whose advisory
-  # states sites with DISALLOW_FILE_MODS set are not affected.
-  ok "  DISALLOW_FILE_MODS enabled (production): plugin/theme installs and"
-  ok "  updates from wp-admin are blocked. Use: wp-plugins.sh install <slug>"
-fi
+# It makes the admin screens less useful, which is the trade: plugins are
+# installed deliberately from the console with `wp-plugins.sh install`, which is
+# auditable and logged.
+WP_CONFIG_EXTRA="${WP_CONFIG_EXTRA}define(\"DISALLOW_FILE_MODS\",true);"
+# Verified: WP-CLI is NOT affected by this constant (the sole documented
+# exception is `wp core language install`), so wp-plugins.sh keeps working.
+# That is precisely the split we want -- blocked in the admin UI where a
+# hijacked session lives, available from the console path that is logged.
+# It also happens to make the site immune to CVE-2024-31210, whose advisory
+# states sites with DISALLOW_FILE_MODS set are not affected.
+ok "  DISALLOW_FILE_MODS enabled: plugin/theme installs and"
+ok "  updates from wp-admin are blocked. Use: wp-plugins.sh install <slug>"
 
 # ── Proxy configuration for WordPress ────────────────────────────────────────
 # The FIREWALL enforces the egress boundary; this is what makes well-behaved
@@ -220,9 +211,7 @@ fi
 # WP_PROXY_BYPASS_HOSTS keeps loopback and the container networks direct:
 # mariadb, the health checks and wp-cli must not try to reach each other
 # through a web proxy.
-if [ "${EGRESS_PROXY:-0}" = "1" ]; then
-  WP_CONFIG_EXTRA="${WP_CONFIG_EXTRA}"'define("WP_PROXY_HOST","10.89.10.2");define("WP_PROXY_PORT","3128");define("WP_PROXY_BYPASS_HOSTS","localhost,127.0.0.1,10.89.10.0/24,10.89.20.0/24,mariadb");'
-fi
+WP_CONFIG_EXTRA="${WP_CONFIG_EXTRA}"'define("WP_PROXY_HOST","10.89.10.2");define("WP_PROXY_PORT","3128");define("WP_PROXY_BYPASS_HOSTS","localhost,127.0.0.1,10.89.10.0/24,10.89.20.0/24,mariadb");'
 
 if [ -n "${WP_DOMAIN:-}" ]; then
   _WP_URL="${WP_SCHEME:-http}://${WP_DOMAIN}"
@@ -741,7 +730,7 @@ if [ -f "$_WPCFG" ] && [ -n "${WP_CONFIG_EXTRA:-}" ]; then
       ' "$_WPCFG" > "$_tmp" && mv -f "$_tmp" "$_WPCFG"
       chown 33:33 "$_WPCFG" 2>/dev/null || true
       chmod 640 "$_WPCFG" 2>/dev/null || true
-      if grep -q WP_PROXY_HOST "$_WPCFG" 2>/dev/null || [ "${EGRESS_PROXY:-0}" != "1" ]; then
+      if grep -q WP_PROXY_HOST "$_WPCFG" 2>/dev/null; then
         ok "  wp-config.php repaired (backup at ${_WPCFG_BAK}, outside the web root)"
         podman restart wordpress >/dev/null 2>&1 || true
       else
@@ -974,9 +963,7 @@ if [ "${GEOIP_ENABLED:-0}" = "1" ] && [ -n "${MAXMIND_ACCOUNT_ID}" ] && [ -n "${
     # failed production install, not a warning. Country filtering silently
     # inactive means every request is being allowed through -- precisely the
     # false sense of protection this profile exists to prevent.
-    if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-      err "GeoIP country filtering was requested but is not active, and the WordPress container may be unhealthy. Refusing to finish under DEPLOYMENT_PROFILE=production. See /var/log/wp-geoip.log and 'podman logs wordpress'. Re-run under standard if an install without country filtering is acceptable."
-    fi
+    err "GeoIP country filtering was requested but is not active, and the WordPress container may be unhealthy. Refusing to finish. See /var/log/wp-geoip.log and 'podman logs wordpress', or run the installer again without country filtering."
   fi
 elif [ "${GEOIP_ENABLED:-0}" = "1" ]; then
   warn "GeoIP was enabled but MaxMind credentials are missing — skipping GeoIP setup"

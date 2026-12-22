@@ -3,77 +3,21 @@
 # update.sh — WordPress VM update utility
 # Usage: update.sh [check|status|os|wp [VER] [--candidate-production-login]|db [VER]|crowdsec [VER]|digest-check|all|trivy|candidate-sweep]
 #
-# INTEGRATION NOTES (read before dropping this in):
-#  - Rootful only. No ROOTLESS_MODE, no PRUN dispatch wrapper — every call is
-#    a plain `podman ...`. If your install script still writes ROOTLESS_MODE
-#    into /etc/wp-install/vars.sh that's harmless; it's just never read here.
-#  - Assumes container names wordpress / mariadb / crowdsec, and the
-#    network-segmented layout from the v7-6/v7-6c line: wp-front (public,
-#    WordPress's egress + published port) and wp-db (--internal,
-#    WordPress+MariaDB only). MariaDB is addressed purely by DNS name
-#    ("mariadb", via aardvark-dns + an explicit --network-alias on wp-db)
-#    rather than a fixed IP baked into WordPress — v7-11 removed the old
-#    --add-host "mariadb:10.89.20.2" entries that used to shadow this (see
-#    that patch note for why a static entry was actively wrong, not just
-#    redundant, and why removing it doesn't touch wp-db's own isolation).
-#    If your main script still uses a single flat wp-net, wp-front/wp-db
-#    is the only naming assumption left to adjust to match.
-#  - Reads /etc/wp-install/vars.sh for USE_DIGEST_PINNING and GEOIP_ENABLED
-#    (same file your installer already writes) and reads/writes a new
-#    /etc/wp-install/pinned.env for per-component pinned tag+digest — see
-#    the PINNED STATE note below. Pair this file with the companion
-#    installer-side snippet (digest-pinning + Skopeo block) so pinned.env
-#    exists from first boot; if it doesn't exist yet, this script bootstraps
-#    it from whatever's currently running the first time it's invoked.
-#  - Container-recreation commands (the actual `podman run ...` blocks in
-#    do_wp_update/do_db_update/do_cs_update) mirror the flags your install
-#    script should already be using to create these containers the first
-#    time (caps, mounts, env-file, etc.). If your install script customizes
-#    any of that, mirror the same customization here or the recreated
-#    container will drift from the original.
-#  - `update.sh wp` validates a freshly pulled WordPress image on a
-#    throwaway "wordpress-candidate" container bound to 127.0.0.1:18080
-#    (WP_CANDIDATE_PORT, defined below) — using the same wp-health-check.sh
-#    depth as every other health-check site in this script — before it
-#    ever touches the production container on :80. Production is only
-#    renamed and stopped once that candidate passes. Needs 127.0.0.1:18080
-#    free on the VM; change WP_CANDIDATE_PORT if that's already in use for
-#    something else.
+# - Container names wordpress / mariadb / crowdsec / squid. Two networks: wp-front
+#   (WordPress's way out and its published port) and wp-db (--internal). MariaDB
+#   is addressed by name ("mariadb"), never by a fixed address.
+# - /etc/wp-install/pinned.env holds the pinned tag and digest per component and
+#   is the only source of truth; without it, it is rebuilt from what is running.
+#   See the PINNED STATE note below.
+# - Skopeo asks the registry for a digest (a few KB). `podman pull` runs only for
+#   a digest about to be used, always as repo@sha256:digest.
+# - The `podman run` flags in do_db_update, do_cs_update and do_squid_update
+#   mirror the installer's: change both or the recreated container drifts.
+# - `wp` checks the new image on "wordpress-candidate" at 127.0.0.1:18080
+#   (WP_CANDIDATE_PORT) before production is touched.
+# - Bare `update.sh`, `check` and `status` only read. `all` asks per component.
 #
-# WHAT CHANGED FROM THE PRE-SKOPEO VERSION OF THIS SCRIPT:
-#  - `digest-check` (and therefore a bare `update.sh`/`update.sh check`)
-#    used to `podman pull` WordPress, MariaDB, AND CrowdSec on every single
-#    invocation just to see whether the registry had republished anything
-#    under the same tag — 500 MB-1 GB+ downloaded to answer "did anything
-#    change?", every time, even when the answer was no. Skopeo's
-#    `inspect docker://ref` asks the registry's manifest endpoint directly
-#    (a few KB, no layer data) and reports the digest currently published
-#    for a tag without pulling anything. Every digest check below tries
-#    Skopeo first; a `podman pull` only happens once a digest is actually
-#    going to be used — because it's new, or because Skopeo itself failed,
-#    in which case this falls back to pulling by tag and asking Podman what
-#    it resolved (the old method — still correct, just back to the old
-#    bandwidth cost for that one check).
-#  - The old version derived "what tag/digest is currently pinned" by
-#    sed-parsing it back out of the running container's own
-#    `{{.Config.Image}}` string, which only worked because a pinned
-#    reference still had a visible tag in it (`repo:tag@sha256:digest`) —
-#    itself dependent on a runtime test of whether this Podman accepted a
-#    combined tag+digest reference at all. Every pull below is now a plain
-#    `repo@sha256:digest` (no tag, no ambiguity, no version-dependent
-#    combined-reference test needed), and the tag is tracked explicitly in
-#    /etc/wp-install/pinned.env instead of being re-derived from a string
-#    that may no longer contain it.
-#  - A bare `update.sh` / `update.sh check` / `update.sh status` is now
-#    READ-ONLY: it reports what's running, what's pinned, and whether the
-#    registry has anything newer (Skopeo only — no pulls, no prompts).
-#    `update.sh all` is the explicit "update everything" command (unchanged
-#    otherwise — each component still asks before touching anything).
-#    `update.sh digest-check` still exists as a shortcut for "refresh
-#    wp/db/crowdsec if the registry has anything newer, skip the OS package
-#    prompt" — it now shares the same Skopeo-first check the wp/db/crowdsec
-#    update paths use directly, instead of a separate implementation that
-#    used to re-pull everything just to compare.
+# How it came to work this way: docs/design-notes.md.
 # =============================================================================
 set -e
 
@@ -817,19 +761,11 @@ trivy_exception() {
 scan_image() {
   local img="$1" rc
   if ! command -v trivy >/dev/null 2>&1; then
-    # v8 production fail-closed toggle: standard profile skips the scan and
-    # proceeds (availability first); production refuses to update at all
-    # without a working scanner, rather than apply an image whose security
-    # state is unknown.
-    if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-      echo "  ✗  Trivy is not available, and DEPLOYMENT_PROFILE=production requires a" >&2
-      echo "     completed vulnerability scan before any image is applied. Refusing to" >&2
-      echo "     update. Install Trivy (apk add trivy, or see setup_trivy) and retry," >&2
-      echo "     or re-run under DEPLOYMENT_PROFILE=standard for a lab install." >&2
-      return 1
-    fi
-    echo "  ⚠  Trivy not available — skipping vulnerability scan"
-    return 0
+    # Never apply an image whose security state is unknown.
+    echo "  ✗  Trivy is not available, and an image is only applied after a completed" >&2
+    echo "     vulnerability scan. Refusing to update. Install Trivy (apk add trivy," >&2
+    echo "     or see setup_trivy) and retry." >&2
+    return 1
   fi
   echo "  → Scanning ${img} for HIGH/CRITICAL vulnerabilities (cache: ${TRIVY_CACHE_DIR})..."
   # BUG FIX (v7-13, ChatGPT Finding 14 in the audit): the old scan used
@@ -960,21 +896,11 @@ scan_image() {
         sed 's/^/       /' "${_trivy_err}" >&2 || true
       fi
       rm -f "${_trivy_err}"
-      # v8 production fail-closed toggle: in production an incomplete scan is
-      # not an operator judgement call — the update is refused. Standard
-      # profile keeps the prompt so a lab install isn't blocked by a scanner
-      # outage.
-      if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-        echo "  ✗  DEPLOYMENT_PROFILE=production requires a COMPLETED scan. Refusing to" >&2
-        echo "     update on an unknown security state. Investigate the scanner failure" >&2
-        echo "     above and retry." >&2
-        return 1
-      fi
-      ask_yn "  Proceed with update WITHOUT a completed scan? (not recommended)" || {
-        echo "  Update aborted. Investigate the scanner failure and retry."
-        return 1
-      }
-      return 0
+      # An incomplete scan is not an operator judgement call.
+      echo "  ✗  An image is only applied after a COMPLETED scan. Refusing to update on" >&2
+      echo "     an unknown security state. Investigate the scanner failure above and" >&2
+      echo "     retry." >&2
+      return 1
       ;;
   esac
 }

@@ -179,12 +179,12 @@ fi
 # that is silently wrong is worse than one that carries less information.
 #
 # If a build stamp is wanted again later, generate it rather than typing it.
-WASP_RELEASE="10.57"
-WASP_VERSION="10.57"
+WASP_RELEASE="10.59"
+WASP_VERSION="10.59"
 # One line, this release only (10.45): validate-wordpress.sh prints it under
 # its header, and it used to carry every release back to 10.12. CHANGELOG.md
 # holds the history.
-WASP_VERSION_NOTE="10.57: an update candidate sees a filtered view of the database: no password hashes, sessions, form entries or orders; critical files proven kept out through every import format"
+WASP_VERSION_NOTE="10.59: Alpine, the kernel and Podman checked daily; protections for the autumn 2026 kernel, SSH and WordPress flaws; more malware found; a manual"
 
 # Persist a durable record that this install skipped signature verification.
 # validate-wordpress.sh and wasp-testreport.sh surface it, so an unverified
@@ -295,21 +295,12 @@ verify_release() {
   # bouncer, sysctls, GeoIP — and signature checking is the one that was
   # inconsistent.
   #
-  # production : unverifiable is FATAL.
-  # standard   : warn and continue, which is right for a lab VM and stated as
-  #              such rather than presented as verified.
-  # WASP_REQUIRE_SIGNATURE=1 still forces fatal regardless, for anyone
-  # scripting installs outside the profile mechanism.
-  # DEPLOYMENT_PROFILE is deliberately NOT consulted here: it does not exist
-  # yet at this point in the run. Only an explicit environment variable can
-  # tighten this further than the default refusal below.
+  # Unverifiable is refused. WASP_REQUIRE_SIGNATURE=1 closes the development
+  # escape below as well, for anyone scripting installs.
   _sig_required=0
   [[ "${WASP_REQUIRE_SIGNATURE:-0}" == "1" ]] && _sig_required=1
 
-  # NOTE ON ORDERING: this runs during the self-bootstrap, before lib/01 asks
-  # for the deployment profile — so keying the decision off DEPLOYMENT_PROFILE
-  # would never fire. Verification has to happen before anything is sourced,
-  # which is exactly why it cannot consult an answer collected later.
+  # Verification has to happen before anything is sourced.
   #
   # So the default is REFUSE, and proceeding requires typing a word. A warning
   # that scrolls past is not a decision; a prompt that will not accept Enter
@@ -333,12 +324,8 @@ verify_release() {
     # A certified production install must not proceed unverified by ANY path.
     # An MSP that ships client sites cannot have "signature check failed, but
     # someone set a bypass variable" as a reachable outcome -- the whole point
-    # of signing is defeated if a flag skips it. So under
-    # DEPLOYMENT_PROFILE=production, neither the noninteractive
-    # WASP_ACCEPT_UNVERIFIED escape nor the interactive UNVERIFIED prompt is
-    # available; the only fix is a correctly signed build.
-    # There is no "standard" profile to fall back to any more -- one profile
-    # means one set of guarantees. The only escape is an env var, deliberately:
+    # of signing is defeated if a flag skips it. The only fix is a correctly
+    # signed build. The one escape is an env var, deliberately:
     # nobody sets an environment variable by accident at the end of a long day,
     # whereas an interactive prompt gets answered wrong routinely.
     #
@@ -591,8 +578,7 @@ contract_preflight() {
     [[ "$kf" == "~/"* ]] && kf="${HOME}/${kf#\~/}"
     if [[ ! -f "$kf" ]]; then
       # Silently loading nothing is the bad outcome: with no key the install
-      # falls back to password auth, or under production stops to ask — either
-      # way the preset did not do what the runbook says it does.
+      # stops to ask, so the preset did not do what the runbook says it does.
       echo "FATAL: WASP_SSH_KEY_FILE='${WASP_SSH_KEY_FILE}' does not exist." >&2
       echo "  No keys would be loaded, and the install would fall back to a" >&2
       echo "  password or stop to ask — so a scripted run would not be doing" >&2

@@ -88,6 +88,15 @@ WASP pulls these; it does not redistribute them.
 Installed by slug from the WordPress.org directory, never from a URL or ZIP.
 Maintained by WordPress core contributors.
 
+### Malware rules shipped with WASP
+
+| File | Upstream | Author | Licence |
+|---|---|---|---|
+| `payload/malware/signature-base-php.yar` | https://github.com/Neo23x0/signature-base (`yara/gen_webshells.yar`, commit a64d708) | Arnim Rupp, https://github.com/ruppde | Detection Rule License 1.1, text in `payload/malware/signature-base-LICENSE.md` |
+
+The PHP rules only, as their author wrote them. Findings name the author, as the
+licence asks. Everything else in `payload/malware/` is WASP's own.
+
 ---
 
 ## Data feeds and services
@@ -118,3 +127,9 @@ and `test/` is original work, MIT-licensed, © 2026 IronVeil Systems.
 The value here is not the code — it is the accumulated record of what actually
 breaks, written down. See `CHANGELOG.md`, which is deliberately a post-mortem
 log rather than a feature list.
+
+## Fonts
+
+The diagrams and the PDF manual carry small subsets of **Chakra Petch**, **Space
+Grotesk** and **IBM Plex Mono**, each under the SIL Open Font License 1.1. Copyright and
+licence: `docs/assets/fonts/OFL.txt`.

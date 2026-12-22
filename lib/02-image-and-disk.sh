@@ -25,8 +25,8 @@ esac
 # that image for x86_64 after 3.24.1, so the image is now built here, by the
 # vendored alpine-make-vm-image (lib/vendor/README.md), at the VM's full disk
 # size. Every package is verified against Alpine's signing keys as it is
-# installed, which is stronger than a hash from the same server, and holds
-# under either deployment profile; a package that fails it stops the build.
+# installed, which is stronger than a hash from the same server; a
+# package that fails it stops the build.
 WORK_IMG="/tmp/wp-vm-${VMID}-alpine.qcow2"
 _IMG_LOG=$(mktemp "${TMPDIR:-/tmp}/wasp-image-build.XXXXXX")
 msg_info "Building the Alpine ${ALPINE_MINOR} disk image (${DISK}) from Alpine's signed packages…"

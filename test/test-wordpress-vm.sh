@@ -96,7 +96,7 @@ CLEANUP_REQUIRED=0    # set to 1 once a provision may have created the VM
 CLEANUP_RUNNING=0     # guards teardown against re-entry from the EXIT trap
 STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
 # v2 (ChatGPT harness finding 23): environment/build metadata for the JSON report.
-META_PROFILE=""; META_WP=""; META_DB=""; META_CS=""; META_ALPINE=""; META_PODMAN=""
+META_WP=""; META_DB=""; META_CS=""; META_ALPINE=""; META_PODMAN=""
 CLEANUP_REQUIRED=0    # set to 1 once a provision may have created the VM
 CLEANUP_RUNNING=0     # guards teardown against re-entry from the EXIT trap
 
@@ -192,7 +192,7 @@ CHANGE-ME-ADMIN-PW
 
 
 # Depending on options chosen above and on this script version, there may be a
-# few more prompts (admin-IP CIDR, MaxMind GeoIP keys, deployment profile). Add
+# few more prompts (admin-IP CIDR, MaxMind GeoIP keys). Add
 # their answers here in order, or leave the VM's defaults by adding blank lines.
 # Run once interactively first to learn the exact remaining sequence.
 TMPL
@@ -513,33 +513,23 @@ run_suite() {
         _fail "version discovery reported the WordPress line" "no WordPress line and no unreachable notice — out: $(_first "$VM_OUT")" ;;
     esac
   fi
-  # Fail-closed firewall toggle: the dependency must match the deployment profile.
+  # Fail closed: the database must need the firewall.
   # v2 (ChatGPT harness finding 7): inspect the OpenRC depend() block specifically
   # — not any line or comment — and require the expected directive as a real
   # need/use token AND the wrong one to be absent, so a phrase in a comment or
   # both directives appearing can't pass it.
-  vm_exec '. /etc/wp-install/vars.sh 2>/dev/null; echo "${DEPLOYMENT_PROFILE:-standard}"'
-  local profile; profile=$(printf '%s' "$VM_OUT" | tr -d '[:space:]'); profile=${profile:-standard}
   # Extract just the depend() function body from the init script.
   vm_exec "awk '/^depend\\(\\)/{f=1} f{print} f&&/}/{exit}' /etc/init.d/mariadb-container"
   local _dep="$VM_OUT" _dep_rc="$VM_RC"
   if [ "$_dep_rc" != "0" ] || [ -z "$_dep" ]; then
     _fail "mariadb-container has a depend() block" "could not read depend() (rc=${_dep_rc})"
-  elif [ "$profile" = "production" ]; then
-    case "$_dep" in
-      *"need nftables"*) case "$_dep" in
-                           *"use nftables"*) _fail "production firewall dependency is exactly 'need nftables'" "depend() also contains 'use nftables'" ;;
-                           *) _pass "production firewall dependency is fail-closed ('need nftables')" "" ;;
-                         esac ;;
-      *) _fail "production firewall dependency is fail-closed ('need nftables')" "depend() has no 'need nftables': $(_first "$_dep")" ;;
-    esac
   else
     case "$_dep" in
-      *"use nftables"*) case "$_dep" in
-                          *"need nftables"*) _fail "standard firewall dependency is exactly 'use nftables'" "depend() also contains 'need nftables'" ;;
-                          *) _pass "standard firewall dependency is 'use nftables'" "" ;;
-                        esac ;;
-      *) _fail "standard firewall dependency is 'use nftables'" "depend() has no 'use nftables': $(_first "$_dep")" ;;
+      *"need nftables"*) case "$_dep" in
+                           *"use nftables"*) _fail "firewall dependency is exactly 'need nftables'" "depend() also contains 'use nftables'" ;;
+                           *) _pass "firewall dependency is fail-closed ('need nftables')" "" ;;
+                         esac ;;
+      *) _fail "firewall dependency is fail-closed ('need nftables')" "depend() has no 'need nftables': $(_first "$_dep")" ;;
     esac
   fi
 
@@ -798,8 +788,6 @@ trap 'exit 129' HUP
 # ── JSON output ──────────────────────────────────────────────────────────────
 # v2 (ChatGPT harness finding 23): gather build/environment metadata from the VM.
 collect_metadata() {
-  vm_exec '. /etc/wp-install/vars.sh 2>/dev/null; printf "%s" "${DEPLOYMENT_PROFILE:-standard}"'
-  META_PROFILE=$(printf '%s' "$VM_OUT" | tr -d '[:space:]')
   vm_exec '. /etc/wp-install/pinned.env 2>/dev/null; printf "%s" "${WP_DIGEST:-}"'; META_WP=$(printf '%s' "$VM_OUT" | tr -d '[:space:]')
   vm_exec '. /etc/wp-install/pinned.env 2>/dev/null; printf "%s" "${DB_DIGEST:-}"'; META_DB=$(printf '%s' "$VM_OUT" | tr -d '[:space:]')
   vm_exec '. /etc/wp-install/pinned.env 2>/dev/null; printf "%s" "${CS_DIGEST:-}"'; META_CS=$(printf '%s' "$VM_OUT" | tr -d '[:space:]')
@@ -855,7 +843,6 @@ write_json() {
     printf '    "started_at": %s,\n'         "$(_jstr "$STARTED_AT")"
     printf '    "completed_at": %s,\n'       "$(_jstr "$completed")"
     printf '    "vmid": %s,\n'               "$(_jstr "$VMID")"
-    printf '    "deployment_profile": %s,\n' "$(_jstr "${META_PROFILE:-unknown}")"
     printf '    "provisioned": %s,\n'        "$([ "$PROVISION" = 1 ] && echo true || echo false)"
     printf '    "destructive": %s,\n'        "$([ "$DESTRUCTIVE" = 1 ] && echo true || echo false)"
     printf '    "ssh_test": %s,\n'           "$([ -n "$SSH_HOST" ] && echo true || echo false)"

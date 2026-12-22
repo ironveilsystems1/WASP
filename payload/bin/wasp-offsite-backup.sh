@@ -8,6 +8,7 @@
 #   wasp-offsite-backup.sh test          prove the destination works, end to end
 #   wasp-offsite-backup.sh prune         apply remote retention
 #   wasp-offsite-backup.sh status        configuration summary
+#   wasp-offsite-backup.sh set-key <age1...>  encrypt to a new public key
 #   wasp-offsite-backup.sh hypervisor "<where>"   offsite copies are made by
 #                                        the hypervisor, not this VM (| off)
 #   wasp-offsite-backup.sh proxmox       backed up by Proxmox (PBS or vzdump):
@@ -79,7 +80,7 @@ fi
 # install-time record. To avoid the same hour happening twice, a mismatch is
 # now DETECTED and reported rather than silently ignored -- and
 # `set-destination` exists so nobody has to hand-edit either file.
-CONF=/etc/wp-install/offsite.conf
+CONF="${WASP_OFFSITE_CONF:-/etc/wp-install/offsite.conf}"   # WASP_OFFSITE_CONF: tests
 # 10.28: a fleet whose VMs are backed up off-host by the hypervisor (Proxmox
 # Backup Server, a vzdump job to other storage) has its offsite copies. This
 # VM pushing nothing was reported as a FAILED off-VM copy after every backup,
@@ -118,6 +119,23 @@ OFFSITE_RETAIN="${OFFSITE_RETAIN:-14}"
 # wasp-selftest.sh to prove a restore actually works. Encrypting the copy that
 # leaves your control while keeping the one that does not is the split that
 # preserves both properties.
+# Can THIS VM encrypt to that key? (10.59) age 1.4, December 2026, makes
+# post-quantum keys (age1pq1..., about 2,000 characters) unless told not to, and
+# an age older than 1.3 cannot use one. Found out when the key is given, not at
+# 02:00 by a backup that refuses to leave.
+_age_try() { # key
+  command -v age >/dev/null 2>&1 || apk add --no-cache age >/dev/null 2>&1 || true
+  command -v age >/dev/null 2>&1 || { _bad "'age' is not installed and could not be: doas apk add age"; return 1; }
+  if printf 'test' | age -r "$1" -o /dev/null 2>"$_ERRF"; then return 0; fi
+  case "$1" in
+    age1pq1*) _bad "This VM's age ($(age --version 2>/dev/null)) cannot use a post-quantum key. It needs 1.3 or newer."
+              _note "Move the VM to the current Alpine release:  doas wasp-os-upgrade.sh check"
+              _note "Or make an ordinary key for now:            age-keygen -pq=false -o wasp-backup-key.txt" ;;
+    *)        _bad "age refused that key: $(head -c 160 "$_ERRF")" ;;
+  esac
+  return 1
+}
+
 _encrypt_for_upload() {
   _src="$1"
   [ -n "$AGE_RECIPIENT" ] || { printf '%s' "$_src"; return 0; }
@@ -442,7 +460,7 @@ do_init() {
   echo "  ── Encryption ───────────────────────────────────────────────────"
   if [ -n "${AGE_RECIPIENT:-}" ]; then
     echo "  Already configured for: ${AGE_RECIPIENT}"
-    echo "  Re-running would orphan every backup already encrypted to the old key."
+    echo "  Kept. To change it:  wasp-offsite-backup.sh set-key <age1...>"
   else
     echo "  This VM must NOT hold the private key. That is the whole property:"
     echo "  holding only the public half means an attacker with root here can"
@@ -450,8 +468,7 @@ do_init() {
     echo "  and not the ones already stored."
     echo ""
     echo "  Generate the keypair on YOUR machine and paste the PUBLIC line here."
-    echo "  Platform-by-platform instructions are in the README under"
-    echo "  \"Off-VM Backup -> Creating the encryption key\"."
+    echo "  How, on Linux, macOS and Windows: the manual, chapter 12."
     echo ""
     echo "    age-keygen -o wasp-backup-key.txt"
     echo ""
@@ -473,8 +490,9 @@ do_init() {
           continue ;;
       esac
       if printf '%s' "$_pk" | grep -qE '^age1[0-9a-z]{50,}$'; then
+        _age_try "$_pk" || continue
         AGE_RECIPIENT="$_pk"
-        echo "  ✔ Backups will be encrypted to ${_pk}"
+        echo "  ✔ Backups will be encrypted to $(printf '%s' "$_pk" | cut -c1-24)…"
         echo "    Verify you can DECRYPT with the matching private key before"
         echo "    relying on this:  wasp-offsite-backup.sh restore --file <name> --to-file /tmp/t.sql.gz"
         break
@@ -840,6 +858,28 @@ case "${1:-status}" in
     fi ;;
 
   init|setup) do_init ;;
+  set-key)
+    # Until 10.59 the documentation said to run init again, which kept the old key.
+    [ -r "$CONF" ] || { _bad "Off-VM backup is not set up: wasp-offsite-backup.sh init"; exit 1; }
+    _nk="${2:-}"
+    case "$_nk" in
+      '') echo "Usage: wasp-offsite-backup.sh set-key <age1... public key>"; exit 1 ;;
+      AGE-SECRET-KEY*) _bad "That is a PRIVATE key, and it has now been typed on this VM: make a new pair, and use the line that starts age1."; exit 1 ;;
+    esac
+    printf '%s' "$_nk" | grep -qE '^age1[0-9a-z]{50,}$' || { _bad "Doesn't look like an age public key (expected age1...)."; exit 1; }
+    [ "$_nk" != "${AGE_RECIPIENT:-}" ] || { _ok "That is already the key."; exit 0; }
+    _age_try "$_nk" || exit 1
+    echo ""
+    [ -z "${AGE_RECIPIENT:-}" ] || {
+      _note "From now on backups are encrypted to the new key. Those already stored"
+      _note "still need the OLD private key: keep it until the last of them is gone."; }
+    printf "  Do you have the new PRIVATE key stored safely, and not on this VM? [y/N] : "; read -r _yn
+    case "$_yn" in y|Y|yes) ;; *) echo "  Nothing changed."; exit 0 ;; esac
+    cp -p "$CONF" "$CONF.prev" || exit 1
+    _tc=$(mktemp "$CONF.XXXXXX") || exit 1; chmod 600 "$_tc"
+    grep -v '^OFFSITE_AGE_RECIPIENT=' "$CONF" > "$_tc"; printf 'OFFSITE_AGE_RECIPIENT=%s\n' "$_nk" >> "$_tc"
+    mv "$_tc" "$CONF" && _ok "New key in use from the next backup (the old settings: ${CONF}.prev)"
+    _note "Prove it now:  doas wp-db-backup.sh   then   doas wasp-offsite-backup.sh remote-restore-drill" ;;
   mode)
     # For the other tools: how this VM's backups leave it.
     if _configured; then echo "$OFFSITE_METHOD"
@@ -1529,5 +1569,5 @@ case "${1:-status}" in
     echo "  The private key belongs somewhere that is neither this VM nor the"
     echo "  storage bucket. Both are things an attacker may already hold." ;;
 
-  *) sed -n '4,12p' "$0" ;;
+  *) sed -n '4,20p' "$0" ;;
 esac

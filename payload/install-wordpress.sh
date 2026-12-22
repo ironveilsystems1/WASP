@@ -15,24 +15,12 @@ exec >> "$LOG" 2>&1
 ts()   { echo; echo "=== [$(date '+%H:%M:%S')] $* ==="; }
 ok()   { echo "  ✔  $*"; }
 warn() { echo "  ⚠  $*"; }
-# FORENSIC FIX (found during independent review, not in the uploaded audit):
-# stage 02's DEPLOYMENT_PROFILE=production digest-pinning gate calls
-# `msg_error`, which is a HOST-side function (defined in lib/00-preflight.sh)
-# that was never in scope here — install-wordpress.sh runs as its own
-# process on the VM, inheriting none of the host script's shell functions.
-# Confirmed empirically: under `set -e`, the resulting "command not found"
-# (exit 127) still aborts the install, so this was never a silent
-# fail-open — but the operator got a bare "msg_error: not found" instead of
-# the detailed, actionable message the code was written to show them,
-# exactly when a production install is failing for a reason they need to
-# understand. err() gives every VM-side stage a real fail-closed helper
-# instead of leaning on an undefined-command crash to (accidentally) get
-# the right exit behavior.
+# A fail-closed exit for the VM side: the host's msg_error does not exist here.
 err()  { echo "  ✗  $*" >&2; exit 1; }
 
 # ── Deferred production blockers ─────────────────────────────────────────────
-# LEARNED FROM A REAL INSTALL. A fail-closed control (Squid not starting under
-# DEPLOYMENT_PROFILE=production) called err() in the MIDDLE of stage 09. The
+# LEARNED FROM A REAL INSTALL. A fail-closed control (Squid not starting)
+# called err() in the MIDDLE of stage 09. The
 # install stopped there, so CrowdSec never started, backups were never
 # installed, and stage 10 -- which carries validate-wordpress.sh,
 # wp-hardening.sh and wp-malware-scan.sh -- never ran at all. The operator was
@@ -121,7 +109,7 @@ block_production() {
 #     plugin/theme editor if an administrator is phished into clicking a
 #     crafted link. That is precisely the surface this platform is built to
 #     protect, so shipping 7.0.2 was not acceptable. (The custom login slug,
-#     the wp-admin IP restriction and DISALLOW_FILE_MODS under production all
+#     the wp-admin IP restriction and DISALLOW_FILE_MODS all
 #     reduce the exposure, but none of them is the fix; the fix is 7.0.3.)
 #
 #     Context worth knowing: the PREVIOUS chain (CVE-2026-60137 /

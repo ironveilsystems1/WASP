@@ -40,27 +40,17 @@
  * sha1(password), after compression. package.json and multisite.json are always
  * plain.
  *
- * SOURCES, BECAUSE THIS IS NOT FROM THE PLUGIN'S CURRENT CODE
+ * Pieced together from two open implementations and the plugin's 4.5 source, not
+ * its current code, and never run against a real 7.x export: a surprise is
+ * refused. So is bzip2 (the wp-cli image cannot read it).
  *
- * wordpress.org was unreachable when this was written. The old header layout
- * comes from the plugin's own 4.5 source. The 7.x layout, the end block, the
- * chunking and the encryption come from two independent open implementations
- * that agree (turbopress-de/wpress, tonystechofficial/wpress-restore), plus
- * ServMask's published description of the CRC32 change. None of it has been run
- * against a real 7.x export. A format surprise fails closed here, as a refusal.
+ * A CRC is not a security control: anyone who edits an archive can recompute it.
+ * The hostile-input checks below are what stand against a crafted one.
  *
- * bzip2 is refused: the wp-cli image has no bz2 extension.
+ * scan walks the whole archive before extract writes a byte, so a hostile member
+ * at the end refuses the import before the first file exists.
  *
- * A CRC IS NOT A SECURITY CONTROL
- *
- * Anyone who can edit an archive can recompute it. It catches a truncated upload
- * and a damaged transfer, which is what it is for. The hostile-input checks below
- * are what stand against a crafted archive, and they do not rely on it.
- *
- * WHY scan WALKS THE WHOLE ARCHIVE BEFORE extract WRITES A BYTE
- *
- * A hostile member at the end of the archive has to refuse the import before the
- * first member exists on disk. So every extract is a full walk, then a write.
+ * Sources and reasons: docs/design-notes.md.
  */
 
 declare(strict_types=1);

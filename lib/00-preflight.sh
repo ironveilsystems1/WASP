@@ -424,6 +424,21 @@ command -v qm        &>/dev/null || msg_error "'qm' not found."
 command -v qemu-nbd  &>/dev/null || msg_error "'qemu-nbd' not found — apt install qemu-utils"
 command -v qemu-img  &>/dev/null || msg_error "'qemu-img' not found — apt install qemu-utils"
 command -v openssl   &>/dev/null || msg_error "'openssl' not found."
+
+# The host's own kernel (10.59). CVE-2026-98432 is remote code execution through
+# any open TCP port, and nothing inside a VM can patch what is under it. Proxmox
+# fixed it in 7.0.14-25-pve; the 6.x kernels of Proxmox VE 8 get no fix. A
+# warning: the operator plans the host's restart, not this installer.
+_host_kernel_open() { # yes when a Proxmox kernel is older than the fixed one
+  case "$1" in *-pve) ;; *) echo no; return ;; esac
+  printf '%s\n' "$1" | awk -F'[.-]' '{ v = $1 * 1e9 + $2 * 1e6 + $3 * 1e3 + $4; print (v < 7000014025 ? "yes" : "no") }'
+}
+if [[ "$(_host_kernel_open "$(uname -r)")" == yes ]]; then
+  msg_warn "This Proxmox host runs kernel $(uname -r), open to CVE-2026-98432:"
+  msg_warn "  remote code execution through any TCP port it listens on (8006, 22)."
+  msg_warn "  Fixed in 7.0.14-25-pve. Update the host, then restart it. Proxmox VE 8"
+  msg_warn "  has no fixed kernel: move to 9. Until then keep the host off open networks."
+fi
 # The image builder (lib/vendor/alpine-make-vm-image) also needs these. All
 # are on a stock Proxmox host; a missing one is named here rather than ten
 # lines into a half-built image.

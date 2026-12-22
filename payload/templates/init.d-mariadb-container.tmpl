@@ -16,11 +16,9 @@ depend() {
   # container services after nftables makes the sequence deterministic:
   # firewall first, then containers, then netavark lays its table on top
   # and nothing flushes it afterward.
-  # v8: the nftables dependency below is "use" under the standard profile
-  # (soft — availability first) and "need" under production (hard — the
-  # stack stays down rather than run unprotected if the firewall fails).
+  # "need": the stack stays down rather than run without its firewall.
   after sysfs qemu-guest-agent nftables
-  __NFT_SVC_DEP__
+  need nftables
 }
 
 start() {

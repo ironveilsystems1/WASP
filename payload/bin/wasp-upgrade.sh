@@ -740,6 +740,8 @@ rollback)
     sed 's/^/       /' "${_bk%.tar.gz}.egress"
     _note "Remove one if it is not wanted:  doas wasp-egress.sh deny <domain>"
   fi
+  _note "Protections the upgrade added to the firewall, the kernel's settings and Apache stay:"
+  _note "going back a version should not open them. Each file it edited has a copy beside it."
   BACKUP="$_bk"; REL_VER="${_from:-previous}"; _WHAT=rollback
   _after_checks || exit 1
   exit 0 ;;

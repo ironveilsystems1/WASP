@@ -671,11 +671,18 @@ if [[ "$_ssh_key_count" -eq 0 ]]; then
   echo "  A path loads every key in the file."
   while :; do
     if [[ "$_ssh_key_count" -eq 0 ]]; then
-      read -rp "  Key or file path (blank = use a password instead) : " _kin
+      read -rp "  Key or file path (at least one is needed) : " _kin
     else
       read -rp "  Another key or path (blank = done, 'del N' removes one) : " _kin
     fi
-    [[ -z "$_kin" ]] && break
+    if [[ -z "$_kin" ]]; then
+      [[ "$_ssh_key_count" -gt 0 ]] && break
+      # 10.59: this used to accept a blank, ask for a password, and then demand a
+      # key after all. SSH on a WASP VM is key-only, so it says so here.
+      msg_warn "  SSH on a WASP VM is key-only. To make a key, on your own computer:"
+      msg_warn "      ssh-keygen -t ed25519      then paste the line in ~/.ssh/id_ed25519.pub"
+      continue
+    fi
     # 'del N' rather than making a mistake permanent. Without it the only way
     # to drop a mistyped-comment key is to abandon the install and start the
     # whole questionnaire again.
@@ -2396,109 +2403,81 @@ done
 unset _gov_default
 
 # ── Egress proxy (Squid) ─────────────────────────────────────────────────────
+# Not a question since 10.58. It used to be asked with "no" as the default, and
+# answering no built a VM the installer then refused to certify.
 echo ""
-echo -e "  ${BLD}Force WordPress web traffic through a filtering proxy?${CL}"
-echo -e "  ${YW}The outbound firewall you were offered earlier restricts which${CL}"
-echo -e "  ${YW}PORTS WordPress may use. This restricts which DESTINATIONS —${CL}"
-echo -e "  ${YW}443 is open either way, and 443 is where exfiltration goes.${CL}"
-echo ""
+echo -e "  ${BLD}WordPress reaches the web through a filtering proxy (always on)${CL}"
+echo -e "  ${YW}Only approved destinations are reachable, and the firewall enforces${CL}"
+echo -e "  ${YW}it, so a compromised plugin cannot send data to a server that is not${CL}"
+echo -e "  ${YW}on the list. Nothing is decrypted.${CL}"
 _sec_head
-echo -e "  ${YW}  A compromised WordPress cannot reach an attacker's server${CL}"
-echo -e "  ${YW}  unless that server is on the allowlist. It cannot reach cloud${CL}"
-echo -e "  ${YW}  metadata, the LAN, or a bare IP address. SSRF in a plugin${CL}"
-echo -e "  ${YW}  stops being a route into your internal network.${CL}"
-echo -e "  ${YW}  The firewall enforces it, not WordPress's own settings — a${CL}"
-echo -e "  ${YW}  plugin calling fsockopen() ignores those completely, which is${CL}"
-echo -e "  ${YW}  precisely the traffic worth stopping.${CL}"
-echo -e "  ${YW}  No TLS interception: filtering is on the destination name in${CL}"
-echo -e "  ${YW}  the CONNECT request, which is plaintext. Nothing is decrypted${CL}"
-echo -e "  ${YW}  and no certificate authority is installed.${CL}"
-echo ""
 echo -e "  ${RD}  THE COST IS REAL. Plugins that call an unlisted service will${CL}"
 echo -e "  ${RD}  break — payment gateways, mapping, fonts, licence checks.${CL}"
-echo -e "  ${RD}  They break visibly and the log names what was blocked, but${CL}"
-echo -e "  ${RD}  they do break. Expect to spend time on the allowlist.${CL}"
-echo -e "  ${YW}  Start allowed: wordpress.org, and what WASP itself needs${CL}"
-echo -e "  ${YW}  (Wordfence, CrowdSec, MaxMind, Alpine, registries).${CL}"
-echo -e "  ${YW}  Find what a site actually needs:  wasp-egress discovery${CL}"
+echo -e "  ${RD}  The log names what was blocked. Expect to spend time on it.${CL}"
+echo -e "  ${YW}  What this site actually needs:    wasp-egress discovery${CL}"
 echo -e "  ${YW}  Open one for up to an hour:       wasp-egress allow <domain>${CL}"
 echo -e "  ${YW}  A theme vendor, for good:         wasp-egress allow <domain> --permanent${CL}"
 echo -e "  ${YW}  Dropbox, Drive, OneDrive, etc.:   wasp-egress fileshare open <name>${CL}"
+echo -e "  ${YW}  Prove the boundary holds:         wasp-egress test${CL}"
 _sec_note
-EGRESS_PROXY=0
-read -rp "  Force web egress through the proxy? [y/N] : " _EP
-case "${_EP}" in
-  y|Y|yes|YES) EGRESS_PROXY=1
-    msg_ok "Egress proxy enabled — WordPress reaches approved destinations only"
-    msg_warn "  Verify enforcement after install:  wasp-egress test"
-    msg_warn "  If a plugin misbehaves, check what was blocked before assuming"
-    msg_warn "  the plugin is at fault:            wasp-egress discovery" ;;
-  *) msg_ok "No egress proxy — WordPress may reach any host on permitted ports" ;;
-esac
-unset _EP
 
 # ── Page builders / commercial themes ────────────────────────────────────────
-# Only asked when the egress proxy is on, because without it the allowlist is
-# not enforcing anything and this question has no consequence.
-#
 # These used to be baked into the shipped allowlist -- all nine of them. That
 # was backwards: the allowlist is the set of destinations a COMPROMISED
 # WordPress may still reach, so shipping Elementor's licence server to a site
 # that runs Divi is pure surface for no benefit. Now nothing is allowed unless
 # it is asked for.
 PAGE_BUILDER_DOMAINS=""
-if [[ "${EGRESS_PROXY:-0}" == "1" ]]; then
-  echo ""
-  echo -e "  ${BLD}Commercial themes or page builders?${CL}"
-  echo -e "  ${YW}A paid theme that cannot reach its licence server installs fine${CL}"
-  echo -e "  ${YW}and then never updates -- which for a page builder means it${CL}"
-  echo -e "  ${YW}silently stops receiving security fixes. If you use one, allow${CL}"
-  echo -e "  ${YW}it here.${CL}"
-  echo ""
-  echo -e "  ${YW}Pick ONLY what this site will actually run. Each one you add is a${CL}"
-  echo -e "  ${YW}destination a compromised WordPress may reach; you can add more${CL}"
-  echo -e "  ${YW}later with:  doas wasp-egress.sh allow <domain>${CL}"
-  echo ""
-  echo "    1) Elementor            .elementor.com"
-  echo "    2) Divi / Elegant Themes .elegantthemes.com"
-  echo "    3) WPBakery             .wpbakery.com"
-  echo "    4) Beaver Builder       .beaverbuilder.com"
-  echo "    5) Kadence              .kadencewp.com"
-  echo "    6) Astra                .wpastra.com"
-  echo "    7) GeneratePress        .generatepress.com"
-  echo "    8) OceanWP              .oceanwp.org"
-  echo "    9) ThemeIsle            .themeisle.com"
-  echo ""
-  read -rp "  Numbers, comma or space separated (blank = none) : " _PB
-  for _n in $(printf '%s' "${_PB}" | tr ',;' '  '); do
-    case "$_n" in
-      1) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .elementor.com" ;;
-      2) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .elegantthemes.com" ;;
-      3) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .wpbakery.com" ;;
-      4) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .beaverbuilder.com" ;;
-      5) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .kadencewp.com" ;;
-      6) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .wpastra.com" ;;
-      7) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .generatepress.com" ;;
-      8) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .oceanwp.org" ;;
-      9) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .themeisle.com" ;;
-      '') : ;;
-      *) msg_warn "  Ignoring '${_n}' — not one of the listed numbers." ;;
-    esac
-  done
-  PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS# }"
-  if [[ -n "$PAGE_BUILDER_DOMAINS" ]]; then
-    msg_ok "Builder domains allowed: ${PAGE_BUILDER_DOMAINS}"
-  else
-    msg_ok "No builder domains allowed — add later with: doas wasp-egress.sh allow <domain> --permanent"
-  fi
-  unset _PB _n
-
-  echo ""
-  echo -e "  ${YW}File-sharing services (Dropbox, Drive, OneDrive, WeTransfer, Box,${CL}"
-  echo -e "  ${YW}SyncedTool) are never on this list. wp-import.sh opens the right one${CL}"
-  echo -e "  ${YW}for its own download, and anything else opens for an hour at most:${CL}"
-  echo -e "  ${YW}  doas wasp-egress.sh fileshare open dropbox${CL}"
+echo ""
+echo -e "  ${BLD}Commercial themes or page builders?${CL}"
+echo -e "  ${YW}A paid theme that cannot reach its licence server installs fine${CL}"
+echo -e "  ${YW}and then never updates -- which for a page builder means it${CL}"
+echo -e "  ${YW}silently stops receiving security fixes. If you use one, allow${CL}"
+echo -e "  ${YW}it here.${CL}"
+echo ""
+echo -e "  ${YW}Pick ONLY what this site will actually run. Each one you add is a${CL}"
+echo -e "  ${YW}destination a compromised WordPress may reach; you can add more${CL}"
+echo -e "  ${YW}later with:  doas wasp-egress.sh allow <domain>${CL}"
+echo ""
+echo "    1) Elementor            .elementor.com"
+echo "    2) Divi / Elegant Themes .elegantthemes.com"
+echo "    3) WPBakery             .wpbakery.com"
+echo "    4) Beaver Builder       .beaverbuilder.com"
+echo "    5) Kadence              .kadencewp.com"
+echo "    6) Astra                .wpastra.com"
+echo "    7) GeneratePress        .generatepress.com"
+echo "    8) OceanWP              .oceanwp.org"
+echo "    9) ThemeIsle            .themeisle.com"
+echo ""
+read -rp "  Numbers, comma or space separated (blank = none) : " _PB
+for _n in $(printf '%s' "${_PB}" | tr ',;' '  '); do
+  case "$_n" in
+    1) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .elementor.com" ;;
+    2) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .elegantthemes.com" ;;
+    3) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .wpbakery.com" ;;
+    4) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .beaverbuilder.com" ;;
+    5) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .kadencewp.com" ;;
+    6) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .wpastra.com" ;;
+    7) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .generatepress.com" ;;
+    8) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .oceanwp.org" ;;
+    9) PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS} .themeisle.com" ;;
+    '') : ;;
+    *) msg_warn "  Ignoring '${_n}' — not one of the listed numbers." ;;
+  esac
+done
+PAGE_BUILDER_DOMAINS="${PAGE_BUILDER_DOMAINS# }"
+if [[ -n "$PAGE_BUILDER_DOMAINS" ]]; then
+  msg_ok "Builder domains allowed: ${PAGE_BUILDER_DOMAINS}"
+else
+  msg_ok "No builder domains allowed — add later with: doas wasp-egress.sh allow <domain> --permanent"
 fi
+unset _PB _n
+
+echo ""
+echo -e "  ${YW}File-sharing services (Dropbox, Drive, OneDrive, WeTransfer, Box,${CL}"
+echo -e "  ${YW}SyncedTool) are never on this list. wp-import.sh opens the right one${CL}"
+echo -e "  ${YW}for its own download, and anything else opens for an hour at most:${CL}"
+echo -e "  ${YW}  doas wasp-egress.sh fileshare open dropbox${CL}"
 
 # ── Multi-factor authentication for admins ───────────────────────────────────
 echo ""
@@ -3065,138 +3044,65 @@ echo -e "  ${YW}  Trivy's verdict meaningful, not a substitute for it.${CL}"
 echo -e "  ${YW}  It also means updates are deliberate. That is the point, and it is${CL}"
 echo -e "  ${YW}  why 'update.sh digest-check' exists to move you forward on purpose.${CL}"
 _sec_note
-read -rp "  Use SHA256 image digest pinning? [Y/n] : " PINNING_SEL
 USE_DIGEST_PINNING=1
-[[ "${PINNING_SEL:-Y}" =~ ^[Nn] ]] && USE_DIGEST_PINNING=0
-if (( USE_DIGEST_PINNING )); then
-  msg_ok "Digest pinning enabled — resolved during install via Skopeo (manifest query, not a full pull)"
-else
-  msg_warn "Digest pinning disabled — images run by floating tag only"
-fi
 
-# BUG FIX (v7-13, ChatGPT Findings 8+9 in the audit): DEPLOYMENT_PROFILE
-# controls how this script behaves when its OWN security verifications
-# can't complete. Older versions had two separate, independently
-# fail-open code paths: _verify_alpine_sha512() would msg_warn and
-# return success if the .sha512 sidecar was missing/malformed or if
-# sha512sum itself wasn't installed on the Proxmox host, and _pin_digest()
-# would silently fall back to a tag-only reference every time its Skopeo
-# lookup or its podman pull failed — so an install could complete claiming
-# "digest pinning enabled" while running as few as 0/3 pinned images.
-# Both are correct defaults for a homelab (an admin diagnosing a bad
-# Alpine mirror doesn't want the script to abort mid-provision), but they
-# leave an MSP client with no way to INSIST on those verifications
-# succeeding — no toggle that turns "warn and continue" into "abort".
-# DEPLOYMENT_PROFILE is that toggle:
-#   • standard (default) — keeps the v7-12 behavior EXACTLY. Verifications
-#     are attempted; a failure is loudly warned but not fatal. Chosen so
-#     existing installs and repeat runs behave identically to before, and
-#     so admins in a bad-network situation can still get a working VM.
-#   • production          — the audit-graded behavior. If sha512sum isn't
-#     installed on the Proxmox host, if the Alpine .sha512 sidecar can't
-#     be fetched or is malformed, if fewer than 3/3 container images
-#     resolve to a real @sha256: digest — any one of these aborts the
-#     install instead of silently continuing. Chosen when an operator
-#     needs to be able to promise a compliance auditor that the base OS
-#     image and all container images actually WERE verified against
-#     upstream, not merely attempted.
-# Not enabled by default because the loud warnings in "standard" already
-# make a failure visible to any operator who's watching the install
-# output; production mode is opt-in for the operators who need to
-# GUARANTEE that visibility rather than depend on it.
 echo ""
-# ── There is one profile: production ─────────────────────────────────────────
-# The "standard" profile is gone. It existed so a verification failure -- an
-# Alpine SHA-512 mismatch, a registry blip during digest pinning, a Squid that
-# would not start -- could warn and continue on a lab box.
-#
-# In practice it did something worse than that. Every fail-closed control in
-# this platform had TWO behaviours, and every external evaluation of it
-# reported the same class of finding: "X fails open under standard". Each one
-# was accurate. The strictest profile was the only one that meant what the
-# documentation said, and the other one was a foot-gun -- a client VM built on
-# the wrong answer to a prompt would look identical and guarantee nothing.
-#
-# One profile means one set of guarantees, one code path to reason about, and
-# one set of behaviours to test. The negative-test suite covers half as many
-# cases and proves twice as much.
-#
-# The cost is real and worth stating: a production install REFUSES to proceed
-# unverified, so a plain `git clone && ./install.sh` will not run. That is
-# correct for a client VM and inconvenient for a development checkout, which is
-# what WASP_DEV_UNVERIFIED below is for -- an env var, never a prompt, because
-# nobody types an environment variable by accident at 5pm.
-DEPLOYMENT_PROFILE="production"
-msg_ok "Deployment profile: production (the only profile)"
-msg_info "  Verification failures are fatal. Squid, MFA, egress filtering and a"
-msg_info "  resolvable mail relay are all required, and a VM that cannot satisfy"
-msg_info "  them is built but not certified."
+# ── One set of guarantees ────────────────────────────────────────────────────
+# There are no profiles. A check that cannot complete stops the install or
+# blocks certification; nothing downgrades it to a warning. The one exception is
+# WASP_DEV_UNVERIFIED, for a checkout with no signed release: an environment
+# variable, never a prompt. History: docs/design-notes.md.
+msg_ok "Every check is enforced: a verification failure stops the install"
+msg_info "  Image digests, Squid and the firewall are not optional, and a VM that"
+msg_info "  cannot satisfy them is not certified."
 if [[ "${WASP_DEV_UNVERIFIED:-0}" == "1" ]]; then
   msg_warn "WASP_DEV_UNVERIFIED=1 — signature verification will be skipped."
   msg_warn "  This is for a development checkout with no signed release. The VM"
   msg_warn "  will be stamped UNVERIFIED permanently and can never be certified."
   msg_warn "  Do not use this for anything a client depends on."
 fi
-if [ "$DEPLOYMENT_PROFILE" = "production" ]; then
-  msg_ok "Deployment profile: production — verification failures will abort the install"
-  # Force digest pinning ON under production — a "digest pinning disabled"
-  # install can't satisfy the production-mode 3/3 requirement below, so
-  # it makes no sense to offer both toggles as independently answerable.
-  if [ "$USE_DIGEST_PINNING" != "1" ]; then
-    msg_warn "  Digest pinning was answered [n] but production profile requires it — enabling."
-    USE_DIGEST_PINNING=1
-  fi
-  # FORENSIC FIX (new-audit Medium finding, confirmed reasonable): the same
-  # logic applies to SSH. Root login is unconditionally disabled either
-  # way, but a production box with no admin SSH key falls back to
-  # password auth on that account -- exposed to credential stuffing and
-  # online guessing exactly where SSH_CIDR determines how broad that
-  # exposure is. Same pattern as digest pinning above: re-ask rather than
-  # silently degrade, since the operator already answered this before
-  # they'd chosen a profile.
-  if [ "$DISABLE_PW_AUTH" != "1" ]; then
-    msg_warn "  No SSH key was set, but production profile requires key-only SSH."
-    # Uses the same validated collector as the main prompt rather than its own
-    # read-and-assign. The previous version here looped until SSH_KEYS was
-    # merely NON-EMPTY, so pasting a private key satisfied the loop, exited it,
-    # and switched password auth off — a guaranteed console-only VM holding a
-    # compromised private key, reached by following the prompt. Two paths
-    # collecting the same security-critical value with different rigour is the
-    # shape that produces that; now there is one.
-    while [ "$DISABLE_PW_AUTH" != "1" ]; do
-      echo "  Paste a public key, or a path to a .pub or authorized_keys file."
-      echo "  Add as many as you need — blank line when done."
-      while :; do
-        if [ "$_ssh_key_count" -eq 0 ]; then
-          read -rp "  Key or file path (required for production) : " _PROD_KEY_INPUT
-        else
-          read -rp "  Another key or path (blank = done) : " _PROD_KEY_INPUT
-        fi
-        [ -z "$_PROD_KEY_INPUT" ] && break
-        if [[ "$_PROD_KEY_INPUT" != *" "* \
-              && ( "$_PROD_KEY_INPUT" == /* || "$_PROD_KEY_INPUT" == ~* \
-                   || "$_PROD_KEY_INPUT" == ./* || -f "$_PROD_KEY_INPUT" ) ]]; then
-          _load_ssh_key_file "$_PROD_KEY_INPUT"
-        else
-          _add_ssh_key "$_PROD_KEY_INPUT" "pasted"
-        fi
-      done
-      if [ "$_ssh_key_count" -gt 0 ]; then
-        DISABLE_PW_AUTH=1
-        ADMIN_PASS=$(openssl rand -base64 36 | tr -dc 'A-Za-z0-9' | head -c 24)
-        msg_ok "  ${_ssh_key_count} SSH key(s) set — password login disabled for ${ADMIN_USER}."
+# SSH is key-only. An account that falls back to a password is exposed to
+# guessing as widely as SSH_CIDR allows, so a key is asked for again here.
+if [ "$DISABLE_PW_AUTH" != "1" ]; then
+  msg_warn "  No SSH key was set, and SSH on a WASP VM is key-only."
+  # Uses the same validated collector as the main prompt rather than its own
+  # read-and-assign. The previous version here looped until SSH_KEYS was
+  # merely NON-EMPTY, so pasting a private key satisfied the loop, exited it,
+  # and switched password auth off — a guaranteed console-only VM holding a
+  # compromised private key, reached by following the prompt. Two paths
+  # collecting the same security-critical value with different rigour is the
+  # shape that produces that; now there is one.
+  while [ "$DISABLE_PW_AUTH" != "1" ]; do
+    echo "  Paste a public key, or a path to a .pub or authorized_keys file."
+    echo "  Add as many as you need — blank line when done."
+    while :; do
+      if [ "$_ssh_key_count" -eq 0 ]; then
+        read -rp "  Key or file path (required) : " _PROD_KEY_INPUT
       else
-        msg_warn "  Still no usable key. Production profile cannot proceed with"
-        msg_warn "  password-only SSH. Generate one on your workstation:"
-        msg_warn "      ssh-keygen -t ed25519 -f ~/.ssh/wasp_ed25519"
-        msg_warn "  then paste the contents of ~/.ssh/wasp_ed25519.pub"
+        read -rp "  Another key or path (blank = done) : " _PROD_KEY_INPUT
+      fi
+      [ -z "$_PROD_KEY_INPUT" ] && break
+      if [[ "$_PROD_KEY_INPUT" != *" "* \
+            && ( "$_PROD_KEY_INPUT" == /* || "$_PROD_KEY_INPUT" == ~* \
+                 || "$_PROD_KEY_INPUT" == ./* || -f "$_PROD_KEY_INPUT" ) ]]; then
+        _load_ssh_key_file "$_PROD_KEY_INPUT"
+      else
+        _add_ssh_key "$_PROD_KEY_INPUT" "pasted"
       fi
     done
-  fi
-  unset _PROD_KEY_INPUT
-else
-  msg_ok "Deployment profile: standard — verification failures will warn but not abort"
+    if [ "$_ssh_key_count" -gt 0 ]; then
+      DISABLE_PW_AUTH=1
+      ADMIN_PASS=$(openssl rand -base64 36 | tr -dc 'A-Za-z0-9' | head -c 24)
+      msg_ok "  ${_ssh_key_count} SSH key(s) set — password login disabled for ${ADMIN_USER}."
+    else
+      msg_warn "  Still no usable key. The install cannot proceed with"
+      msg_warn "  password-only SSH. Generate one on your workstation:"
+      msg_warn "      ssh-keygen -t ed25519 -f ~/.ssh/wasp_ed25519"
+      msg_warn "  then paste the contents of ~/.ssh/wasp_ed25519.pub"
+    fi
+  done
 fi
+unset _PROD_KEY_INPUT
 
 echo ""
 echo -e "  ${BLD}Vulnerability & compliance tooling (always installed)${CL}"
@@ -3236,7 +3142,7 @@ if [[ -n "$PROXY_IP" ]]; then
     case "$CS_ENFORCEMENT" in
       upstream)    printf 'upstream — detect here, block at %s' "${CS_LAPI_URL:-(LAPI not set yet)}" ;;
       detect-only) printf 'NONE — detection only, by declaration' ;;
-      *)           printf 'local bouncer (refused under production)' ;;
+      *)           printf 'local bouncer (blocks certification behind a proxy)' ;;
     esac)"
   printf  "  %-18s %s\n"  "Loopback:" "$([[ "$LOOPBACK_HOSTS" = "1" ]] && printf '%s → 127.0.0.1 (hosts entry)' "$WP_DOMAIN" || printf 'out via the proxy — needs a path on 80/443')"
 fi
@@ -3260,7 +3166,7 @@ printf  "  %-18s %s\n"  "Proxmox backup:" "$([[ -n "$PVE_BACKUP_JOB" ]] && echo 
 printf  "  %-18s %s\n"  "GeoIP:"       "$([[ $GEOIP_ENABLED -eq 1 ]] && echo "${GEOIP_MODE} (${GEOIP_WHITELIST:-$GEOIP_BLOCKLIST})" || echo 'disabled')"
 printf  "  %-18s %s\n"  "Comments:"    "$([[ $SITE_COMMENTS == off ]] && echo 'off (wasp-site.sh comments on)' || echo 'on')"
 printf  "  %-18s %s\n"  "Statistics:"  "$([[ -n "$UMAMI_SCRIPT_URL" ]] && echo "Umami (${UMAMI_SCRIPT_URL})" || echo 'none')"
-printf  "  %-18s %s\n"  "Digest pinning:" "$([[ $USE_DIGEST_PINNING -eq 1 ]] && echo 'enabled (SHA256-pinned images)' || echo 'disabled (tag-only)')"
+printf  "  %-18s %s\n"  "Egress proxy:" "Squid, always on${PAGE_BUILDER_DOMAINS:+ (plus ${PAGE_BUILDER_DOMAINS})}"
 [[ -n "$WEB_CIDR" && -n "$PROXY_IP" ]] && msg_warn "WEB_CIDR set + PROXY_IP set → ${PROXY_IP} auto-added to nftables so NPM can reach port 80/443"
 [[ -n "$WEB_CIDR" && -z "$PROXY_IP" ]] && msg_warn "WEB_CIDR restricts port 80/443 to ${WEB_CIDR}. If NPM is on a different subnet, add its IP as PROXY_IP or re-run the script."
 echo ""

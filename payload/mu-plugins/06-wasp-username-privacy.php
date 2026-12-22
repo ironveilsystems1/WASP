@@ -4,89 +4,29 @@
  * Description:  Closes the routes that hand an attacker a valid username.
  * Version:      1.1
  *
- * =========================================================================
- * WHY THIS MATTERS MORE HERE THAN ON A TYPICAL SITE
- * =========================================================================
+ * The login guard locks accounts BY USERNAME, so someone who learns an
+ * administrator's login name can keep that administrator locked out. Closing the
+ * routes that publish it is what stops brute-force protection being used against
+ * the client.
  *
- * WordPress leaks usernames through five separate routes, and on most sites
- * that is treated as low severity: knowing a username still leaves the
- * password.
+ * THE FIVE ROUTES, all closed below
  *
- * On a VM running WASP it is worse than that, because the login guard locks
- * accounts BY USERNAME. An attacker who learns a real administrator's login
- * name can lock that administrator out repeatedly — five wrong passwords every
- * twenty minutes, escalating to a twenty-four hour lockout — without ever
- * coming close to guessing the password.
+ *   1. REST:    /wp-json/wp/v2/users
+ *   2. Author:  /?author=1 redirects to /author/<username>/
+ *   3. Errors:  "unknown username" and "incorrect password" told apart
+ *   4. Sitemap: /wp-sitemap-users-1.xml, submitted to search engines
+ *   5. oEmbed:  /wp-json/oembed/1.0/embed returns author_url
  *
- * That turns a protective control into a denial-of-service against the client,
- * and the client cannot tell the difference from the outside. Closing the
- * enumeration routes is what stops brute-force protection being weaponised.
+ * THE REAL FIX IS user_nicename. Every public surface prints it, and it defaults
+ * to the login name. Section 4 separates the two, which closes the five at once
+ * and whatever a theme adds next; sections 5 and 6 cover accounts this plugin did
+ * not create (an import, a slug reset by hand).
  *
- * =========================================================================
- * THE FIVE ROUTES
- * =========================================================================
+ * LEFT ALONE: the users endpoint still answers someone with `list_users` (the
+ * block editor needs it), and author archives still resolve.
  *
- *   1. REST:    /wp-json/wp/v2/users  returns every author's slug and name to
- *               an unauthenticated caller.
- *   2. Author:  /?author=1  redirects to /author/<username>/, which is the
- *               login name unless the slug was changed by hand.
- *   3. Errors:  the login form distinguishes "unknown username" from
- *               "incorrect password", which confirms a guess in one request.
- *   4. Sitemap: /wp-sitemap-users-1.xml lists every author archive URL, and
- *               WordPress pings search engines with it on publish.
- *   5. oEmbed:  /wp-json/oembed/1.0/embed returns author_url UNAUTHENTICATED.
- *
- * All five are closed below. None of this is obscurity for its own sake —
- * each one converts a single request into a confirmed username.
- *
- * -------------------------------------------------------------------------
- * ROUTES 4 AND 5 WERE MISSED, AND THIS IS WHAT THAT COST
- * -------------------------------------------------------------------------
- *
- * Version 1.0 of this file closed routes 1-3 and asserted, in a comment, that
- * oEmbed "exposes the display name rather than the login name". That was
- * wrong. oEmbed returns author_url, which is built from user_nicename, and
- * user_nicename DEFAULTS TO user_login. It was never tested.
- *
- * Route 4 was not considered at all. WordPress has generated a users sitemap
- * by default since 5.5, and it is submitted to search engines automatically.
- *
- * On a live client site this published the administrator login name in a
- * crawlable, indexed file for the lifetime of the install. A credential
- * attack against that exact account followed, and the username was initially
- * assumed to have come from a prior compromise of the client's old host — it
- * had not. This file published it.
- *
- * The lesson is in the shape of the failure, not the detail: routes 1-3 are
- * the ones security guidance names, closing them made the control read as
- * present, and enumeration kept working through the two nobody checked.
- *
- * -------------------------------------------------------------------------
- * ROUTE 6 DOES NOT EXIST, BECAUSE user_nicename IS THE REAL FIX
- * -------------------------------------------------------------------------
- *
- * Every public surface — author archives, the sitemap, oEmbed, theme bylines,
- * feeds, comment links — prints user_nicename, not user_login. Blocking each
- * surface one at a time is a losing game against a plugin or theme that adds
- * a sixth. Decoupling nicename from login closes all of them at once and
- * keeps closing them.
- *
- * So section 4 below is the control. Sections 5 and 6 are defence in depth
- * for accounts this plugin did not create — an imported database, a user made
- * before this file was installed, a slug reset by hand.
- *
- * =========================================================================
- * WHAT IS DELIBERATELY LEFT ALONE
- * =========================================================================
- *
- * The users endpoint is restricted, not removed. An authenticated user with
- * `list_users` still gets it, because the block editor and several legitimate
- * tools need it — breaking wp-admin to hide a username would be a poor trade.
- *
- * Author archives still resolve. They are a published URL that themes link
- * to, and 404ing them breaks navigation on sites that use them. With section
- * 4 in force the slug in that URL is not the login name, so the archive
- * working costs nothing.
+ * Routes 4 and 5 were missed at first, and a live site paid for it: that story is
+ * in docs/design-notes.md in the WASP repository.
  */
 
 if (!defined('ABSPATH')) { exit; }

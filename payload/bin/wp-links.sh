@@ -12,7 +12,7 @@
 #                                               crawl the site the way a visitor
 #                                               does; broken pages, images,
 #                                               files, and certificate problems
-##   wp-links.sh clean                           what could be cleaned, with IDs
+#   wp-links.sh clean                           what could be cleaned, with IDs
 #   wp-links.sh clean [--links DOMAIN,..] [--widgets ID,..] [--title POST=TEXT]
 #                     [--trash POST,..] [--revisions] [--indexnow] [--apply [--yes]]
 #                                               --links: every link to those spam domains,
@@ -30,54 +30,20 @@
 #   wp-links.sh destinations --flag DOMAIN      mark a domain to remove (one you
 #                                               found yourself) | --unflag DOMAIN
 #
-# WHY
-#
-# A real import carried casino links into three live pages and a casino advert
-# into a page title. Every file and signature scan passed: it is content, not
-# code. And a link-checking service could not reach the site at all, because
-# the site rightly refuses requests that carry no browser identity -- so the
-# check ran from a workstation, by hand. Both are now one command on the VM.
-#
 # SPAM reads the database directly from inside the wordpress container
 # (wasp-content-scan.php, stdin; read-only; no WordPress or plugin code runs).
 #
-# BROKEN crawls through the reverse proxy, as visitors do: the VM resolves its
-# own domain to the proxy (split-horizon DNS) and connects on 443, which its
-# firewall already allows. Only this site's pages are fetched. Links to OTHER
-# sites are listed, not fetched: this VM's outbound traffic is limited by
-# design, so it cannot tell a dead external link from a blocked one -- the
-# command for checking them from a workstation is printed instead.
-# One page a second by default, and never the login, admin or API paths: the
-# proxy's own crawler detection should not ban this VM for checking its site.
+# BROKEN crawls through the reverse proxy, as visitors do. Only this site's pages
+# are fetched, one a second by default, never the login, admin or API paths.
+# Links to OTHER sites are listed, not fetched: this VM's outbound traffic is
+# limited, so it cannot tell a dead link from a blocked one.
 #
-# DESTINATIONS (10.34). One school site in four links somewhere it never meant
-# to: a church, a club or a supplier let its domain lapse, and whoever bought it
-# serves gambling or pornography at the old address. Nothing on the site
-# changed, so no scan of the site sees it; the spam check judges a link by the
-# domain's name, and "stmarys-church" is a fine name. This asks where each
-# linked domain leads NOW, three ways:
-#   - Cloudflare's family resolver (1.1.1.3) blocks adult and malware domains;
-#     1.1.1.2 blocks malware only, which tells the two apart. Plain DNS on
-#     port 53, which this VM may already send anywhere: nothing is opened.
-#     Only trusted when its own test name (nudity.testcategory.com) comes back
-#     blocked: a firewall that answers DNS itself would make every domain look
-#     clean, so then the filter is reported as unavailable, never as clean.
-#   - The public resolver says when a domain no longer resolves (lapsed, on
-#     hold, deleted: whoever gets it next gets the link), trusted only when it
-#     resolves a name that certainly exists. It also gives each domain's
-#     nameservers (10.35): a parking or domain-sale service's, or a
-#     registrar's "expired" service, means nobody's site is there. This is
-#     what sees a domain a registrar sold before deleting it -- GoDaddy
-#     auctions lapsed domains that way, and the registration date never
-#     changes -- wherever the domain's DNS was hosted.
-#   - The WASP Hive, if this VM reports to one with LINKCHECK=1, asks the
-#     registry when each domain was last registered, opens its page and reads
-#     what it is, and keeps what it first saw: a domain registered again after
-#     the page linked to it has a new owner. The VM sends its list once a day
-#     and gets the verdicts back with the next report. The page check is what
-#     sees gambling: Cloudflare's filter does not class it.
-# A finding names the page, the words linked and the fix; the fix removes the
-# link wherever it is stored and keeps the words around it.
+# DESTINATIONS asks where each linked domain leads now, three ways: Cloudflare's
+# family resolver (trusted only when its own test name comes back blocked), the
+# public resolver and nameservers (lapsed, parked, sold by a registrar), and the
+# WASP Hive's page and registry checks if this VM reports to one.
+#
+# Why each exists, and how the checks were chosen: docs/design-notes.md.
 # =============================================================================
 set -u
 if [ "$(id -u)" -ne 0 ]; then

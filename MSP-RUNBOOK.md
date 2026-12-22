@@ -3,7 +3,9 @@
 > For day-to-day troubleshooting organised by who is handling the ticket —
 > a non-technical client, an on-shift tech, or an engineer — see
 > **[SUPPORT-RUNBOOK.md](SUPPORT-RUNBOOK.md)**. This document is the business
-> layer (SLAs, 
+> layer (SLAs, RTO/RPO, onboarding, decommissioning); that one is the
+> hands-on-keyboard layer.
+
 **Prove offsite recovery, not just offsite presence.** Verifying the remote
 object exists is not proof it restores — it can be truncated or encrypted to a
 key you no longer hold. Run the full round-trip monthly, and after any change
@@ -17,8 +19,6 @@ It pulls the actual remote object, decrypts it with the recovery key, restores
 it into a throwaway database, verifies it is non-empty, and records the RTO —
 turning the recovery-time number from an assumption into evidence.
 
-RTO/RPO, onboarding, decommissioning); that one is the
-> hands-on-keyboard layer.
 
 
 For running WASP deployments as a service for clients. Companion to
@@ -452,7 +452,7 @@ rotation.
 - SSH key on the backup host (`authorized_keys`)
 - S3/R2 API token
 - MaxMind licence key
-- Wordfence token
+- Wordfence token, and the second one if the site had it
 - CrowdSec console enrolment
 - SMTP relay account
 - DNS records pointing at the proxy

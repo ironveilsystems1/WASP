@@ -120,6 +120,21 @@ if [ "${1:-}" = "--digest" ]; then
     fi
     printf '\n'
 
+    # 10.59: the VM under the site.
+    printf 'ALPINE, KERNEL, PODMAN AND RUNNING IMAGES\n'
+    _hs="${WASP_HOST_STATE:-/var/lib/wasp-host-scan}/last"
+    if [ -r "$_hs" ]; then
+      _ha=$(sed -n 's/^at=//p' "$_hs"); case "$_ha" in ''|*[!0-9]*) _ha=0 ;; esac
+      _hr=$(sed -n 's/^result=//p' "$_hs"); _hrc=$(sed -n 's/^rc=//p' "$_hs")
+      printf '  Last run : %sh ago, %s\n' "$(_age_h "$_ha")" "$_hr"
+      grep -E '^  \[(TO DO|NOT CHECKED)\]' "${_hs%/*}/report" 2>/dev/null | cut -c1-160 | sed 's/^/  /'
+      [ "$_hrc" = 0 ] || _attn="${_attn}the VM itself: ${_hr}; "
+      [ "$(_age_h "$_ha")" -gt "$STALE_HOURS" ] && _attn="${_attn}the daily check of Alpine and Podman has not run for $(_age_h "$_ha")h; "
+    else
+      printf '  Last run : never recorded (doas wasp-host-scan.sh)\n'
+    fi
+    printf '\n'
+
     # 10.28: where the backups go, said every week, including when the answer
     # is "the hypervisor" (recorded by the operator) or "nowhere".
     printf 'OFF-VM BACKUPS\n'

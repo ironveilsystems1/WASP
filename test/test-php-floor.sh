@@ -20,8 +20,8 @@ _p() { PASS=$((PASS+1)); printf '  [PASS] %s\n' "$1"; }
 _f() { FAIL=$((FAIL+1)); printf '  [FAIL] %s\n' "$1"; [ -n "${2:-}" ] && printf '         %s\n' "$2"; return 0; }
 V="$REPO/payload/bin/validate-wordpress.sh"
 
-# The block: from _php_floor() to the session.upload_progress check.
-awk '/^_php_floor\(\) \{/{f=1} /^# session.upload_progress is the documented trigger/{f=0} f' "$V" > "$T/block.sh"
+# The block: from _php_floor() to the MariaDB check that follows it.
+awk '/^_php_floor\(\) \{/{f=1} /^# MariaDB \(10.59\)/{f=0} f' "$V" > "$T/block.sh"
 grep -q '_php_current' "$T/block.sh" || { _f "could not cut the PHP check out of validate-wordpress.sh"; exit 1; }
 
 cat > "$T/run.sh" <<'EOF'

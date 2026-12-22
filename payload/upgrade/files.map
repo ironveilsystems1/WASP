@@ -30,6 +30,7 @@ tool  bin/*.sh                        /usr/local/bin/                           
 file  malware/wp-malware.yar          /etc/wp-install/malware/wp-malware.yar        0644  0:0
 file  malware/wp-malware-uploads.yar  /etc/wp-install/malware/wp-malware-uploads.yar 0644 0:0
 file  malware/wp-malware-php.yar      /etc/wp-install/malware/wp-malware-php.yar     0644 0:0
+file  malware/signature-base-php.yar  /etc/wp-install/malware/signature-base-php.yar 0644 0:0
 file  lib/wasp-wpress-reader.php      /usr/local/lib/wasp/wasp-wpress-reader.php    0644  0:0
 file  lib/wasp-transfer.zip           /usr/local/lib/wasp/wasp-transfer.zip         0644  0:0
 file  etc/logrotate.d/wordpress-vm    /etc/logrotate.d/wordpress-vm                 0644  0:0

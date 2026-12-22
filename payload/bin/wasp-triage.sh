@@ -136,14 +136,13 @@ _finding() { # severity, title, meaning, action
 _pass() { printf '%s[ OK     ]%s %s\n' "$GRN" "$CL" "$1"; _ok=$((_ok+1)); }
 
 _ver=$(sed -n 's/^WASP_VERSION=//p' /etc/wp-install/vars.sh 2>/dev/null | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//' | head -1)
-_prof=$(sed -n 's/^DEPLOYMENT_PROFILE=//p' /etc/wp-install/vars.sh 2>/dev/null | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//' | head -1)
 
 printf '%s\n' "$BLD"
 echo "WASP deployed-VM triage"
 echo "━━━━━━━━━━━━━━━━━━━━━━━"
 printf '%s' "$CL"
 echo "  host    : $(hostname 2>/dev/null)"
-echo "  build   : ${_ver:-unknown}   profile: ${_prof:-standard}"
+echo "  build   : ${_ver:-unknown}"
 echo "  mode    : $([ "$FIX" = 1 ] && echo 'CHECK AND FIX' || echo 'check only')"
 echo ""
 
@@ -186,17 +185,20 @@ if [ -x /usr/local/bin/wp-notify.sh ]; then
   fi
 fi
 
-# yes when a WordPress version is at or above the floor every older one fails
-# (7.0.4: CVE-2026-64638 and CVE-2026-65640 fixed). Numeric, field by field,
-# so 7.10 is above 7.9; "7.2" is 7.2.0; a pre-release (7.2-RC1) counts as its
-# version. Anything not a version is "no".
+# yes when a WordPress version has every flaw attackers are known to use fixed.
+# Each branch has its own fixed release (10.59: until then anything from 7.0.4 up
+# passed, 7.1.1 and 7.1.3 among them). 7.0.8 and 7.1.4, 28 October 2026, fix
+# CVE-2026-119977; 7.0.6 and 7.1.2 fixed CVE-2026-87902. 7.2 came out after both.
+# Older branches: "no"; WASP does not run them. Numeric, so 7.10 is above 7.9; a
+# pre-release (7.2-RC1) counts as its version. Anything not a version is "no".
 _wp_floor_ok() {
-  printf '%s\n' "${1%%-*}" | awk -F. -v floor="${WASP_WP_FLOOR:-7.0.4}" '
+  printf '%s\n' "${1%%-*}" | awk -F. '
     !/^[0-9]+(\.[0-9]+)*$/ { print "no"; exit }
-    { n = split(floor, f, "."); for (i = 1; i <= 3; i++) {
-        a = (i <= NF) ? $i + 0 : 0; b = (i <= n) ? f[i] + 0 : 0
-        if (a > b) { print "yes"; exit } if (a < b) { print "no"; exit } }
-      print "yes" }'
+    { a = $1 + 0; b = (NF > 1) ? $2 + 0 : 0; c = (NF > 2) ? $3 + 0 : 0
+      if (a > 7 || (a == 7 && b >= 2)) print "yes"
+      else if (a == 7 && b == 1) print (c >= 4 ? "yes" : "no")
+      else if (a == 7 && b == 0) print (c >= 8 ? "yes" : "no")
+      else print "no" }'
 }
 
 # ── 4. Is the WordPress being SERVED the one that is pinned? ────────────────
@@ -210,7 +212,7 @@ if [ -n "$_wpver" ]; then
     _pass "WordPress core being served: ${_wpver}"
   else
       _finding CRIT "WordPress core ${_wpver} is serving KNOWN VULNERABILITIES." \
-        "7.0.3 fixed CVE-2026-64638 (CVSS 8.9, pre-auth XSS on the LOGIN page). 7.0.4 fixed CVE-2026-65640 (CVSS 8.8, Author+ RCE via upload). Anything below 7.0.4 has one or both." \
+        "Two flaws in WordPress itself are being used by attackers: CVE-2026-87902 (a page request can run a file on the server; fixed in 7.0.6 and 7.1.2) and CVE-2026-119977 (code runs while an update is in progress; fixed in 7.0.8 and 7.1.4). This version has one or both." \
         "doas update.sh upgrade   (offers the newest WordPress on this VM's PHP line), then confirm with: doas wp-plugins.sh core-version"
   fi
 fi

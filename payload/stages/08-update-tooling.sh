@@ -65,6 +65,10 @@ if [ -n "${OFFSITE_AGE_RECIPIENT:-}" ]; then
   apk add --no-cache age >/dev/null 2>&1 \
     && ok "age installed — off-VM backups will be encrypted" \
     || warn "age could not be installed; encrypted off-VM backup will REFUSE to upload rather than send plaintext"
+  # A post-quantum key (age1pq1..., the default since age 1.4) needs age 1.3 here.
+  if command -v age >/dev/null 2>&1 && ! printf 'test' | age -r "$OFFSITE_AGE_RECIPIENT" -o /dev/null 2>/dev/null; then
+    warn "this VM's age ($(age --version 2>/dev/null)) cannot use the backup key you gave: no backup will leave until that is fixed. See: wasp-offsite-backup.sh set-key"
+  fi
 fi
 case "${OFFSITE_METHOD:-none}" in
   rsync)  apk add --no-cache rsync openssh-client >/dev/null 2>&1 \
@@ -168,6 +172,8 @@ mkdir -p /var/lib/wasp-upgrade && chmod 0700 /var/lib/wasp-upgrade
 # --available, a check after the reboot), and the command that brings this
 # VM's Proxmox notes up to date (the VM holds no Proxmox credential).
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-os-upgrade.sh" /usr/local/bin/wasp-os-upgrade.sh
+# Alpine, the kernel, Podman and the running images: patched, and known flaws (10.59).
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-host-scan.sh" /usr/local/bin/wasp-host-scan.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-pve-notes.sh" /usr/local/bin/wasp-pve-notes.sh
 /usr/local/bin/wasp-alerts.sh setup --quiet || true
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-selftest.sh" /usr/local/bin/wasp-selftest.sh

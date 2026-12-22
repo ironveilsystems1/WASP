@@ -4,60 +4,23 @@
  * Description: Requires administrators to hold a configured second factor via the Two Factor plugin, and closes the REST and application-password routes that would otherwise let an admin skip it. Built around recovery: a grace window before blocking, backup codes count, and a console reset if every factor is lost. Deleting this file disables the requirement — it does not lock anyone out.
  * Author: IronVeil Systems DevOps
  * Version: 1.0
- * WHY THIS EXISTS AS A SEPARATE PIECE
  *
- * The Two Factor plugin (maintained by the WordPress core contributors) provides
- * the actual TOTP / backup-code / WebAuthn machinery, but deliberately has NO
- * enforcement: every user opts in from their own profile. For an MSP that is the
- * wrong default — an administrator who never visits their profile page has no
- * second factor, which is exactly the account that most needs one. This adds the
- * enforcement WITHOUT modifying the plugin, so the plugin can update freely.
+ * The Two Factor plugin supplies the second factor and leaves it to each user to
+ * turn on. This makes it compulsory for administrators without modifying it.
  *
- * THE THING THIS MUST NOT DO IS STRAND ANYONE
+ * IT MUST NOT STRAND ANYONE. Past the grace window an unenrolled administrator is
+ * stopped from the network, on purpose (see "The wall" below), so:
  *
- * Enforcement that has no escape hatch is how a lost phone becomes a rebuild.
- * So this is built around recovery, not just around blocking. Past the grace
- * window an unenrolled administrator hits a wall from the network, on purpose
- * (see "The wall" below), and the escape hatch is the console:
+ *   1. a new or newly promoted administrator gets a number of days to enrol
+ *   2. backup codes count as enrolled
+ *   3. one user's factors can be reset from the VM console (SUPPORT-RUNBOOK.md)
  *
- *   1. A GRACE WINDOW. A newly-created or newly-promoted admin is not blocked
- *      immediately; they are steered to set up 2FA and given a configurable
- *      number of days to do it. Blocking someone before they have had any
- *      chance to enrol is the fastest way to manufacture a lockout.
+ * ORDER ON THE LOGIN PATH: Apache's address rule, then the login slug (00), the
+ * password and the login guard (02), then this, after a correct password. REST
+ * and application-password logins by administrators without a second factor are
+ * refused too, so the requirement cannot be walked round; XML-RPC is off already.
  *
- *   2. BACKUP CODES ARE PART OF "ENROLLED". The Two Factor plugin's backup-code
- *      provider counts. An admin with TOTP + printed backup codes can always get
- *      back in from any device, which is the property that makes enforcement
- *      safe to turn on.
- *
- *   3. A CONSOLE RECOVERY PATH. If every factor is lost, 2FA for a single user
- *      can be reset from the VM console with wp-cli — documented in
- *      SUPPORT-RUNBOOK.md — because the console is the one entry point WASP
- *      keeps working when everything else is locked. That is a deliberate,
- *      audited override, not a bypass reachable from the network.
- *
- * HOW IT COMPOSES WITH THE REST OF THE LOGIN PATH
- *
- * WASP already has three things on this path: the custom login slug
- * (00-wpvm-login-slug), the SMTP transport (01), and the brute-force login guard
- * (02). This is 03 and is ordered AFTER them on purpose:
- *
- *   - The slug rewrite decides WHERE the login form lives; 2FA happens after the
- *     form is reached, so they do not interact.
- *   - The login guard runs on the `authenticate` filter and the wp_login_failed
- *     action, gating the FIRST factor (password). Two Factor runs its second
- *     factor AFTER a successful password on the `wp_login`/interim-login flow.
- *     They are sequential stages of the same login, not competitors for the same
- *     hook, so both apply cleanly: guard throttles password guessing, 2FA blocks
- *     a guessed-or-phished password from being enough.
- *   - The IP restriction is enforced at Apache, before PHP runs at all, so it is
- *     strictly outside this — a request that reaches here has already passed it.
- *
- * The one real interaction risk is REST and XML-RPC: a second factor on the
- * interactive login does nothing if an attacker can authenticate via an API that
- * bypasses it. WASP already disables XML-RPC. This additionally blocks
- * application-password and basic REST authentication for administrators unless
- * they have 2FA enrolled, so the enforcement cannot be walked around the side.
+ * More: docs/design-notes.md in the WASP repository.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

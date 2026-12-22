@@ -1,6 +1,7 @@
 # WASP — Architecture
 
-Diagrams render natively on GitHub. Eight views, because one diagram covering all of this would be unreadable:
+The diagrams move: each lights up one step at a time, and says it in words underneath. They are
+drawn by `tools/diagrams.py`, and a test fails if one is edited by hand. Nine views, because one would be unreadable:
 what exists, what a request passes through, where trust comes from, what may
 leave, how it gets built, how it changes safely, how another site's content gets
 in, and what maintains it afterwards. A ninth section walks the login path in
@@ -20,7 +21,7 @@ no row below, or in two.
 | Subsystem | Responsibility | Components |
 |---|---|---|
 | **WASP Core** | Provisioning and lifecycle: build the VM, run it, update it, upgrade its tooling, check it is healthy | `install.sh`, `lib/00-preflight.sh`, `lib/01-interactive-setup.sh`, `lib/02-image-and-disk.sh`, `lib/03-dynamic-configs.sh`, `lib/04-nbd-mount-and-chroot.sh`, `lib/05-ssh-and-network-inject.sh`, `lib/06-vars-and-payload-inject.sh`, `lib/07-vm-create-and-start.sh`, `lib/alpine-image.sh`, `lib/proxmox-backup.sh`, `lib/logo.sh`, `payload/install-wordpress.sh`, `stages/01-health-checks.sh`, `stages/02-kernel-and-runtime.sh`, `stages/03-wordpress-user-and-secrets.sh`, `stages/05-logging.sh`, `stages/06-containers-mariadb-wordpress.sh`, `stages/07-openrc-services.sh`, `stages/08-update-tooling.sh`, `update.sh`, `wasp-upgrade.sh`, `wasp-os-upgrade.sh`, `wasp-pve-notes.sh`, `wasp-menu.sh`, `wp-cron-run.sh`, `wp-health-check.sh`, `wasp-wp-run.sh`, `wasp-wp.sh`, `mariadb-health-check.sh`, `validate-wordpress.sh`, `wasp-testreport.sh`, `wasp-capture.sh`, `wasp-triage.sh`, `wp-mail.sh`, `wp-notify.sh`, `01-wpvm-smtp.php`, `05-wasp-contact.php`, `wp-downloads.sh`, `10-wasp-site.php`, `wasp-site.sh`, `11-wasp-seo.php`, `wasp-seo.sh` |
-| **WASP Security** | Hardening, detection and remediation: keep attackers out, contain a compromised site, notice change, clean up | `stages/04-apache-hardening.sh`, `stages/09-crowdsec-and-backup.sh`, `stages/10-security-tooling-and-validation.sh`, `wp-hardening.sh`, `wasp-egress.sh`, `wasp-fw-rule.sh`, `wasp-appsec.sh`, `wp-geoip-setup.sh`, `wp-plugins.sh`, `wp-vuln-cron.sh`, `wp-malware-scan.sh`, `wasp-threats.sh`, `wasp-alerts.sh`, `wasp-temp-access.sh`, `wasp-mfa-deferred.sh`, `wasp-users.sh`, `wp-rotate-secrets.sh`, `wp-links.sh`, `wp-forensics.sh`, `00-wpvm-login-slug.php`, `02-wpvm-login-guard.php`, `03-wpvm-mfa-enforce.php`, `06-wasp-username-privacy.php`, `07-wasp-alerts.php`, `08-wasp-csp-report.php`, `09-wasp-events.php`, `wasp-event.sh`, `wasp-content-scan.php`, `wasp-content-clean.php` |
+| **WASP Security** | Hardening, detection and remediation: keep attackers out, contain a compromised site, notice change, clean up | `stages/04-apache-hardening.sh`, `stages/09-crowdsec-and-backup.sh`, `stages/10-security-tooling-and-validation.sh`, `wp-hardening.sh`, `wasp-egress.sh`, `wasp-fw-rule.sh`, `wasp-appsec.sh`, `wp-geoip-setup.sh`, `wp-plugins.sh`, `wp-vuln-cron.sh`, `wp-malware-scan.sh`, `wasp-host-scan.sh`, `wasp-threats.sh`, `wasp-alerts.sh`, `wasp-temp-access.sh`, `wasp-mfa-deferred.sh`, `wasp-users.sh`, `wp-rotate-secrets.sh`, `wp-links.sh`, `wp-forensics.sh`, `00-wpvm-login-slug.php`, `02-wpvm-login-guard.php`, `03-wpvm-mfa-enforce.php`, `06-wasp-username-privacy.php`, `07-wasp-alerts.php`, `08-wasp-csp-report.php`, `09-wasp-events.php`, `wasp-event.sh`, `wasp-content-scan.php`, `wasp-content-clean.php` |
 | **WASP Recovery** | Backup, restore and integrity: copies that restore, proven by drills, and tooling that is what was signed | `wp-db-backup.sh`, `wasp-offsite-backup.sh`, `wasp-fsfreeze-hook.sh`, `wasp-selftest.sh`, `wasp-verify-integrity.sh` |
 | **WASP Import** | Site migration and inspection: get another site's backup in, or pull a live site through the WASP Site Transfer plugin, and say what is in it before it goes live | `wp-import.sh`, `wasp-wpress-reader.php`, `wasp-transfer.php`, `wasp-transfer.zip` |
 | **WASP Hive** | Fleet monitoring and reporting: each VM's report to the read-only fleet console. The console itself is a separate project since 10.51 (WASP-Hive, its own repository and installer) | `wasp-hive-report.sh` |
@@ -40,59 +41,20 @@ internet and no host port**. It sits on a Podman `--internal` network, so a
 compromised WordPress cannot reach past it and the database is not exposed
 even if a firewall rule is wrong.
 
-```mermaid
-graph TB
-    subgraph HOST["Proxmox VE host"]
-        INST["install.sh<br/>lib/00 to 07"]
-        NBD["qemu-nbd<br/>direct disk injection"]
-        INST --> NBD
-    end
+<!-- diagram:components -->
+<img src="docs/diagrams/components.svg" alt="Components and trust boundaries. A visitor arrives through your reverse proxy and the firewall. WordPress asks the database, over a network of their own. The database has no way to the internet, whatever the firewall says. WordPress may only leave through Squid, to addresses on its list. CrowdSec reads the logs, and the firewall drops who it bans. Each night a checked backup leaves, encrypted with a key the VM does not have." width="100%">
 
-    NBD -.->|"writes payload/ onto the disk<br/>before first boot"| VM
+<details><summary>The same in words</summary>
 
-    subgraph VM["Alpine VM"]
-        NFT["nftables<br/>Layer 1 packet filter"]
+1. A visitor arrives through your reverse proxy and the firewall.
+2. WordPress asks the database, over a network of their own.
+3. The database has no way to the internet, whatever the firewall says.
+4. WordPress may only leave through Squid, to addresses on its list.
+5. CrowdSec reads the logs, and the firewall drops who it bans.
+6. Each night a checked backup leaves, encrypted with a key the VM does not have.
 
-        subgraph FRONT["wp-front  10.89.10.0/24<br/>egress + published :80"]
-            WP["WordPress<br/>Apache 2.4 + PHP 8.3<br/>cap-drop ALL + 6 caps"]
-        end
-
-        subgraph DBNET["wp-db  10.89.20.0/24<br/>--internal : NO egress, NO host port"]
-            DB["MariaDB 11.4<br/>cap-drop ALL + 5 caps"]
-        end
-
-        SQUID["Squid 10.89.10.2<br/>egress proxy, optional<br/>destination allowlist"]
-        CS["CrowdSec<br/>--network host, --read-only<br/>detection engine"]
-        BOUNCER["cs-firewall-bouncer"]
-
-        NFT --> WP
-        WP <-->|"3306, internal only"| DB
-        WP -->|"logs"| CS
-        CS --> BOUNCER
-        BOUNCER -->|"writes ban rules"| NFT
-
-        OFFSITE["wasp-offsite-backup.sh<br/>age-encrypted, public key only"]
-        BK["wp-db-backup.sh<br/>verified before rotation"]
-        DB --> BK --> OFFSITE
-    end
-
-    INTERNET(["Internet"]) -->|":80 / :443 via proxy"| NFT
-    WP -->|":3128 when egress proxy is on"| SQUID
-    SQUID -->|"approved destinations only"| INTERNET
-    WP -->|"SMTP, DNS, NTP — direct"| INTERNET
-    OFFSITE -->|"scp / rsync / rclone"| REMOTE[("Off-VM storage<br/>append-only recommended")]
-    DB -.->|"no path exists"| INTERNET
-
-    style OFFSITE fill:#1f2937,stroke:#22c55e,color:#fff
-    style REMOTE fill:#374151,stroke:#9ca3af,color:#fff
-
-    style DB fill:#1f2937,stroke:#ef4444,color:#fff
-    style DBNET fill:#111827,stroke:#ef4444,color:#fff
-    style NFT fill:#1f2937,stroke:#22c55e,color:#fff
-    style CS fill:#1f2937,stroke:#22c55e,color:#fff
-    style SQUID fill:#1f2937,stroke:#22c55e,color:#fff
-    style INTERNET fill:#374151,stroke:#9ca3af,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 ---
 
@@ -104,46 +66,21 @@ bootstrap and a database query. That ordering is the whole point — it is why
 brute-force protection escalates from the application layer down to the
 firewall rather than living only in PHP.
 
-```mermaid
-flowchart TD
-    REQ(["Incoming request"]) --> L1{"nftables<br/>Layer 1 — packet"}
-    L1 -->|"source not in SSH/Web CIDR"| D1["dropped<br/>zero cost"]
-    L1 -->|"IP is CrowdSec-banned"| D2["dropped<br/>zero cost"]
-    L1 --> RIP["mod_remoteip<br/>restore real client IP<br/>from trusted proxy only"]
+<!-- diagram:request -->
+<img src="docs/diagrams/request.svg" alt="What a request passes through. The firewall drops what it can before anything runs. The visitor&#x27;s real address is restored, and known attacks are refused. An attack inside a form is refused before WordPress starts. Only now does WordPress run. A sign-in meets the lockout, then two-factor. Failures reach CrowdSec, and it bans the address. From then on the attacker costs nothing." width="100%">
 
-    RIP --> L2A{"8G firewall<br/>.htaccess"}
-    L2A -->|"scanner UA, bad pattern"| D3["403"]
-    L2A --> L2B{"GeoIP<br/>optional"}
-    L2B -->|"country not allowed"| D4["403"]
-    L2B --> L2C{"wp-admin<br/>IP restriction"}
-    L2C -->|"admin path, IP not allowed"| D5["403"]
+<details><summary>The same in words</summary>
 
-    L2C --> AS{"CrowdSec AppSec<br/>optional, before WordPress<br/>(auto_prepend_file)"}
-    AS -->|"virtual patch or<br/>generic rule matched"| D8["403<br/>WordPress never runs"]
-    AS --> PHP["PHP + WordPress bootstrap<br/>first real cost"]
-    PHP --> L4{"Login Guard<br/>mu-plugin"}
-    L4 -->|"address locked out"| D6["rejected<br/>before password check"]
-    L4 --> L5{"MFA enforcement<br/>mu-plugin (optional)"}
-    L5 -->|"admin, no 2nd factor,<br/>past grace"| D7["redirected to<br/>2FA setup — cannot<br/>use admin"]
-    L5 -->|"2nd factor required"| TF["Two Factor plugin<br/>TOTP / backup codes"]
-    TF --> APP(["WordPress serves the request"])
-    L5 --> APP
+1. The firewall drops what it can before anything runs.
+2. The visitor's real address is restored, and known attacks are refused.
+3. An attack inside a form is refused before WordPress starts.
+4. Only now does WordPress run.
+5. A sign-in meets the lockout, then two-factor.
+6. Failures reach CrowdSec, and it bans the address.
+7. From then on the attacker costs nothing.
 
-    L4 -.->|"logs every outcome"| CSX["CrowdSec"]
-    CSX -.->|"5 failures in 20s window"| BAN["ban at nftables"]
-    BAN -.->|"next request never reaches PHP"| L1
-
-    style D1 fill:#1f2937,stroke:#22c55e,color:#fff
-    style D2 fill:#1f2937,stroke:#22c55e,color:#fff
-    style BAN fill:#1f2937,stroke:#ef4444,color:#fff
-    style PHP fill:#374151,stroke:#f59e0b,color:#fff
-    style APP fill:#1f2937,stroke:#22c55e,color:#fff
-    style D7 fill:#1f2937,stroke:#22c55e,color:#fff
-    style D8 fill:#1f2937,stroke:#22c55e,color:#fff
-    style AS fill:#374151,stroke:#3b82f6,color:#fff
-    style TF fill:#374151,stroke:#3b82f6,color:#fff
-    style L5 fill:#374151,stroke:#3b82f6,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 ---
 
@@ -153,34 +90,20 @@ The evaluation that prompted this section put it well: signing was implemented
 but not *represented*, so a reader could not see where trust starts or where it
 stops. It stops in a specific place, and the diagram says so.
 
-```mermaid
-flowchart TD
-    KEY(["minisign secret key<br/>maintainer's machine only"])
-    KEY -->|"signs"| MAN["MANIFEST.sha256.minisig"]
+<!-- diagram:release -->
+<img src="docs/diagrams/release.svg" alt="Where trust comes from. The maintainer signs a list of every file&#x27;s hash. The same public key is in DNS, under other credentials. The installer checks the signature, then every file. Missing, wrong or cannot be checked: it stops. The VM keeps the key, and accepts upgrades signed with no other. Every week it checks its own tools against the signed list." width="100%">
 
-    REPO["GitHub repository<br/>install.sh + lib/ + payload/<br/>+ MANIFEST + signature"]
-    MAN --> REPO
-    DNS["DNS TXT<br/>minisign._wasp.ironveil.systems<br/>held at the registrar"]
-    KEY -.->|"public half published<br/>under DIFFERENT credentials"| DNS
+<details><summary>The same in words</summary>
 
-    REPO -->|"curl"| INST["install.sh on the Proxmox host<br/>WASP_PUBKEY embedded"]
-    DNS -.->|"cross-check<br/>corroboration, not proof"| INST
+1. The maintainer signs a list of every file's hash.
+2. The same public key is in DNS, under other credentials.
+3. The installer checks the signature, then every file.
+4. Missing, wrong or cannot be checked: it stops.
+5. The VM keeps the key, and accepts upgrades signed with no other.
+6. Every week it checks its own tools against the signed list.
 
-    INST --> V1{"signature valid?"}
-    V1 -->|"no"| STOP1["REFUSE<br/>production: no override at all;<br/>standard/lab: type UNVERIFIED,<br/>persists a durable marker"]
-    V1 -->|"yes"| V2{"every file hash matches?"}
-    V2 -->|"no"| STOP2["REFUSE<br/>manifest authentic, so a file was<br/>changed after signing"]
-    V2 -->|"yes"| SRC["source lib/ and copy payload/"]
-
-    SRC --> VM["VM: manifest + public key staged<br/>to /etc/wp-install"]
-    VM --> LATER["wasp-verify-integrity.sh<br/>re-checks installed tooling later"]
-
-    style KEY fill:#1f2937,stroke:#ef4444,color:#fff
-    style STOP1 fill:#1f2937,stroke:#f59e0b,color:#fff
-    style STOP2 fill:#1f2937,stroke:#f59e0b,color:#fff
-    style DNS fill:#374151,stroke:#9ca3af,color:#fff
-    style LATER fill:#1f2937,stroke:#22c55e,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 **Where trust actually starts.** A first-time user fetching `install.sh` and
 the release from the same repository is trusting that repository — an attacker
@@ -200,38 +123,21 @@ The ingress side of this system is deliberately public. The egress side is
 not. Two independent controls, and the second is the one that makes the first
 mean anything.
 
-```mermaid
-flowchart LR
-    subgraph FRONT["wp-front 10.89.10.0/24"]
-        WP["WordPress<br/>WP_PROXY_HOST set"]
-        SQ["Squid 10.89.10.2:3128<br/>no TLS interception"]
-    end
+<!-- diagram:egress -->
+<img src="docs/diagrams/egress.svg" alt="What may leave. Code that ignores the proxy is stopped by the firewall. Everything else has to ask Squid. What is never allowed is checked first, so no later rule can undo it. On the list: it goes through. Not on it: refused, and written down for you to look at. Mail goes to your mail server&#x27;s address, and no other. The database cannot reach anything." width="100%">
 
-    DB[("MariaDB<br/>wp-db, internal")]
+<details><summary>The same in words</summary>
 
-    WP -->|":3128 only"| SQ
-    WP -.->|"blocked by nftables"| X1["direct :80/:443"]
-    WP -.->|"blocked — fsockopen, curl<br/>without CURLOPT_PROXY"| X2["raw socket"]
-    DB -.->|"no route exists"| X3["anything outbound"]
+1. Code that ignores the proxy is stopped by the firewall.
+2. Everything else has to ask Squid.
+3. What is never allowed is checked first, so no later rule can undo it.
+4. On the list: it goes through.
+5. Not on it: refused, and written down for you to look at.
+6. Mail goes to your mail server's address, and no other.
+7. The database cannot reach anything.
 
-    SQ --> P1{"source = wp-front?"}
-    P1 --> P2{"method + port allowed?"}
-    P2 --> P3{"hard deny?<br/>RFC1918, metadata by IP"}
-    P3 --> P4{"IP literal?"}
-    P4 --> P5{"on the threat list?"}
-    P5 --> P6{"on the runtime allowlist?"}
-    P6 --> P7{"maintenance window open?"}
-    P7 -->|"no"| DENY["deny all<br/>logged for discovery"]
-    P6 -->|"yes"| NET(["approved destination"])
-    P7 -->|"yes"| NET
-
-    style X1 fill:#1f2937,stroke:#ef4444,color:#fff
-    style X2 fill:#1f2937,stroke:#ef4444,color:#fff
-    style X3 fill:#1f2937,stroke:#ef4444,color:#fff
-    style DENY fill:#1f2937,stroke:#f59e0b,color:#fff
-    style NET fill:#1f2937,stroke:#22c55e,color:#fff
-    style SQ fill:#374151,stroke:#22c55e,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 **Why the order is not cosmetic.** Every deny precedes every allow. A hard
 deny placed after the allowlist could be overridden by a wildcard entry —
@@ -263,42 +169,20 @@ carries. An approved destination that is itself compromised remains reachable.
 Two phases, split by a reboot: the kernel switch has to happen before
 containers exist.
 
-```mermaid
-flowchart LR
-    subgraph P0["Proxmox host"]
-        A["install.sh"] --> B["prompts<br/>lib/01"]
-        B --> C["fetch Alpine<br/>verify SHA-512"]
-        C --> D["build nftables +<br/>Apache config<br/>lib/03"]
-        D --> E["mount disk<br/>qemu-nbd"]
-        E --> F["inject payload/<br/>+ vars.sh"]
-        F --> G["qm create + start"]
-    end
+<!-- diagram:install -->
+<img src="docs/diagrams/install.svg" alt="How a VM is built. You answer the questions; nothing is created until you say yes. The disk is built and filled before the VM first starts. First boot: updated, then restarted on the new kernel. The firewall is up before any container is. Bans, scans, backups and alerts. It tests itself, and says what is not right yet." width="100%">
 
-    G --> H
+<details><summary>The same in words</summary>
 
-    subgraph P1["VM — stage 1"]
-        H["expand rootfs<br/>apk upgrade"] --> I["switch to linux-lts"]
-        I --> J(["reboot"])
-    end
+1. You answer the questions; nothing is created until you say yes.
+2. The disk is built and filled before the VM first starts.
+3. First boot: updated, then restarted on the new kernel.
+4. The firewall is up before any container is.
+5. Bans, scans, backups and alerts.
+6. It tests itself, and says what is not right yet.
 
-    J --> K
-
-    subgraph P2["VM — stage 2 : stages 01-10"]
-        K["health checks<br/>kernel + Podman"] --> L["digest-pin images<br/>Skopeo"]
-        L --> M["networks + secrets"]
-        M --> N["Apache hardening<br/>8G, slug, CSP"]
-        N --> O["MariaDB then WordPress<br/>then GeoIP"]
-        O --> P["OpenRC services"]
-        P --> Q["update + mail +<br/>plugin tooling"]
-        Q --> R["CrowdSec + backups"]
-        R --> S["Trivy, Lynis,<br/>malware scanner"]
-        S --> T(["validate: ~45 checks"])
-    end
-
-    style J fill:#374151,stroke:#f59e0b,color:#fff
-    style T fill:#1f2937,stroke:#22c55e,color:#fff
-    style MENU fill:#374151,stroke:#3b82f6,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 ---
 
@@ -307,44 +191,21 @@ flowchart LR
 Production keeps serving throughout the risky part. The old container is not
 destroyed until the new one has proven itself — it *is* the rollback artifact.
 
-```mermaid
-flowchart TD
-    START(["update.sh wp 7.2-php8.5-apache"]) --> CHK{"tag exists?<br/>Skopeo"}
-    CHK -->|"no"| STOP1["stop — nothing pulled"]
-    CHK --> SCAN{"Trivy scan<br/>HIGH/CRITICAL"}
-    SCAN -->|"scan incomplete<br/>+ profile=production"| STOP2["refuse<br/>unknown security state"]
-    SCAN --> RO{"root login works?<br/>temporary SELECT-only account"}
-    RO -->|"no"| STOP4["stop — production never touched<br/>(--candidate-production-login, confirmed, to choose otherwise)"]
-    RO --> SWEEP["remove accounts a killed run left<br/>check the docroot holds no production login"]
-    SWEEP -->|"a login found"| STOP6["stop — production never touched"]
-    SWEEP --> CAND["start candidate<br/>127.0.0.1:18080, own env file: its own login only<br/>production still on :80"]
-    CAND --> BIND{"account bound to the candidate's address:<br/>a read works, a write refused,<br/>production's container refused?"}
-    BIND -->|"no"| STOP5["remove candidate, drop account<br/>production never touched"]
-    BIND --> VAL
+<!-- diagram:update -->
+<img src="docs/diagrams/update.svg" alt="How WordPress is updated. The new image is scanned; a scan that cannot finish stops the update. It starts beside the live site, and visitors notice nothing. It can read the site&#x27;s content, change nothing, and see no passwords. If it does not work, it is removed and the site was never touched. If it does, they change places. Something wrong after all? The old one goes back by itself. Healthy: the old one is removed." width="100%">
 
-    VAL{"candidate healthy?<br/>HTTP + PHP + DNS + DB"}
-    VAL -->|"no"| STOP3["drop account, leave candidate to inspect<br/>production never touched"]
+<details><summary>The same in words</summary>
 
-    VAL -->|"yes"| REN["rename wordpress to wordpress-old<br/>start new as wordpress"]
-    REN --> VAL2{"production healthy?"}
+1. The new image is scanned; a scan that cannot finish stops the update.
+2. It starts beside the live site, and visitors notice nothing.
+3. It can read the site's content, change nothing, and see no passwords.
+4. If it does not work, it is removed and the site was never touched.
+5. If it does, they change places.
+6. Something wrong after all? The old one goes back by itself.
+7. Healthy: the old one is removed.
 
-    VAL2 -->|"no"| RB["remove new<br/>rename wordpress-old back<br/>start it"]
-    RB --> DONE2(["rolled back<br/>original image restored"])
-
-    VAL2 -->|"yes"| RM["remove wordpress-old"]
-    RM --> GEO{"GeoIP was active?"}
-    GEO -->|"yes"| REBUILD["rebuild GeoIP layer<br/>on the new base"]
-    GEO -->|"no"| DONE1
-    REBUILD --> DONE1(["updated"])
-
-    style STOP1 fill:#1f2937,stroke:#f59e0b,color:#fff
-    style STOP2 fill:#1f2937,stroke:#f59e0b,color:#fff
-    style STOP3 fill:#1f2937,stroke:#f59e0b,color:#fff
-    style RO fill:#374151,stroke:#f59e0b,color:#fff
-    style RB fill:#1f2937,stroke:#ef4444,color:#fff
-    style DONE1 fill:#1f2937,stroke:#22c55e,color:#fff
-    style DONE2 fill:#1f2937,stroke:#22c55e,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 ### 6.1 A replacement container must inherit the deployment's shape
 
@@ -421,7 +282,7 @@ sized from RAM — commonly 256 MB — against gigabytes free on the real disk.
 The database does not fit, every download fails, and the error names the
 *vulnerability database* rather than the disk.
 
-Because the production profile correctly refuses to update on an incomplete
+Because WASP correctly refuses to update on an incomplete
 scan, this silently blocks **every** security update on the VM. `update.sh`
 therefore points `TMPDIR` at `${TRIVY_CACHE_DIR}/tmp`, which is on real disk
 by definition, and says so explicitly if it cannot.
@@ -433,54 +294,21 @@ by definition, and says so explicitly if it cannot.
 The ordering *is* the security property. Every stage exists to keep untrusted
 content away from anything that executes it until it has been examined.
 
-```mermaid
-flowchart TD
-    SRC(["client backup<br/>UpdraftPlus · Duplicator · manual"])
-    SRC -->|"rclone / SFTP / URL"| IN["inbox<br/>/var/lib/wasp-import/incoming"]
+<!-- diagram:import -->
+<img src="docs/diagrams/import.svg" alt="How a site is brought in. Its list of files is read first; a dangerous path ends it there. It is unpacked away from the website, where nothing can run. Files and database are both scanned before either is used. What is certainly malware is kept out, and kept as evidence. You read the verdict and decide. What is there now is backed up, then the site comes in. Every protection goes back on, and it is all checked again." width="100%">
 
-    IN --> I1{"inspect<br/>reads the INDEX only"}
-    I1 -->|"../ · absolute path · symlink"| R1["REFUSE<br/>no override"]
-    I1 -->|"clean index"| EX["extract to staging<br/>outside the docroot<br/>execute bit removed<br/>Duplicator installer deleted<br/>(outside wp-content only)"]
+<details><summary>The same in words</summary>
 
-    EX --> ROOT["find the site root<br/>shallowest wp-content beside<br/>wp-includes or wp-config.php"]
-    ROOT --> SC1["scan files AT the site root<br/>index guards cleared by content"]
-    EX --> SC2["scan the DUMP<br/>as a file, before loading"]
-    SC2 --> D1["autoloaded options containing code"]
-    SC2 --> D2["scheduled tasks — re-infect after cleaning"]
-    SC2 --> D3["administrator rows"]
+1. Its list of files is read first; a dangerous path ends it there.
+2. It is unpacked away from the website, where nothing can run.
+3. Files and database are both scanned before either is used.
+4. What is certainly malware is kept out, and kept as evidence.
+5. You read the verdict and decide.
+6. What is there now is backed up, then the site comes in.
+7. Every protection goes back on, and it is all checked again.
 
-    SC1 --> G{"gate"}
-    SC2 --> G
-    G -->|"CRITICAL"| R2["REFUSE<br/>--force, recorded"]
-    G -->|"HIGH"| R3["--accept-findings, recorded"]
-    G -->|"clean"| BK["back up the CURRENT site<br/>mandatory — refuse if it fails"]
-
-    BK --> NM["normalise"]
-    NM --> N1["core → pinned image"]
-    NM --> N2["wp-config · .htaccess → this VM's"]
-    NM --> N3["mu-plugins → quarantined"]
-    NM --> N4["executable uploads → quarantined as evidence<br/>relative paths kept"]
-    NM --> N5["renamed · obfuscated PHP → kept out"]
-
-    NM --> IMP["import content, then the database<br/>table prefix rewritten, capability keys included"]
-    IMP --> RH["re-harden"]
-    RH --> H1["siteurl · home"]
-    RH --> H2["salts regenerated — all sessions void"]
-    RH --> H3["scheduled tasks cleared"]
-    RH --> RM["remediate"]
-    RM --> M1["modified wordpress.org plugins<br/>reinstalled from wordpress.org"]
-    RM --> M2["planted accounts locked, not deleted"]
-    RM --> H4["administrators listed for review"]
-    RM --> V(["verify: malware scan · vulns · validate"])
-
-    style R1 fill:#1f2937,stroke:#ef4444,color:#fff
-    style R2 fill:#1f2937,stroke:#ef4444,color:#fff
-    style EX fill:#374151,stroke:#f59e0b,color:#fff
-    style SC2 fill:#1f2937,stroke:#22c55e,color:#fff
-    style BK fill:#1f2937,stroke:#22c55e,color:#fff
-    style H2 fill:#1f2937,stroke:#22c55e,color:#fff
-    style V fill:#1f2937,stroke:#22c55e,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 ### 7.1 Nested archives, and why the depth limits were a security bug
 
@@ -637,110 +465,20 @@ and Trivy see the **container image**, while plugins and themes live in a
 mounted volume that an image update never touches — which is where roughly
 91% of WordPress vulnerabilities are.
 
-```mermaid
-graph LR
-    T(["VM tooling"])
+<!-- diagram:watching -->
+<img src="docs/diagrams/watching.svg" alt="What is watched, and how often. Is it up? Did somebody become an administrator?. Planted files, changed files, malware. Known flaws, from the plugins down to the kernel and Podman. The backup is restored, not assumed. You hear what is new, once, and a report every Monday. If the VM itself dies, someone outside notices." width="100%">
 
-    T --> MENU["wasp-menu.sh<br/>task-grouped front door<br/>to everything below"]
+<details><summary>The same in words</summary>
 
-    T --> U["update.sh"]
-    U --> U1["candidate + cutover + rollback"]
-    U --> U2["Trivy CVE scan before applying"]
-    U --> U3["digest re-pin + version discovery"]
-    U --> U4["squid — egress proxy on the<br/>same digest-pinned footing"]
+1. Is it up? Did somebody become an administrator?.
+2. Planted files, changed files, malware.
+3. Known flaws, from the plugins down to the kernel and Podman.
+4. The backup is restored, not assumed.
+5. You hear what is new, once, and a report every Monday.
+6. If the VM itself dies, someone outside notices.
 
-    T --> V["validate-wordpress.sh"]
-    V --> V1["~45 checks, each with a fix command"]
-    V --> V2["sections: containers, database, web,<br/>security, updates, logs, backups, mail"]
-
-    T --> P["wp-plugins.sh"]
-    P --> P1["update visibility"]
-    P --> P2["vulnerability scan<br/>Wordfence bulk feed, matched locally"]
-    P --> P3["opt-in: Patchstack, WPScan, NVD"]
-    P --> P4["install &lt;slug&gt; — WordPress.org<br/>directory only, no URLs/ZIPs"]
-    P --> P5["install-file &lt;zip&gt; — local file,<br/>SHA-256 recorded, never a URL,<br/>never staged in the web root"]
-
-    T --> M["wp-malware-scan.sh"]
-    M --> M1["PHP in uploads — highest signal,<br/>uploads-scoped ruleset only"]
-    M --> M2["core vs pinned image"]
-    M --> M3["YARA rules, tiered"]
-    M --> M4["database analysis"]
-
-    T --> H["wp-hardening.sh"]
-    H --> H1["feature toggles"]
-    H --> H2["egress allow / deny"]
-    H --> H3["CrowdSec whitelist"]
-    H --> H4["geoip-test"]
-
-    T --> E["wp-mail.sh"]
-    E --> E1["status, test, setup, doctor, log"]
-
-    T --> EG["wasp-egress.sh"]
-    EG --> EG1["destination allowlist, not just ports"]
-    EG --> EG2["test — proves the firewall enforces it"]
-    EG --> EG3["discovery — what got blocked, classified by hand"]
-    EG --> EG4["maintenance windows that close themselves"]
-
-    T --> TA["wasp-temp-access.sh"]
-    TA --> TA1["grant &lt;label&gt; &lt;days&gt; &lt;ip…&gt;<br/>writes BOTH admin layers"]
-    TA --> TA2["revocation scheduled at grant time,<br/>not left to memory"]
-    TA --> TA3["refuses &gt;30 days or CIDRs wider than /16"]
-
-    T --> IM["wp-import.sh"]
-    IM --> IM1["inspect — reads the index, extracts nothing"]
-    IM --> IM2["extract — bounded, non-executable staging"]
-    IM --> IM3["scan — dump checked BEFORE it is loaded"]
-    IM --> IM4["apply — gated, quarantines rather than installs"]
-
-    T --> FO["wp-forensics.sh"]
-    FO --> FO1["timeline — when did it appear, what else happened"]
-    FO --> FO2["entry-class — uploads / plugin / admin / core"]
-    FO --> FO3["since-backup · admins"]
-
-    T --> TR["wasp-testreport.sh"]
-    TR --> TR1["one report to read or send on"]
-
-    T --> B["wp-db-backup.sh"]
-    B --> B1["verified dump before rotation"]
-    B --> B2["pushes off-VM after each verified backup"]
-
-    T --> O["wasp-offsite-backup.sh"]
-    O --> O1["scp / rsync / rclone"]
-    O --> O2["age public-key encryption<br/>VM cannot decrypt what it sends"]
-    O --> O3["remote size confirmed after upload"]
-    O --> O4["remote-restore-drill — pulls the<br/>real remote object, decrypts,<br/>restores, records RTO"]
-
-    T --> S["wasp-selftest.sh"]
-    S --> S1["restore proof — throwaway DB, real restore"]
-    S --> S2["proves the read-only account refuses writes"]
-
-    T --> I["wasp-verify-integrity.sh"]
-    I --> I1["installed tooling vs signed manifest"]
-
-    T --> N["wp-notify.sh"]
-    N --> N1["host-side msmtp — works when WordPress is down"]
-    N --> N2["deduplicated by content, 24h"]
-    N --> N3["heartbeat — the only check that detects the VM being GONE"]
-
-    T --> RS["wp-rotate-secrets.sh"]
-    RS --> RS1["salts / db / smtp / all"]
-    RS --> RS2["verifies before commit, rolls back<br/>refuses the backup key"]
-
-    T --> CAP["wasp-capture.sh"]
-    CAP --> CAP1["records a session + diagnostics"]
-    CAP --> CAP2["redacts secrets BY VALUE"]
-    CAP --> CAP3["one local bundle — uploads nowhere"]
-
-    style T fill:#1f2937,stroke:#22c55e,color:#fff
-    style M1 fill:#1f2937,stroke:#22c55e,color:#fff
-    style P2 fill:#1f2937,stroke:#22c55e,color:#fff
-    style S1 fill:#1f2937,stroke:#22c55e,color:#fff
-    style O2 fill:#1f2937,stroke:#22c55e,color:#fff
-    style EG2 fill:#1f2937,stroke:#22c55e,color:#fff
-    style IM3 fill:#1f2937,stroke:#22c55e,color:#fff
-    style N3 fill:#1f2937,stroke:#22c55e,color:#fff
-    style TA2 fill:#1f2937,stroke:#22c55e,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 ### 8.1 A detector that cannot be wrong is not a detector
 
@@ -902,37 +640,19 @@ Every one that carries fleet data points **towards** the Hive, and none
 points from the Hive to a WASP VM. Its single outbound connection is
 optional and read-only, to a Wazuh manager.
 
-```mermaid
-graph LR
-    subgraph VMS["WASP VMs (each)"]
-        JOBS["scheduled jobs<br/>vuln scan, malware scan,<br/>checksum verify, backups"]
-        REC[("recorded state<br/>last-report.txt, .last-scan,<br/>.last-verify, last-scan.tsv")]
-        REP["wasp-hive-report.sh<br/>cron, every 15 min<br/>reads, never scans"]
-        TOK[("hive.token 0600<br/>can replace THIS VM's<br/>report, nothing else")]
-        JOBS --> REC --> REP
-        TOK -.-> REP
-    end
+<!-- diagram:hive -->
+<img src="docs/diagrams/hive.svg" alt="Many sites on one page. Each site sends its own report, over a connection it opens. The Hive keeps them, and compares each with what it should be. Your team sees every site on one page. A site that goes quiet is shown as stale, not as healthy. It holds no key to any site: break in, and you have only a list." width="100%">
 
-    subgraph HIVE["WASP Hive VM"]
-        NFT["nftables<br/>443 → 8443, SSH from admin CIDR"]
-        SRV["hive_server.py<br/>stdlib only, unprivileged"]
-        DB[("hive.db<br/>token hashes, reports,<br/>users, sessions, audit")]
-        CMP["compliance.json<br/>28 checks, 5 frameworks"]
-        ADM["hive-admin<br/>console only:<br/>enroll, revoke, users"]
-        NFT --> SRV
-        SRV --> DB
-        CMP --> SRV
-        ADM --> DB
-    end
+<details><summary>The same in words</summary>
 
-    REP -->|"HTTPS POST, key pinned<br/>Bearer token in a header file"| NFT
-    OPS(["MSP staff"]) -->|"password + TOTP<br/>read-only pages"| NFT
-    SRV -.->|"optional, read-only<br/>cert pinned before password"| WZ["Wazuh manager API"]
+1. Each site sends its own report, over a connection it opens.
+2. The Hive keeps them, and compares each with what it should be.
+3. Your team sees every site on one page.
+4. A site that goes quiet is shown as stale, not as healthy.
+5. It holds no key to any site: break in, and you have only a list.
 
-    style TOK fill:#1f2937,stroke:#f5b301,color:#fff
-    style ADM fill:#1f2937,stroke:#22c55e,color:#fff
-    style WZ fill:#374151,stroke:#9ca3af,color:#fff
-```
+</details>
+<!-- /diagram -->
 
 **What each part may conclude.** A report is the VM's account of itself.
 `wasp-hive-report.sh` assembles it only from what the scheduled jobs already

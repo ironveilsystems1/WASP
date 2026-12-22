@@ -6,22 +6,10 @@
 # contents, PAYLOAD_DIR, etc.) that the dispatcher and earlier stages set up.
 
 ts "Creating mariadb-container service"
-# v8 (production fail-closed toggle): choose the nftables dependency strength
-# by deployment profile. standard = "use" (soft): ordering is enforced when
-# both are enabled, but a firewall problem can't stop the DB from coming up —
-# availability first, matching lab/staging expectations. production = "need"
-# (hard): if nftables fails to start, MariaDB does not start, and because
-# wp-container needs mariadb-container and crowdsec needs wp-container, the
-# whole publicly-exposed stack stays down rather than running unprotected —
-# fail-closed security. DEPLOYMENT_PROFILE was sourced from vars.sh near the
-# top of this installer. Only this service needs the toggle; the dependency
-# propagates transitively to wp-container and crowdsec-container.
-if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-  NFT_SVC_DEP="need nftables"
-else
-  NFT_SVC_DEP="use nftables"
-fi
-sed -e "s|__DB_IMAGE__|${DB_IMAGE}|g" -e "s|__NFT_SVC_DEP__|${NFT_SVC_DEP}|g" \
+# The nftables dependency is "need": if the firewall does not start, MariaDB does
+# not either, and because wp-container needs mariadb-container and crowdsec needs
+# wp-container, the whole public stack stays down rather than run unprotected.
+sed -e "s|__DB_IMAGE__|${DB_IMAGE}|g" \
   "${PAYLOAD_DIR}/templates/init.d-mariadb-container.tmpl" > /etc/init.d/mariadb-container
 chmod +x /etc/init.d/mariadb-container
 rc-update add mariadb-container default 2>/dev/null || true

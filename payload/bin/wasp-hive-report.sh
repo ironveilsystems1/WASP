@@ -246,7 +246,7 @@ collect() {
     --argjson sold "$(_num "$(_sk old_redirects)")" --argjson sred "$(_num "$(_sk redirects)")" \
     --arg mfa "${MFA_ENFORCE:-0}" --arg mfag "${MFA_GRACE_DAYS:-7}" \
     --arg eproxy "${EGRESS_PROXY:-0}" --arg erestrict "${RESTRICT_EGRESS:-0}" \
-    --arg profile "${DEPLOYMENT_PROFILE:-standard}" --arg geoip "${GEOIP_ENABLED:-0}" \
+    --arg profile production --arg geoip "${GEOIP_ENABLED:-0}" \
     --arg slug "$( [ -n "${WP_ADMIN_SLUG:-}" ] && echo 1 || echo 0)" \
     --arg admincidr "$( [ -n "${ADMIN_CIDR:-}${ALLOWED_ADMIN_IP:-}" ] && echo 1 || echo 0)" \
     --arg clamav "${INSTALL_CLAMAV:-0}" --arg wpvuln "${WPVULNERABILITY:-1}" \

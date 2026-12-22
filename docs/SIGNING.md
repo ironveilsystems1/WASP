@@ -88,7 +88,7 @@ implying otherwise. It is not fatal because a stale checkout after a legitimate
 rotation would otherwise brick every install — the signature is the control
 that decides authenticity.
 
-Under the production profile an unverified install is **refused outright**;
+An unverified install is **refused outright**;
 there is no bypass. A development checkout uses
 `WASP_DEV_UNVERIFIED=1 ./install.sh`, and the VM is permanently stamped
 UNVERIFIED and can never be certified.
@@ -298,7 +298,7 @@ sha256sum -c MANIFEST.sha256
 
 The first proves the manifest came from you. The second proves the files match
 it. `install.sh` does both automatically and refuses to proceed unverified
-under the production profile — these are for someone who wants to check by
+— these are for someone who wants to check by
 hand, which is a reasonable thing to want before running a script as root on
 their hypervisor.
 

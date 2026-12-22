@@ -6,121 +6,37 @@
  *               hand the visitor a file in return (downloads behind a form).
  * Version:      1.1
  *
- * =========================================================================
- * WHY THIS EXISTS
- * =========================================================================
+ * One job, in place of a form plugin: take the fields and email them with
+ * wp_mail(), through whatever relay the site has. No admin screen, nothing stored.
  *
- * Every WordPress site needs a contact form, and the usual answer is a plugin
- * — Contact Form 7, WPForms, Gravity Forms. Each is tens of thousands of lines
- * of code, an admin UI, a database table of submissions, and a supply-chain
- * dependency, to accomplish "take three fields and email them".
- *
- * Contact form plugins are also disproportionately represented in WordPress
- * vulnerability disclosures, because they accept unauthenticated input by
- * definition and are installed on millions of sites.
- *
- * This is the same job in ninety lines, using wp_mail() and therefore whatever
- * relay the VM already has configured. It has no admin screen, stores nothing,
- * and cannot be deactivated from wp-admin because it is a mu-plugin.
- *
- * =========================================================================
  * THE ONE RULE THAT MAKES THIS SAFE
- * =========================================================================
  *
- * THE RECIPIENT IS DECIDED SERVER-SIDE AND NEVER READ FROM THE REQUEST.
+ * The recipient is decided on the server and never read from the request. A
+ * handler that mails an address taken from the form is an open relay. It is
+ * get_option('admin_email'), changed only in wp-config.php
+ * (define('WASP_CONTACT_TO', 'sales@example.com')) or by a PHP filter.
  *
- * A handler that emails whatever address the form supplies is an open relay:
- * anyone can POST to it and have your server send mail to anybody, with your
- * domain's reputation attached. That is how a contact form becomes a spam
- * cannon and a domain ends up on a blocklist.
- *
- * The recipient here is get_option('admin_email'), overridable only by a
- * constant in wp-config.php or a PHP filter — both of which require access to
- * the server. Nothing in $_POST can change where mail goes.
- *
- * =========================================================================
  * USING IT WITH ANY FORM
- * =========================================================================
- *
- * Your form needs three things:
  *
  *   1. action="/wp-admin/admin-post.php"  and  method="post"
  *   2. <input type="hidden" name="action" value="wasp_contact">
- *   3. A honeypot field named "website", visually hidden
+ *   3. a honeypot field named "website", visually hidden
  *
- * Field names default to name / email / message. To use different ones — a
- * form you did not write, or a translated theme — filter them:
+ * Fields default to name / email / message; the wasp_contact_fields filter maps
+ * other names, and any further field is included in the email. Optional:
  *
- *   add_filter('wasp_contact_fields', function ($f) {
- *       return array('name' => 'your_name',
- *                    'email' => 'your_email',
- *                    'message' => 'enquiry');
- *   });
+ *   <input type="hidden" name="return" value="/thank-you/">     a path on this site
+ *   <input type="hidden" name="download" value="brochure.pdf">  a file in return
  *
- * Any additional fields are included in the email automatically, so a form
- * with "company" or "budget" needs no code change at all.
+ * DOWNLOADS (1.1): files live in wp-content/wasp-downloads/, whose .htaccess
+ * refuses direct requests; nothing is handed out if it is missing. The link is
+ * signed over the file name and the expiry (WASP_DOWNLOAD_TTL, an hour) and shown
+ * on screen, never mailed. Ten an hour per address.
+ * define('WASP_DOWNLOAD_NOTIFY', false) stops the lead email.
  *
- * To send somewhere other than the admin address, in wp-config.php:
- *
- *   define('WASP_CONTACT_TO', 'sales@example.com');
- *
- * =========================================================================
- * WHAT THIS DELIBERATELY DOES NOT DO
- * =========================================================================
- *
- * NO CSRF NONCE. A nonce must be generated in PHP when the form renders, and
- * these forms frequently live in page-builder HTML modules that do not execute
- * PHP. The realistic threat to a contact form is spam, not forgery — an
- * attacker gains nothing by causing you to email yourself. The honeypot and
- * rate limit are the proportionate controls.
- *
- * If your form IS rendered by PHP, add wp_nonce_field('wasp_contact') to it and
- * this handler will verify it. It checks for a nonce and requires one when
- * present, so adding it strengthens the form without any change here.
- *
- * NO STORAGE. Submissions are emailed, never written to the database. Nothing
- * to breach, nothing to export under a subject access request, no admin screen
- * to secure. Your mailbox is the record.
- *
- * NO FILE UPLOADS. An unauthenticated upload endpoint is a materially
- * different risk from an unauthenticated text endpoint, and is not worth it
- * for a contact form.
- *
- * =========================================================================
- * DOWNLOADS BEHIND A FORM (1.1, WASP 10.37)
- * =========================================================================
- *
- * The job Gravity Forms is often installed for: a visitor leaves their name
- * and email, and gets a brochure in return. Add one field to the form:
- *
- *   <input type="hidden" name="download" value="brochure.pdf">
- *
- * The handler emails you the lead (subject "Download: brochure.pdf"), then
- * sends the visitor to a link that serves the file and stops working after an
- * hour (WASP_DOWNLOAD_TTL, seconds). A message is optional on such a form.
- *
- *   - The files live in wp-content/wasp-downloads/, put there with
- *     `wp-downloads.sh add`. Its .htaccess refuses every direct request, so
- *     the file has no public address to find, guess or pass around. The
- *     handler refuses to hand anything out if that .htaccess is missing.
- *   - The link is signed (HMAC-SHA256 with the site's auth salt) over the file
- *     name and the expiry, so neither can be changed.
- *   - Only a plain file name, of a document, archive, media or image type, that
- *     is a regular file in that folder. No paths, no symlinks, no .php.
- *   - The visitor's address is never mailed: the link is given on screen. A
- *     handler that sends mail to an address taken from the form is the open
- *     relay the rule above exists to prevent.
- *   - Rate limit: 10 downloads an hour per address, apart from the five-minute
- *     enquiry limit, so someone taking two files is not turned away.
- *   - define('WASP_DOWNLOAD_NOTIFY', false) stops the lead email; the file is
- *     still served.
- *
- * Every form can also say where to come back to, on this site only:
- *
- *   <input type="hidden" name="return" value="/thank-you/">
- *
- * A path on this site; anything else (another host, //host, a full URL) is
- * ignored and the home page used.
+ * DELIBERATELY NOT DONE: no nonce is demanded (page-builder HTML cannot make
+ * one), but one that is present is checked; no storage; no uploads. The reasons,
+ * and the whole description: docs/design-notes.md in the WASP repository.
  */
 
 if (!defined('ABSPATH')) { exit; }

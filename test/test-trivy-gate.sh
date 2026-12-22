@@ -54,7 +54,7 @@ EOF
 chmod +x "$T/bin/trivy"
 cat > "$T/run.sh" <<'EOF'
 set -e
-TRIVY_CACHE_DIR=/tmp/none; DEPLOYMENT_PROFILE=production; WP_TAG=7.2-php8.5-apache
+TRIVY_CACHE_DIR=/tmp/none; WP_TAG=7.2-php8.5-apache
 . "$FNS"
 scan_image "docker.io/wordpress@sha256:abc"
 EOF

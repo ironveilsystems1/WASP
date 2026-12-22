@@ -22,7 +22,7 @@ involved.
 
 | Control | Governs | Affects a fetch? |
 |---|---|---|
-| **Squid allowlist** (`EGRESS_PROXY=1`) | the **containers**, and `wp-import.sh fetch url`, which is sent through it deliberately | **Yes for `fetch url`.** No for `fetch s3`. |
+| **Squid allowlist** (every VM) | the **containers**, and `wp-import.sh fetch url`, which is sent through it deliberately | **Yes for `fetch url`.** No for `fetch s3`. |
 | **Host egress** (`RESTRICT_EGRESS=1`) | the **VM's own** outbound connections | **Yes.** This is the one. |
 
 So: `fetch url` goes through Squid whenever Squid is present, so its host must be

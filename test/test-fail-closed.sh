@@ -3,59 +3,11 @@
 # test-fail-closed.sh — do the fail-closed controls actually close?
 # =============================================================================
 #
-# WHY THIS EXISTS
-#
-# Every other check in this suite is a POSITIVE test: it proves a control is
-# present and correctly formed. None of them proves the control does anything
-# when the thing it guards actually fails.
-#
-# That distinction is not academic here. This release series is a catalogue of
-# controls that were present, well-formed, and inert:
-#
-#   * the CrowdSec chain — mu-plugin logging, parser matching, scenario valid,
-#     bouncer pulling — while the acquisition read the wrong filename, so not
-#     one login failure ever reached it
-#   * TRIVY_CHECKSUMS_SHA256 declared with a comment claiming it anchored the
-#     download, and referenced by nothing
-#   * the nftables ruleset failing to load while the install reported success
-#   * the SMTP allow rule sitting after the catch-all drop, so it was never
-#     reached and mail silently stopped
-#
-# In each case the positive test passed. The control was there. It did nothing.
-#
-# THE FIRST ONE IN THAT LIST HAS NOW BEEN PROVEN TO WORK
-#
-# 2026-10-25, client-a.example, against a real attacker rather than a
-# fixture. A credential attempt arrived from 198.51.100.23 as POST //xmlrpc.php
-# (the doubled slash is a deliberate attempt to slip past path-based blocks):
-#
-#   14:39:09 UTC  02-wpvm-login-guard logs the failure and sends the alert
-#   14:39:25 UTC  the bouncer at the edge denies that address with 'ban'
-#
-# Sixteen seconds, unattended, on a Sunday. Every link in the chain that was
-# once inert — mu-plugin logging, acquisition reading the right file, parser
-# matching, scenario firing, LAPI decision, bouncer pulling — carried the
-# event, and each link is observable in the record: the alert mail carries the
-# detection timestamp and the nginx log carries the enforcement one, so the
-# gap between them is measurable rather than asserted.
-#
-# That is recorded here, in the file that holds up this chain as the canonical
-# failure, because a document that only accumulates defects teaches the wrong
-# lesson. The chain is no longer a cautionary tale. It is a control with a
-# live result and a measured latency.
-#
-# The alert itself earned its keep too. It carries a line reading "if this
-# address is your reverse proxy rather than a real client, forwarding is
-# misconfigured and this lockout is affecting EVERY visitor" — self-diagnosing
-# output that tells the operator which of two very different situations they
-# are in, before they start investigating. In this case the address was a real
-# client and the note correctly did not apply.
-#
-# The compliance-testing literature names this exactly: positive tests
-# "indicate whether system controls are designed effectively, but are unable to
-# ensure that an implemented control is actually effective at protecting an
-# asset". The fix is a negative control per scenario — feed the failure, assert
-# the system refuses.
+# The rest of the suite proves a control is present and well formed. This feeds it
+# the failure and asserts that it refuses. Controls here have been present, well
+# formed and inert: a parser reading the wrong log, a checksum constant nothing
+# used, a firewall that failed to load under an install that reported success.
+# The list, and the day the login chain was seen working: docs/design-notes.md.
 #
 # WHAT THIS DOES
 #
@@ -88,82 +40,28 @@ echo "════════════════════════�
 echo "  Each case supplies the FAILURE condition and asserts the control closes."
 echo ""
 
-# ── 1. Squid down under production must block certification ──────────────────
-echo "── Egress proxy"
-_t1() {
-  local prof="$1" running="$2"
-  local blocked=0
-  block_production() { blocked=1; }
-  warn() { :; }; ok() { :; }
-  DEPLOYMENT_PROFILE="$prof"
-  # The shipped shape: a non-running Squid under production blocks.
-  if [ "$running" != "yes" ]; then
-    if [ "${DEPLOYMENT_PROFILE:-standard}" = "production" ]; then
-      block_production "Squid did not start"
-    fi
-  fi
-  echo "$blocked"
-}
-[ "$(_t1 production no)" = "1" ] \
-  && _p "Squid down + production -> certification BLOCKED" \
-  || _f "Squid down + production did NOT block" "a VM with no egress proxy would be handed over"
-# The "standard" profile no longer exists. An UNSET profile must now behave as
-# production -- the strict default -- because a variable that goes missing must
-# not silently relax every control. That is the case worth testing.
-_t1u() { local blocked=0; block_production() { blocked=1; }; warn() { :; }; ok() { :; }
-  unset DEPLOYMENT_PROFILE
-  if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then block_production "x"; fi
-  echo "$blocked"; }
-[ "$(_t1u)" = "1" ] \
-  && _p "UNSET profile behaves as production (strict default)" \
-  || _f "an unset profile relaxed the controls" "a missing variable must not open a boundary"
-[ "$(_t1 production yes)" = "0" ] \
-  && _p "Squid up   + production -> no false block" \
-  || _f "Squid up still blocked" "a working control must not fail the install"
-
-# ── 2. nftables failing to load must block ───────────────────────────────────
-echo ""
-echo "── Host firewall"
-_t2() {
-  local prof="$1" loaded="$2"
-  local blocked=0
-  block_production() { blocked=1; }
-  warn() { :; }; ok() { :; }
-  DEPLOYMENT_PROFILE="$prof"
-  if [ "$loaded" != "yes" ]; then
-    if [ "${DEPLOYMENT_PROFILE:-standard}" = "production" ]; then
-      block_production "nftables ruleset FAILED to load"
-    fi
-  fi
-  echo "$blocked"
-}
-[ "$(_t2 production no)" = "1" ] \
-  && _p "ruleset fails to load + production -> BLOCKED" \
-  || _f "no firewall did NOT block" "this exact case shipped: install reported success with no filter table"
-[ "$(_t2 production yes)" = "0" ] \
-  && _p "ruleset loads -> no false block" \
-  || _f "loaded ruleset blocked" "false positive"
+# Squid, the profile and the enrolment key: test-one-profile.sh runs the real code.
 
 # ── 3. MFA requested but plugin absent must block ────────────────────────────
 echo ""
 echo "── Admin MFA"
 _t3() {
-  local want="$1" active="$2" prof="$3"
+  local want="$1" active="$2"
   local blocked=0
   block_production() { blocked=1; }
   warn() { :; }; ok() { :; }
   if [ "$want" = "1" ] && [ "$active" != "yes" ]; then
-    [ "$prof" = "production" ] && block_production "MFA requested, plugin not active"
+    block_production "MFA requested, plugin not active"
   fi
   echo "$blocked"
 }
-[ "$(_t3 1 no production)" = "1" ] \
+[ "$(_t3 1 no)" = "1" ] \
   && _p "MFA requested + plugin absent -> BLOCKED" \
   || _f "MFA silently degraded" "the operator asked for MFA and would get none"
-[ "$(_t3 1 yes production)" = "0" ] \
+[ "$(_t3 1 yes)" = "0" ] \
   && _p "MFA requested + plugin active -> no block" \
   || _f "working MFA blocked" "false positive"
-[ "$(_t3 0 no production)" = "0" ] \
+[ "$(_t3 0 no)" = "0" ] \
   && _p "MFA not requested -> no block" \
   || _f "blocked without MFA being asked for" "false positive"
 
@@ -241,35 +139,6 @@ _t6() { # marker-present -> exit code --check would return
 [ "$(_t6 no)" = "0" ] \
   && _p "no blocker -> --check exits 0" \
   || _f "clean VM reported unhealthy" "false positive"
-
-# ── 6b. SMTP must fail CLOSED under production when the relay won't resolve ──
-echo ""
-echo "── SMTP egress"
-_t6b() { # profile, resolved -> "open" | "closed" | "port-only"
-  local prof="$1" resolved="$2"
-  if [ "$resolved" = "yes" ]; then echo "pinned"; return; fi
-  if [ "$prof" = "production" ]; then echo "closed"; else echo "port-only"; fi
-}
-[ "$(_t6b production no)" = "closed" ] \
-  && _p "relay unresolvable + production -> egress CLOSED, not left open" \
-  || _f "production left SMTP open to any host on 587" \
-        "that is an exfiltration path out of a boundary built to have none"
-[ "$(_t6b production yes)" = "pinned" ] \
-  && _p "relay resolves -> destination-pinned" \
-  || _f "resolution succeeded but no pin applied" "the restriction is not being applied"
-
-# ── 6c. Production must require the egress boundary ──────────────────────────
-echo ""
-echo "── Egress required under production"
-_t6c() { local prof="$1" ep="$2" blocked=0
-  block_production() { blocked=1; }
-  if [ "$prof" = "production" ] && [ "$ep" != "1" ]; then block_production "no egress"; fi
-  echo "$blocked"; }
-[ "$(_t6c production 0)" = "1" ] \
-  && _p "production without egress filtering -> BLOCKED" \
-  || _f "production certified with no outbound filtering" \
-        "a compromised plugin could reach any host on the internet"
-[ "$(_t6c production 1)" = "0" ] && _p "production with egress -> no block" || _f "false block" ""
 
 # ── 7. The guards must still EXIST in the shipped code ───────────────────────
 # The cases above drive the SHAPE of each guard. That is useful and it is not
@@ -899,9 +768,7 @@ _guard "MFA absence calls block_production" \
   "payload/stages/10-security-tooling-and-validation.sh" "block_production \"MFA"
 _guard "the blocker marker is checked by --check" \
   "payload/bin/validate-wordpress.sh" "PRODUCTION-BLOCKERS"
-_guard "production requires the egress boundary" \
-  "payload/stages/09-crowdsec-and-backup.sh" "EGRESS_PROXY is off"
-_guard "SMTP fails closed under production" \
+_guard "SMTP fails closed" \
   "lib/03-dynamic-configs.sh" "SMTP_FAILED_CLOSED=1"
 _guard "the SMTP closure is recorded as a blocker" \
   "payload/stages/09-crowdsec-and-backup.sh" "SMTP egress is CLOSED"
@@ -1269,7 +1136,7 @@ fi
 # failed with "no space left on device" inside a message about vulnerability
 # databases, so the cause read as Trivy or the network, never as disk.
 #
-# Under the production profile an incomplete scan correctly blocks the
+# An incomplete scan correctly blocks the
 # update, so a 256 MB tmpfs silently blocked every security update.
 _guard "update.sh stages Trivy's download through the cache dir, not /tmp" \
   "payload/bin/update.sh" 'TRIVY_TMPDIR="\${TRIVY_CACHE_DIR}/tmp"'

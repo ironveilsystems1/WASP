@@ -22,11 +22,11 @@ unavailable. A copy on the workstation that generated the keys is not custody.
 | | |
 |---|---|
 | What | The private half of the keypair that decrypts off-site backups |
-| Where generated | `wasp-offsite-backup.sh init`, on the VM |
-| Public half | In `/etc/wp-install/vars.sh` as `OFFSITE_AGE_RECIPIENT` — safe to share |
-| Private half | **Shown once at init and never stored on the VM, deliberately** |
+| Where generated | **On your own computer**, with `age-keygen`. Never on the VM |
+| Public half | In `/etc/wp-install/offsite.conf` as `OFFSITE_AGE_RECIPIENT` — safe to share |
+| Private half | In the file `age-keygen` wrote, `AGE-SECRET-KEY-...`. **Never stored on the VM, deliberately** |
 | If lost | Every existing encrypted backup is permanently undecryptable. Not difficult — impossible |
-| Rotating it | Orphans all prior backups. `wp-rotate-secrets.sh` refuses to touch it for exactly this reason |
+| Changing it | `wasp-offsite-backup.sh set-key`. Backups already stored still need the old one, so keep both. `wp-rotate-secrets.sh` refuses to touch it for exactly this reason |
 
 **The private key is not on the VM on purpose.** If it were, an attacker who
 reached the VM could decrypt the backups they just encrypted, which defeats the
@@ -79,7 +79,7 @@ All of these can be regenerated from the provider. None loses data.
 | Root console password | Not stored — set at install | Proxmox console + single-user boot |
 | CrowdSec enrolment key | `/etc/crowdsec/` | Re-enrol from the CrowdSec console |
 | CrowdSec CTI key | `/etc/wp-install/vars.sh` | New key from the console |
-| Wordfence token | `/etc/wp-install/` (0600) | New token from Wordfence |
+| Wordfence token, and the optional second | `/etc/wp-install/vuln-sources.conf` (0600) | New token from Wordfence, then `wp-plugins.sh set-key wordfence` or `wordfence2` |
 | MaxMind licence key | netrc file, root-only | New key from MaxMind |
 | Object-storage keys | `/etc/wp-install/rclone.conf` (0600) | New token from the provider. **Does not affect decryptability — that is the age key** |
 

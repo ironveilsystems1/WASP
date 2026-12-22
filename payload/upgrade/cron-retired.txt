@@ -5,3 +5,6 @@
 #
 # 10.16: the weekly integrity check moved to wasp-alerts.sh, which emails a failure.
 30 4 * * 1 /usr/local/bin/wp-plugins.sh verify >/dev/null 2>&1
+#
+# 10.59: the nightly Alpine update moved to wasp-host-scan.sh, which reports a failure.
+0 3 * * * apk update -q && apk upgrade --no-cache -q && logger -t alpine-autoupdate done

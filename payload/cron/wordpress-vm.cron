@@ -1,3 +1,9 @@
+# Alpine's updates, nightly (03:00 UTC), and a daily look at the VM under the
+# site (05:20 UTC): updates waiting, a kernel waiting for a reboot, and known
+# flaws in Alpine, Podman and the images now running (10.59). The first replaces
+# a line that said nothing when it failed.
+0 3 * * * /usr/local/bin/wasp-host-scan.sh patch >/dev/null 2>&1
+20 5 * * * /usr/local/bin/wasp-host-scan.sh --notify >/dev/null 2>&1
 # FORENSIC FIX (new-audit Medium finding): wp-cron-run.sh and
 # wp-db-backup.sh below each now hold their own mkdir-based lock (matching
 # update.sh's existing convention) before doing anything state-changing,

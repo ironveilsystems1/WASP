@@ -252,8 +252,10 @@ EOF
   ls "$V/var/lib/wasp-upgrade/backups/" > /dev/null
   sed -i "s/^WASP_VERSION=.*/WASP_VERSION='10.14'/" "$V/etc/wp-install/vars.sh" 2>/dev/null
   _snap > "$W/s4"
-  # The egress allowlist is not the upgrade's to take back (see below); everything else is.
-  if [ "$rc" = 0 ] && diff <(grep -v ' ./opt/squid/' "$W/s0") <(grep -v ' ./opt/squid/' "$W/s4") >/dev/null; then
+  # The egress allowlist is not the upgrade's to take back (see below), nor are the
+  # protections its steps add (10.59: kernel TLS stays off). Everything else is.
+  if [ "$rc" = 0 ] && diff <(grep -vE ' ./(opt/squid|etc/modprobe.d)/' "$W/s0") <(grep -vE ' ./(opt/squid|etc/modprobe.d)/' "$W/s4") >/dev/null \
+     && printf '%s' "$out" | grep -q 'Protections the upgrade added'; then
     _p "$L: rollback restores exactly what was there before the upgrade"
   else _f "$L: rollback" "rc=$rc $(diff "$W/s0" "$W/s4" | head -8) $out"; fi
   grep -qxF support.brainstormforce.com "$V/opt/squid/config/allowlist-runtime.txt" \

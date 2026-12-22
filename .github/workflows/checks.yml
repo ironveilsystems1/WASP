@@ -35,10 +35,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq busybox yara nftables jq zip unzip \
-            php-cli php-mysql php-sqlite3 php-zip php-mbstring apache2 mariadb-server
+            php-cli php-mysql php-sqlite3 php-zip php-mbstring apache2 mariadb-server nginx age
+          # nginx: test-nginx-snippet.sh loads the printed proxy settings into it. age: test-age-key.sh.
           # apache2: test-seo-tool.sh serves the generated redirects through a real Apache.
           # mariadb-server: test-update-wp-e2e.sh runs update.sh wp against a real MariaDB (host-bound accounts).
-          sudo systemctl stop apache2 mariadb 2>/dev/null || true
+          sudo systemctl stop apache2 mariadb nginx 2>/dev/null || true
       # Root: the repair tests (remoteip-fix and others) refuse to run without it,
       # exactly as the tools do on a VM.
       # 10.48: a VM built on 10.26 upgraded by its own 10.26 tool. e2b900f is
@@ -251,11 +252,7 @@ jobs:
       # though nothing is loaded. Without it every ruleset "fails" for the wrong reason.
       options: --cap-add NET_ADMIN
     timeout-minutes: 45
-    # First run (10.23) found four real Alpine bugs, fixed in 10.24; the second
-    # (10.24) was clean but for openssl, which the Hive tests need for their
-    # certificates. Remove this line after its first green run, so it gates
-    # like the others.
-    continue-on-error: true
+    # Gates like the others since 10.58, after its first green run (10.57).
     steps:
       # actions/checkout needs the runner's glibc node, which an Alpine container
       # cannot run, so the tree is fetched with git.
@@ -271,12 +268,30 @@ jobs:
           # hostile archives itself, before the import's own check can be seen to).
           # perl: lib/pve-backup-jobs.pl (JSON::PP). util-linux-misc: script(1),
           # for the installer seal's terminal checks.
-          apk add --no-cache python3 curl jq openssl zip unzip yara nftables tar perl util-linux-misc \
+          apk add --no-cache python3 curl jq openssl zip unzip yara nftables tar perl util-linux-misc nginx age \
             php85 php85-curl php85-mysqli php85-sqlite3 php85-pdo_sqlite php85-zip php85-mbstring php85-ctype php85-tokenizer
           ln -sf /usr/bin/php85 /usr/bin/php
       - name: test/run-all-checks.sh
         working-directory: wasp
         run: BUSYBOX=/bin/busybox bash test/run-all-checks.sh
+
+  rates:
+    name: Malware detection rates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install yara
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq yara
+      # Fetches published plugins and malware samples at recorded commits, scans
+      # them with the shipped scanner, runs none of them, and fails if fewer
+      # samples are found or more clean files are called CRITICAL or HIGH.
+      - name: test/malware-rates.sh --check
+        run: |
+          sudo bash test/malware-rates.sh --check --markdown /tmp/rates.md
+          cat /tmp/rates.md >> "$GITHUB_STEP_SUMMARY"
 
   signature:
     name: Release signature

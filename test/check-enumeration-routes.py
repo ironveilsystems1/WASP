@@ -150,7 +150,7 @@ def main():
     # not raise and abandon every assertion after it. Found by running this
     # file against the unfixed source, which is the only way that gets found.
     _ajax_at = hard.find("location = /wp-admin/admin-ajax.php")
-    _regex_at = hard.find("location ~* ^/(wp-admin/")
+    _regex_at = hard.find("location ~* ^/wp-admin/")
     check(
         "admin-ajax is emitted before the admin regex location",
         _ajax_at != -1 and _regex_at != -1 and _ajax_at < _regex_at,
@@ -171,7 +171,7 @@ def main():
     )
     check(
         "nginx-snippet denies the version-disclosing files",
-        "readme" in hard and "license.txt" in hard,
+        r"readme\\.html|license\\.txt)$ { deny all; }" in hard,
         "readme.html and license.txt publish the exact core version, which is "
         "the first thing a scanner reads to choose an exploit.",
     )

@@ -242,21 +242,41 @@ CS_ENROLLED=0
 if [ -n "${CROWDSEC_ENROLL_KEY}" ]; then
   CS_ENROLL_TRIED=1
   ts "CrowdSec console auto-enrolment"
-  CS_NAME=$(hostname 2>/dev/null || echo "wordpress-vm")
-  if PRUN exec crowdsec cscli console enroll \
-       --name "${CS_NAME}" \
-       --tags "wordpress,msp,podman,alpine" \
-       "${CROWDSEC_ENROLL_KEY}" 2>/dev/null; then
-    ok "CrowdSec enrolled as '${CS_NAME}' — accept it at https://app.crowdsec.net"
-    ok "  Then restart: podman restart crowdsec"
-    CS_ENROLLED=1
-  else
-    warn "CrowdSec enrolment failed — check key at app.crowdsec.net"
-    warn "  Manual: podman exec crowdsec cscli console enroll <key>"
+  # cscli takes the key only as an argument, and an argument is readable in /proc
+  # by every account on the VM. So other accounts' processes are hidden while it
+  # runs, checked as an account with no rights, and put back afterwards. If that
+  # cannot be done the key is not used: `enroll --quick` needs none.
+  _ps_opts=$(awk '$2=="/proc"{o=$4} END{print o}' /proc/mounts 2>/dev/null)
+  _ps_back="remount,nosuid,nodev,noexec,relatime,hidepid=0"
+  if printf ',%s' "$_ps_opts" | grep -q ',hidepid='; then
+    _ps_back=""   # hidden already, by whoever runs this VM: leave it so
   fi
+  mount -o remount,nosuid,nodev,noexec,relatime,hidepid=2 /proc 2>/dev/null || true
+  if su -s /bin/sh nobody -c 'test ! -e /proc/1' 2>/dev/null; then
+    CS_NAME=$(hostname 2>/dev/null || echo "wordpress-vm")
+    if PRUN exec crowdsec cscli console enroll \
+         --name "${CS_NAME}" \
+         --tags "wordpress,msp,podman,alpine" \
+         "${CROWDSEC_ENROLL_KEY}" 2>/dev/null; then
+      ok "CrowdSec enrolled as '${CS_NAME}' — accept it at https://app.crowdsec.net"
+      ok "  Then restart: podman restart crowdsec"
+      CS_ENROLLED=1
+    else
+      warn "CrowdSec enrolment failed — the key may be wrong or already used"
+      warn "  Without a key: doas podman exec crowdsec cscli console enroll --quick"
+    fi
+  else
+    warn "CrowdSec not enrolled: the key could not be hidden from other accounts, so it was not used"
+    warn "  Without a key: doas podman exec crowdsec cscli console enroll --quick"
+  fi
+  if [ -n "$_ps_back" ]; then
+    mount -o "$_ps_back" /proc 2>/dev/null || warn "  /proc still hides other accounts' processes until the next reboot"
+  fi
+  unset _ps_opts _ps_back
   # Scrub key from disk now that it's been used
   sed -i 's/^CROWDSEC_ENROLL_KEY=.*/CROWDSEC_ENROLL_KEY=""/' \
     /etc/wp-install/vars.sh 2>/dev/null || true
+  CROWDSEC_ENROLL_KEY=""
 fi
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -284,6 +304,8 @@ install -m 0644 "${PAYLOAD_DIR}/malware/wp-malware.yar" /etc/wp-install/malware/
 install -m 0644 "${PAYLOAD_DIR}/malware/wp-malware-uploads.yar" /etc/wp-install/malware/wp-malware-uploads.yar
 # PHP-only rules (10.52): the scanner hands them the list of PHP files.
 install -m 0644 "${PAYLOAD_DIR}/malware/wp-malware-php.yar" /etc/wp-install/malware/wp-malware-php.yar
+# Published webshell rules, copied into WASP with their author and license (10.59).
+install -m 0644 "${PAYLOAD_DIR}/malware/signature-base-php.yar" /etc/wp-install/malware/signature-base-php.yar
 mkdir -p /var/lib/wp-quarantine /var/lib/wp-malware-scan
 chmod 700 /var/lib/wp-quarantine
 ok "wp-malware-scan.sh installed (structural / core / yara / db / clamav)"
@@ -422,9 +444,7 @@ if [ "${MFA_ENFORCE:-0}" = "1" ]; then
   # This is a real, still-unmet condition at the moment the install ends, so it
   # is still a blocker -- but one with a stated resolution path that requires no
   # operator action beyond the setup wizard they already have to do.
-  if [ "${DEPLOYMENT_PROFILE:-production}" = "production" ]; then
-    block_production "MFA was requested but the Two Factor plugin cannot be installed until WordPress setup is completed (STEP 1 in the banner below). A deferred installer will install and activate it automatically within 10 minutes of you finishing setup, and will clear this blocker itself. Verify with: wp-plugins.sh mfa"
-  fi
+  block_production "MFA was requested but the Two Factor plugin cannot be installed until WordPress setup is completed (STEP 1 in the banner below). A deferred installer will install and activate it automatically within 10 minutes of you finishing setup, and will clear this blocker itself. Verify with: wp-plugins.sh mfa"
 fi
 # Set the expectation about the first reboot BEFORE it happens. MariaDB takes
 # 20-60s to accept connections after a cold start and wp-container only waits
@@ -669,7 +689,7 @@ echo "║     Admin : ${ADMIN_URL}"
 echo "║  WP         : ${WP_IMAGE}"
 echo "║  MariaDB    : ${DB_IMAGE}  (internal wp-db only)"
 echo "║  CrowdSec   : ${CROWDSEC_IMAGE}"
-echo "║  Digest pin : ${DIGEST_PIN_SUMMARY:-disabled}$([ "${DIGEST_PIN_COUNT:-0}" != "3" ] && [ "${DIGEST_PIN_SUMMARY:-}" != "disabled" ] && echo " — see ${DIGEST_PIN_LOG}")"
+echo "║  Digest pin : ${DIGEST_PIN_SUMMARY:-disabled}$([ "${DIGEST_PIN_COUNT:-0}" != "${DIGEST_PIN_TOTAL:-4}" ] && [ "${DIGEST_PIN_SUMMARY:-}" != "disabled" ] && echo " — see ${DIGEST_PIN_LOG}")"
 echo "║  Kernel     : $(uname -r)"
 echo "╠════════════════════════════════════════════════════════════╣"
 echo "║  Credentials  : /root/.wp-credentials (chmod 600)"
@@ -710,10 +730,11 @@ echo "╠═══════════════════════�
 if [ "${CS_ENROLLED:-0}" = 1 ]; then
 echo "║  CrowdSec: ENROLLED — accept at https://app.crowdsec.net"
 elif [ "${CS_ENROLL_TRIED:-0}" = 1 ]; then
-echo "║  CrowdSec: enrolment FAILED — new key from the console:"
-echo "║    doas podman exec crowdsec cscli console enroll <key>"
+echo "║  CrowdSec: NOT ENROLLED — this prints a link, no key needed:"
+echo "║    doas podman exec crowdsec cscli console enroll --quick"
 else
-echo "║  CrowdSec: podman exec crowdsec cscli console enroll <k>"
+echo "║  CrowdSec console (optional), prints a link, no key needed:"
+echo "║    doas podman exec crowdsec cscli console enroll --quick"
 fi
-echo "║  SSL: put behind NPM  OR  apk add certbot certbot-apache"
+echo "║  HTTPS: at your reverse proxy. Nothing in this VM serves 443."
 echo "╚════════════════════════════════════════════════════════════╝"

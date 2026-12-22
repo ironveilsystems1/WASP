@@ -37,8 +37,8 @@ _f() { FAIL=$((FAIL+1)); printf '  [FAIL] %s\n         %s\n' "$1" "${2:-}"; }
 _render() {   # role -> NFT_CONF on stdout
   bash -c 'msg_ok(){ :; }; msg_warn(){ :; }; msg_info(){ :; }; msg_error(){ :; }; _ssv(){ printf "%s" "$1"; }
     WASP_ROLE="$2" SSH_CIDR="192.0.2.0/24" WEB_CIDR="198.51.100.10" PROXY_IP="198.51.100.10" ADMIN_CIDR="192.0.2.0/24"
-    ALLOWED_ADMIN_IP="" SMTP_HOST="" RESTRICT_EGRESS=1 EGRESS_PROXY=1 CS_ENFORCEMENT=local VM_DNS="192.0.2.1"
-    DEPLOYMENT_PROFILE=production WP_ADMIN_SLUG="" HIVE_DASHBOARD_CIDR="192.0.2.0/24" HIVE_INGEST_CIDR="203.0.113.0/24"
+    ALLOWED_ADMIN_IP="" SMTP_HOST="" RESTRICT_EGRESS=1 CS_ENFORCEMENT=local VM_DNS="192.0.2.1"
+    WP_ADMIN_SLUG="" HIVE_DASHBOARD_CIDR="192.0.2.0/24" HIVE_INGEST_CIDR="203.0.113.0/24"
     TMPDIR=/tmp REPO_DIR="$1" SCRIPT_DIR="$1"
     f(){ . "$1/lib/03-dynamic-configs.sh"; }; f "$1" >/dev/null 2>&1; printf "%s\n" "$NFT_CONF"' _ "$REPO" "$1"
 }

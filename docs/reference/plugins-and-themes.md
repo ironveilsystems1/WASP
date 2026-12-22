@@ -1,0 +1,210 @@
+# Plugins, themes and PHP functions
+
+*Part of the reference behind the [WASP manual](../manual/README.md).*
+
+## Commercial themes and plugins
+
+Two things are needed for a paid theme like Divi or Elementor Pro: getting it
+installed, and letting it reach its licence server so it keeps receiving
+security fixes.
+
+### Getting files onto the VM
+
+**`scp` without `-O` will fail against this VM.** You get:
+
+```
+subsystem request failed on channel 0
+scp: Connection closed
+```
+
+That is not a network fault, a key problem or a permissions issue, and it looks
+like all three. OpenSSH 9 and later use the SFTP protocol for `scp` by default.
+This VM's `sshd_config` is written from scratch by the installer and declares no
+`Subsystem sftp`, so there is no `sftp-server` for the client to talk to.
+
+**Use `scp -O`.** It works on every install with nothing to add:
+
+```sh
+scp -O local-file.zip admin@your-vm:/var/lib/wasp-import/incoming/
+scp -O -r local-directory/ admin@your-vm:/var/lib/wasp-import/incoming/name/
+```
+
+`-O` forces the original SCP protocol, which needs no subsystem. OpenSSH
+considers that protocol outdated, and it is nonetheless the option that works
+here without installing anything.
+
+**`rsync` is NOT installed by default.** It is added only when the off-site
+backup method is `rsync`; an `s3` or `rclone` install does not have it, and
+the failure is remote-side and easy to misread:
+
+```
+sh: rsync: not found
+rsync: connection unexpectedly closed (0 bytes received so far) [sender]
+```
+
+That says the VM has no `rsync`, not that anything is wrong with the transfer.
+If you want it — worth it for large or repeated transfers, since it shows
+progress and resumes:
+
+```sh
+doas apk add rsync                       # on the VM, once
+rsync -avP local-file.zip admin@your-vm:/var/lib/wasp-import/incoming/
+```
+
+It is not installed by default deliberately: every additional binary reachable
+over SSH is surface on a VM built to minimise that, and `scp -O` covers the
+same ground. Adding it is a reasonable choice, not a fix for something broken.
+
+**Two things that cost a real operator a round trip each**, worth stating
+because neither produces a helpful error:
+
+- **Filenames are case-sensitive at both ends.** `divi.zip` and `Divi.zip` are
+  different files. `scp` reports `stat local "divi.zip": No such file or
+  directory`, and `install-file` reports `No such file` for the same reason —
+  correct, and easy to read as the transfer having failed.
+- **Use an absolute local path** when the shell's working directory is not
+  obvious, particularly on removable media.
+
+If you would rather have the SFTP subsystem enabled, that is a deliberate
+choice rather than an oversight: it adds another binary reachable over SSH on a
+VM built to minimise exactly that. `rsync` and `scp -O` both work without it.
+
+### Installing one
+
+`DISALLOW_FILE_MODS` is set on every install, which
+removes **Plugins → Add New**, **Appearance → Themes → Add New** and the upload
+form from wp-admin entirely. That is deliberate — a hijacked admin session
+cannot install arbitrary PHP — but you still need a way to install a legitimate
+theme. Two options:
+
+```sh
+# Preferred: install from a file, no hardening change at all
+scp -O divi.zip admin@your-vm:/var/lib/wasp-import/incoming/
+# -O is required — see "Getting files onto the VM" for why
+doas wp-plugins.sh install-file /var/lib/wasp-import/incoming/divi.zip --activate
+
+# Or lift the restriction, upload in wp-admin, then put it back
+doas wp-hardening.sh disable file-mods
+doas wp-hardening.sh enable  file-mods
+```
+
+Both are in `wasp-menu` → Security. The first is preferred because it never
+lowers the hardening: `wp-cli` is explicitly unaffected by `DISALLOW_FILE_MODS`
+(WordPress documents language installs as the sole exception), so the console
+path keeps working while the admin UI stays closed.
+
+### Updating one
+
+`DISALLOW_FILE_MODS` removes the **update** UI as well as the install UI. A
+commercial theme with a newer version available will show no update section, no
+"update now" link, and no notification — even when the licence is entered
+correctly and the vendor's servers are reachable.
+
+That is the control working, and it is easy to misread as an egress problem.
+Reported from a live VM: Divi 4.27.4 installed, 4.27.8 available, licence
+accepted, Squid allowing `.elegantthemes.com`, information fetching correctly —
+and no update section anywhere. Nothing was broken.
+
+**Preferred: install the new version over the old one.** No hardening change:
+
+```sh
+# download the new zip from the vendor, then
+# scp -O works on every install. rsync is only present when the off-site
+# backup method is rsync; see "Getting files onto the VM".
+scp -O Divi-4.27.8.zip admin@your-vm:/var/lib/wasp-import/incoming/
+
+# scp also works, but ONLY with -O. Without it you get:
+#     subsystem request failed on channel 0
+#     scp: Connection closed
+# OpenSSH 9 and later use SFTP for scp by default, and this VM's sshd_config is
+# written from scratch without a Subsystem line — so there is no sftp-server to
+# answer. -O forces the original SCP protocol, which does not need it.
+scp -O Divi-4.27.8.zip admin@your-vm:/var/lib/wasp-import/incoming/
+doas wp-plugins.sh install-file /var/lib/wasp-import/incoming/Divi-4.27.8.zip
+```
+
+`install-file` replaces an existing theme in place — wp-cli reports *"Removing
+the old version of the theme"* and keeps your settings, since Divi stores those
+in the database rather than in the theme directory.
+
+**Or lift the restriction, update in wp-admin, and put it back:**
+
+```sh
+doas wp-hardening.sh disable file-mods
+#   update in Appearance → Themes, then immediately:
+doas wp-hardening.sh enable  file-mods
+doas wp-hardening.sh status          # confirm it went back
+```
+
+The second path is what most people reach for and it is the weaker of the two.
+It opens arbitrary PHP installation for as long as it is left off, and the risk
+is not the update — it is forgetting to re-enable. `wp-hardening.sh status`
+reports the current state, and the weekly checklist asks about it for exactly
+this reason.
+
+**Neither path lets the vendor auto-update.** That is intentional. Automatic
+theme updates mean a third party can push code into a client site without
+anyone reviewing it, which is the supply-chain risk this platform exists to
+narrow. Updates here are deliberate, and they happen when you decide.
+
+`install-file` takes a **local file only** — never a URL. That is not
+awkwardness for its own sake: `wp-plugins.sh install <slug>` exists precisely
+because its source is always the official directory over TLS, and accepting an
+arbitrary URL would collapse that into "download and run anything". Here the
+trust decision is made off-box by a human at `scp` time. Pass `--sha256 <hash>`
+and it verifies before installing; without one it records the hash it saw, so
+what was installed can be compared later against what the vendor shipped.
+
+**Do not commit the .zip to your repository.** It freezes the theme at one
+version while the vendor keeps shipping fixes, adds tens of megabytes to git
+history forever, does not save the licensing step (each site still needs its own
+vendor API key), and redistributes a commercial product under your name — the
+GPL covers the code, not the trademark. Keep it in your own asset store and
+copy it per install.
+
+### Letting it update
+
+A paid theme that cannot reach its licence server installs fine and then never
+updates, which for a page builder means it silently stops receiving security
+fixes. The installer asks which builder you use and allows only that one through
+the egress proxy. To add another later:
+
+```sh
+doas wasp-egress.sh allow .elegantthemes.com --permanent    # Divi
+doas wasp-egress.sh allow .elementor.com --permanent        # Elementor
+doas wasp-egress.sh discovery                               # what the site actually reaches
+doas wasp-egress.sh reconcile                               # what the plugins installed here need
+```
+
+Without `--permanent` an `allow` closes again within the hour, which is right
+for a one-off and wrong for a vendor the site updates from.
+
+Nothing is allowed that you did not ask for. Every entry is a destination a
+compromised WordPress may reach, so a builder you do not run is pure surface.
+
+## PHP process-execution functions
+
+`disable_functions` blocks `system()`, `shell_exec()`, `exec()`, `proc_open()`
+and their usual fallbacks. It is the single highest-value line in the PHP
+config, and it is on by default.
+
+Nearly every off-the-shelf PHP webshell — c99, r57, WSO and the hundreds of
+variants dropped through a vulnerable plugin — calls one of these within its
+first few lines. Blocking them does not stop someone writing a bespoke shell,
+but it breaks the commodity ones outright, and commodity is what actually lands
+on a WordPress site.
+
+**WordPress core needs none of them.** What can need them: image-optimisation
+plugins that shell out to `jpegoptim`, some backup plugins that call `mysqldump`
+or `tar` directly, and a few server-status plugins. If one of those fails with
+"call to undefined function", this is why.
+
+```sh
+doas wp-hardening.sh status                # see the current state
+doas wp-hardening.sh disable php-exec      # allow them (reduces hardening)
+doas wp-hardening.sh enable  php-exec      # block them again
+```
+
+Before turning it off, it is worth asking whether the plugin that needs shell
+access is worth the exposure — usually there is an alternative that does the
+same job in PHP.

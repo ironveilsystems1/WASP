@@ -1,4 +1,4 @@
-# WASP 9.3 — Weekly MSP Maintenance Checklist
+# WASP — Weekly MSP Maintenance Checklist
 
 Client: ______________________  VM/Site: ______________________
 Date: ________________________  Operator: _____________________
@@ -25,7 +25,8 @@ Ticket/Change #: ______________  Build on VM: ___________________
 - [ ] `wasp-verify-integrity.sh` passes
 - [ ] Installed WordPress matches the current release at wordpress.org
       — `doas wp-plugins.sh core-version` shows files AND image agreeing
-- [ ] Alpine updates reviewed; reboot scheduled if the kernel changed
+- [ ] `doas wasp-host-scan.sh` — nothing to do for Alpine, the kernel, Podman or the
+      images; restart scheduled if it asks for one. The Proxmox host updated too
 - [ ] Container image digests current — `doas update.sh digest-check`
       *(detects a pinned tag being re-published, not a new release)*
 - [ ] Upstream currency — `doas update.sh upstream`

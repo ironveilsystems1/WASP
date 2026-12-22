@@ -107,9 +107,8 @@ _banner() {
   # Strip surrounding quotes with sed, not `tr -d` with nested shell quotes:
   # the concatenated `tr` form can degrade into an invalid character range.
   [ -r /etc/wp-install/vars.sh ] && _ver=$(sed -n 's/^WASP_VERSION=//p' /etc/wp-install/vars.sh | sed -e 's/^["'\'']//' -e 's/["'\'']$//' | head -1)
-  _prof=$(sed -n 's/^DEPLOYMENT_PROFILE=//p' /etc/wp-install/vars.sh 2>/dev/null | sed -e 's/^["'\'']//' -e 's/["'\'']$//' | head -1)
   printf '%s┌────────────────────────────────────────────────────┐%s\n' "$CYN" "$R"
-  printf '%s│%s  %sWASP operator menu%s   build %s  %s%s\n' "$CYN" "$R" "$B" "$R" "${_ver}" "${_prof:-standard}" ""
+  printf '%s│%s  %sWASP operator menu%s   build %s\n' "$CYN" "$R" "$B" "$R" "${_ver}"
   printf '%s└────────────────────────────────────────────────────┘%s\n' "$CYN" "$R"
   # A one-line health pulse at the top so the operator sees state before acting.
   if _have validate-wordpress.sh; then
@@ -2445,6 +2444,21 @@ EOF
     Press 9. Nothing is pulled or changed.
 EOF
     ;;
+  testing.22) _card "22 — Alpine, the kernel, Podman and the running images" <<'EOF'
+  WHAT IT DOES
+    Looks at the VM under the site: updates waiting, a new kernel waiting for a
+    restart, programs still running from before an update, and known flaws in
+    Alpine, Podman and the images now running. Changes nothing.
+
+  WHEN TO USE IT
+    It runs every morning and emails what is new. Use this to see it all now, or
+    after you have restarted the VM to see that the list is empty.
+
+  EXAMPLE
+    Press 22. "[TO DO]" lines come with the command. "[NOT CHECKED]" means a
+    check could not finish, which is not the same as a clean result.
+EOF
+    ;;
   testing.10) _card "10 — Image CVE scan (no change)" <<'EOF'
   WHAT IT DOES
     Scans the images actually running for HIGH and CRITICAL vulnerabilities.
@@ -3772,6 +3786,7 @@ menu_testing() {
    16) WordPress file integrity      ${DIM}wp-plugins.sh verify${R}
     9) Updates available (no change) ${DIM}update.sh check${R}
    10) Image CVE scan (no change)    ${DIM}update.sh trivy${R}
+   22) Alpine, kernel, Podman, images ${DIM}wasp-host-scan.sh${R}
    11) Mail path works               ${DIM}wp-mail.sh doctor${R}
    12) wp-cli can reach the site     ${DIM}wp-plugins.sh doctor${R}
    14) MFA / Two Factor status       ${DIM}wp-plugins.sh mfa${R}
@@ -3795,6 +3810,7 @@ EOF
       8) _have wasp-verify-integrity.sh && run "Tooling integrity" 0 wasp-verify-integrity.sh || _missing wasp-verify-integrity.sh ;;
       9) _have update.sh && run "Updates available" 0 update.sh check || _missing update.sh ;;
       10) _have update.sh && run "Image CVE scan" 0 update.sh trivy || _missing update.sh ;;
+      22) _have wasp-host-scan.sh && run "The VM under the site" 0 wasp-host-scan.sh || _missing wasp-host-scan.sh ;;
       11) _have wp-mail.sh && run "Mail doctor" 0 wp-mail.sh doctor || _missing wp-mail.sh ;;
       12) _have wp-plugins.sh && run "wp-cli doctor" 0 wp-plugins.sh doctor || _missing wp-plugins.sh ;;
       14) _have wp-plugins.sh && run "MFA / Two Factor status" 0 wp-plugins.sh mfa || _missing wp-plugins.sh ;;

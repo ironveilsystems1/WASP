@@ -125,10 +125,8 @@ _env_context() {
   echo "hostname  : $(hostname 2>/dev/null)"
   if [ -r "$VARS" ]; then
     _bv=$(_unquote "$(sed -n 's/^WASP_VERSION=//p' "$VARS" 2>/dev/null | head -1)")
-    _pf=$(_unquote "$(sed -n 's/^DEPLOYMENT_PROFILE=//p' "$VARS" 2>/dev/null | head -1)")
     _eg=$(_unquote "$(sed -n 's/^EGRESS_PROXY=//p' "$VARS" 2>/dev/null | head -1)")
     echo "build     : ${_bv}"
-    echo "profile   : ${_pf}"
     echo "egress    : ${_eg}"
   fi
   echo "alpine    : $(cat /etc/alpine-release 2>/dev/null)"

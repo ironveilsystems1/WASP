@@ -76,7 +76,6 @@ EXTERNAL = {
     'WASP_APPSEC', 'WASP_APPSEC_KEY', 'WASP_HIVE_ENROLL', 'WASP_ROLE',
     'WASP_PVE_BACKUP_JOB', 'WASP_PVE_BACKUP_OFFSITE',
     'WPVM_REPO_REF', 'WPVM_BOOTSTRAP_DIR',
-    'DEPLOYMENT_PROFILE',
 }
 
 # Assignments appear in more positions than the obvious one: after a case-arm

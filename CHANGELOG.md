@@ -6,6 +6,41 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.59 — The machine under the site, and a manual
+
+- **Alpine, its kernel, Podman and the running images are checked every day.** Images were scanned before an update and never again; Alpine's packages were updated by a line that said nothing when it failed; and nothing noticed a new kernel waiting for a restart. `wasp-host-scan.sh` does all of it, and emails what is new. In the menu under Testing, 22.
+- **Protection against this autumn's flaws**, on new VMs and by the upgrade on old ones. Each is explained in [`docs/ADVISORIES.md`](docs/ADVISORIES.md).
+  - **CVE-2026-98432** (remote code execution through any open TCP port): the packets it needs are dropped ahead of everything else, for the VM and its containers, and multipath TCP is off. A kernel without the fix is named.
+  - CVE-2026-139281 (IPv6 fragments past the firewall): dropped. CVE-2026-145930 (root through the kernel's TLS): the module does not load.
+  - CVE-2026-119977 (code run during a WordPress update): `wp-content/upgrade` is closed to browsers.
+  - MariaDB older than its fix for CVE-2026-92262 is named. Trivy cannot see it, because the image takes MariaDB from MariaDB's own packages.
+  - The installer warns when the Proxmox host's own kernel is open to CVE-2026-98432.
+- **Fixed: `wasp-triage.sh` passed WordPress versions that attackers were exploiting.** Anything from 7.0.4 up was "not known vulnerable", 7.1.1 and 7.1.3 among them. Each branch now has its own fixed release.
+- **Fixed: the malware scan stopped counting.** It read the first 1,000 signature matches, 50 PHP files in uploads and 400 media files, and said nothing about the rest. A badly infected site had files the scan never reported. All limits are gone; the screen shows 20 of a kind and says how many more. **Scan again after upgrading, above all a site imported while badly infected.**
+- **More malware found.** On WordPress infections from 2023 to 2026 that no rule was written from: 70%, up from 66% on the same files. On other webshells: 73%, up from 69%. 24 rules of WASP's own, written from samples and published analyses, and 29 by Arnim Rupp from signature-base. Published plugins called CRITICAL: still none, of 20,947 files. A rule file that fails to load is a finding now, not silence.
+- **Fixed: the settings `nginx-snippet` prints for NPM and NPMplus. Print them again and replace the old ones.** On NPM the old ones **removed four security headers from the site's pages**. They also locked everyone out of wp-admin where it was open, were refused by nginx where more than one address was allowed, blocked pages that began like the login page, counted picture uploads as sign-in attempts, and gave the steps in the order that takes the site down. Rewritten against both products' own templates, and run in a real nginx by `test-nginx-snippet.sh`. It also stops uploads over 64 MB, the VM's own limit, at the proxy. The manual has a complete example, which the same test compares with what the tool prints.
+- **The backup key is tried when you give it.** age 1.4 (1 December) makes post-quantum keys by default, which an older age cannot use: every upload would have been refused, starting that night. `wasp-offsite-backup.sh set-key` changes the key; the pages that said `init` could were wrong, and two said the private key was made on the VM, which it never is.
+- **A manual.** `docs/manual/`, sixteen chapters from planning to a break-in, in plain language, and a PDF of it. The README is a page and a half. What it used to hold is in `docs/reference/`.
+- **Moving diagrams.** The nine architecture diagrams are redrawn from the code as it is and light up step by step. They had still shown PHP 8.3, an optional Squid and the removed profiles.
+- **Two new checks on the documents**: every command and option they mention must exist, and links are followed between files. The first run found commands that never did.
+- **`SECURITY.md`**: where to report a flaw privately, and what happens then.
+- Installer: an SSH key is required, since SSH here does not take passwords and the prompt had offered one. The closing summary counts four images, and no longer offers HTTPS on the VM.
+
+## 10.58 — One set of guarantees, and numbers for the scanner
+
+- **Squid is always on.** The installer asked, with "no" as the default, although the README called it required and a VM built on "no" was refused certification. It no longer asks. `validate-wordpress.sh` fails a VM with no Squid, a stopped Squid, or a firewall that lets WordPress round it, and counts Squid's image among the pinned ones (4/4).
+- **No profiles.** The installer stopped offering `standard` earlier, but 17 places still honoured it, so a VM carrying the old setting updated without a scanner and warned where others stopped. All of it is gone, as is the question about image pinning, whose "no" was overruled a few lines later. The 10.58 upgrade step drops the old setting and makes the database need its firewall. A VM without Squid is told, not changed: switching it on under a live site would break whatever is not on the list.
+- **The malware scan is measured.** `test/malware-rates.sh` runs the shipped scanner over 212 real malware samples and 18,658 files of published WordPress code, fetched at recorded commits and never run or kept here. The first run found 60% of the samples. Twelve rules later: **93% of the 28 they were written against, and 69% of the 184 they were not**, which is the number to believe. Clean files called CRITICAL: none, before and after. Called HIGH: 8, before and after.
+  - New: a request that picks the function to call; request data run after unwrapping; an include with a scrambled path; a command run through a variable; decoded lists that call themselves; names spelled a letter at a time; string tables in `$GLOBALS`; several ways to run a command; server probing; small uploaders outside WordPress.
+  - Two of them first flagged Jetpack and WooCommerce as CRITICAL, which an import would have quarantined. The clean set caught it.
+  - CI runs it on every push and fails if a number gets worse.
+- **Speed figures.** `test/benchmark.sh` times the import, the scan and the pages of a small, a medium and a large site: on a two-CPU test machine an import takes 16 seconds, one minute and four minutes. Both sets of numbers: `docs/MEASUREMENTS.md`.
+- **The CrowdSec enrolment key is hidden during the install.** `cscli` takes it only as an argument, which every account on the VM could read. Other accounts' processes are now hidden while it runs, and this is checked first; if it cannot be done, the key is not used. Everywhere else WASP now suggests `cscli console enroll --quick`, which prints a link and needs no key.
+- **The Alpine CI job gates** like the others, after its first green run on 10.57.
+- **Openings of 60 lines or fewer.** Seven files began with up to 125 lines of story. It moved to `docs/design-notes.md`, and `check-header-length.py` holds the line.
+- **`AGENTS.md`: a guide for AI agents auditing this code.** Where to look, what should always hold, how to run the tests and check a release, and how to weigh and write up a finding. `check-agent-guide.py` keeps the files it names real.
+- README: the update candidate's description still said it could read password hashes, which 10.57 ended.
+
 ## 10.57 — What an update candidate can see
 
 - **An update candidate no longer reads the live database.** `update.sh wp` checks a new image beside the running site. Since 10.40 that candidate could not write, but its account could read everything, password hashes and form entries included. It now gets a temporary database of views, and its account has no right on the live one.

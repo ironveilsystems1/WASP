@@ -1,0 +1,36 @@
+# kind	repository	tag	commit	which files (a pattern on the path; - for all)
+#
+# clean            published WordPress code the rules were checked against while written
+# clean-unseen     published WordPress code they were not
+# tuned            samples the rules were written from
+# heldout-wp       files from hacked WordPress sites, found later than any the rules were written from
+# heldout-shells   webshells never read
+clean	WordPress/WordPress	7.2	911ec97ba04253128a0d7c90a0dad65341a33ca4	-
+clean	elementor/elementor	v4.0.8	29aaddd8918db1230c4470fc1197420747276f4e	-
+clean	rocklobster-in/contact-form-7	v6.2.6	5796e988d6c1f98e382cebfb903cd28327992dd4	-
+clean	woocommerce/woocommerce	11.4.1	1a45846da638c3de37a684554d5331a704df73e1	-
+clean	Yoast/wordpress-seo	29.1	dcb62e4096eaeb8a5d21c1d9e57876f77eee0f3f	-
+clean	Automattic/jetpack-production	16.5.2	f086c6a5fcbedcdccf2fa41f0a7264140021bfa0	-
+clean	wp-media/wp-rocket	v28.19	0f16f34987f6790e7e2aee478fd486e08a3f6146	-
+clean	impress-org/givewp	4.21.1.1	f6f7913eab00bb64785216db7627c0c21b7f6cf1	-
+clean	TablePress/TablePress	3.5.1	629f3f9592129e11790f28faac938c63a35dcf69	-
+clean	the-events-calendar/the-events-calendar	6.18.6	fad017ac5d26a4bf6d8a4bfc1c74339604d85750	-
+clean	polylang/polylang	3.9.3	50c04ba9cd3cbdd84a46e3faaf68c5e20cb9f0b6	-
+clean	easydigitaldownloads/easy-digital-downloads	3.7.3	7fb4ce3a47757101e8d49c8533e1be0330d66e37	-
+clean	WordPress/two-factor	0.17.0	12c033f7b7ac8a1b561e1b32aa944a0e6856fff5	-
+clean	bueltge/wordpress-multisite-enhancements	1.7.1	9c037343f948c0970ab9ba9bf3fafcb556f7f8bd	-
+clean-unseen	buddypress/buddypress	14.5.7	86685607e5937acf75f0136604fd7594f08953a8	-
+clean-unseen	AdvancedCustomFields/acf	6.8.13.1	fdca5a780cd66794657d12e43943aa2189cea4ae	-
+clean-unseen	johngodley/redirection	5.10.1	e8d00bd82bce6db82ba6e53a81459ab6377636fc	-
+clean-unseen	Sucuri/sucuri-wordpress-plugin	2.8.2	ebc0ea0b09316822c84366424b3bd11291046ae7	-
+clean-unseen	Codeinwp/neve	v4.2.21	1dfd9c306598a4a5c1c98d8ad94c522618eca920	-
+clean-unseen	wp-graphql/wp-graphql	v2.6.0	818ff308722dd6ddd8f7462312a59eff6e70740f	-
+clean-unseen	Automattic/wp-super-cache	v3.1.1	aa4b13f73826476e67a9f045f901af45a1488ba0	-
+clean-unseen	deliciousbrains/wp-migrate-db	2.7.12	032f0cb76fd6b09dde69db4708dac8e1dedb9f7e	-
+clean-unseen	woocommerce/action-scheduler	v3.1.5	93451c8b1061010f0dcf1ac50da7e4b44d119fb1	-
+clean-unseen	bbpress/bbPress	2.6.25	527082f15bf8d29bd5d23d1c41ad5975f402d196	-
+tuned	jvoisin/php-malware-finder	-	87b6d7faa4829b1e1c7c8895ef33d2b84d00b11f	/data/samples/
+tuned	marcocesarato/PHP-Malware-Collection	-	b23b4a3106caadf85e6e897b2db0b38c451b2b82	-
+tuned	stefanpejcic/wordpress-malware	-	723289917ad3723802b63bc534606dd3b4b6fa97	/[0-9.]+\.202[0-2]/
+heldout-wp	stefanpejcic/wordpress-malware	-	723289917ad3723802b63bc534606dd3b4b6fa97	/[0-9.]+\.202[3-9]/
+heldout-shells	bartblaze/PHP-backdoors	-	8ca75ed86a5594fb2efb4629cc417f220cda9c82	/(Obfuscated|Deobfuscated)/

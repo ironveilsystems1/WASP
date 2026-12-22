@@ -17,7 +17,7 @@ CrowdSec detecting on the tenant and enforcing at the edge.
 The single most useful finding from scoping this: **`ironveilsystems1/npmplus`
 is not a different kind of project.** It is the same architecture as WASP —
 `install.sh` + `lib/00`…`07` + `payload/` + `test/` — with the same self-
-bootstrap, the same deployment profiles, the same `vars.sh` injection, the same
+bootstrap, the same `vars.sh` injection, the same
 static-check discipline. 79 files.
 
 That makes this a composition problem rather than a rewrite. The two installers

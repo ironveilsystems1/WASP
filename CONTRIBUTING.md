@@ -83,6 +83,5 @@ has a subtlety, write it down where the next person will find it.
 
 ## Reporting a security issue
 
-Do not open a public issue. Email **security@ironveil.systems** with enough
-detail to reproduce it. If it affects deployed installations we will
-prioritise a fix and a signed release over anything else in progress.
+Do not open a public issue. Email **hello@ironveil.systems**. What to send, and what
+happens next: [SECURITY.md](SECURITY.md).

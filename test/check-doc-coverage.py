@@ -15,7 +15,7 @@ code fence or a diagram.
 """
 import glob, os, re, sys
 
-DOCS = ['README.md', 'ARCHITECTURE.md', 'INCIDENT-PLAYBOOK.md', 'MSP-RUNBOOK.md']
+DOCS = ['README.md', 'ARCHITECTURE.md', 'INCIDENT-PLAYBOOK.md', 'MSP-RUNBOOK.md', *sorted(glob.glob('docs/manual/*.md') + glob.glob('docs/reference/*.md'))]
 tools = sorted(os.path.basename(f) for f in glob.glob('payload/bin/*.sh'))
 
 # Internal helpers invoked by cron or other scripts, not operator-facing.

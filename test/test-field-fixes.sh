@@ -72,7 +72,7 @@ o=$(env PATH="$T/b:$PATH" VM_STATIC_IP=10.0.0.5 WP_DOMAIN= $SH -c ". '$T/ip'; ec
 [ "$o" = "10.0.0.5 http://10.0.0.5" ] && _p "the static address entered at install, when there is one" || _f "static" "$o"
 grep -v '^[[:space:]]*#' "$S10" | grep -q '<run: ip addr' && _f "the placeholder is still there" "" || _p "no '<run: ip addr ...>' placeholder"
 grep -v '^[[:space:]]*#' "$S10" | grep -q 'hostname -I' && _f "hostname -I (not in BusyBox) is still used" "" || _p "no hostname -I"
-grep -q 'if \[ "\${CS_ENROLLED:-0}" = 1 \]; then' "$S10" && grep -q '^    CS_ENROLLED=1$' "$S10" \
+grep -q 'if \[ "\${CS_ENROLLED:-0}" = 1 \]; then' "$S10" && grep -qE '^ +CS_ENROLLED=1$' "$S10" \
   && _p "ENROLLED only when enrolment succeeded; a failed one says so" || _f "enrolled" ""
 _ragged=$(sed -n '/echo "╔════/,/echo "╚════/p' "$S10" | grep -c '^echo "║.*║"$')
 [ "$_ragged" = 0 ] && _p "no content line carries a hand-padded right border" || _f "border" "$_ragged lines"

@@ -298,7 +298,7 @@ Stated so the tool does not imply otherwise:
 - **It does not yet look inside mu-plugins at `scan` time.** They are withheld
   at `apply`, and `inspect` lists them and any renamed PHP among them, but a
   live obfuscated mu-plugin passes the structural checks. See
-  [TODO.md](../TODO.md#import-pipeline--open-after-the-first-real-import).
+  [TODO.md](../TODO.md).
 
 ---
 
@@ -341,7 +341,7 @@ failure mode.
 ---
 
 *Written as the plan; implemented through 10.7 (`.wpress`) and corrected by
-the first real import in 10.11. How it behaves now: [README — Importing an
-existing site](../README.md) and [ARCHITECTURE.md §7](../ARCHITECTURE.md).*
+the first real import in 10.11. How it behaves now: [Importing a
+site](reference/importing.md) and [ARCHITECTURE.md §7](../ARCHITECTURE.md).*
 
 — **IronVeil Systems DevOps**
