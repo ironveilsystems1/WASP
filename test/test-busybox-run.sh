@@ -134,10 +134,20 @@ echo "── the check on what actually landed"
 # Past the listing check, as with a tool whose listing does not show a link.
 _clear
 sed -e 's/^_tar_special() {.*/_tar_special() { echo 0; }/' "$T/wp-import.sh" > "$T/wp-import-blind.sh"
-_o=$(env -i PATH="$T/bin:$T/bb" HOME=/root "$T/bb/sh" "$T/wp-import-blind.sh" extract hard-abs.tar.gz 2>&1); _rc=$?
+# A link to a file inside the archive: every tar extracts it, so the check is
+# always the one that refuses it.
+_o=$(env -i PATH="$T/bin:$T/bb" HOME=/root "$T/bb/sh" "$T/wp-import-blind.sh" extract hard-inner.tar.gz 2>&1); _rc=$?
 { [ "$_rc" = 2 ] && [ "$(_staged_count)" = 0 ]; } \
   && _p "a hard link that gets past the listing is still refused" \
   || _f "only the listing stood between that link and the docroot" "exit $_rc: $(printf '%s' "$_o" | tail -3)"
+_clear
+# A link to an absolute path: a newer BusyBox tar (Alpine 3.25's) refuses it
+# itself, before the check; an older one extracts it and the check refuses it.
+# Either way nothing is staged.
+_o=$(env -i PATH="$T/bin:$T/bb" HOME=/root "$T/bb/sh" "$T/wp-import-blind.sh" extract hard-abs.tar.gz 2>&1); _rc=$?
+{ [ "$(_staged_count)" = 0 ] && { [ "$_rc" = 2 ] || { [ "$_rc" = 1 ] && printf '%s' "$_o" | grep -q 'Extraction failed'; }; }; } \
+  && _p "a hard link to an absolute path is refused, by tar or by the check, and nothing is staged" \
+  || _f "a hard link to an absolute path" "exit $_rc: $(printf '%s' "$_o" | tail -3)"
 _clear
 _imp extract clean.tar.gz >/dev/null
 _id=$(cat "$T/staging/.latest")

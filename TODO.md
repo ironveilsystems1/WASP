@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.48 (2026-12-20).*
+*As of 10.52 (2026-12-21).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -27,6 +27,7 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | WordPress image update: candidate, cutover, rollback | Cutover in both directions (6.9.4-php8.3 ↔ php8.4); rollback by fault injection (`test/vm-rollback-test.sh`): forced post-cutover failure, automatic restore, site healthy, nothing left behind |
 | Tooling upgrade (`wasp-upgrade.sh`) | 2026-11-15: three VMs at 10.4, 10.10 and 10.14 brought to 10.20, each verified, planned, backed up, hooks run, tools matching the manifest after |
 | A VM on 10.26 tooling upgraded by its own tool, root's crontab kept whole (10.48) | 2026-12-20, a client VM (built 10.4, tooling 10.26) upgraded from GitHub to the signed 10.48: the 10.48 step put back 23 shipped and 10 earlier cron lines, its doubled jobs once each; `validate-wordpress.sh` 59 pass, 2 expected warnings. `test/test-upgrade-from-old.sh` runs the same path from 10.26 in CI |
+| A live site pulled from a shared host by a VM with egress filtering (10.50, 10.52) | 2026-12-21, a throwaway clone of a client VM on 10.51 pulled a client's live site (WordPress 7.2, PHP 8.2, 124 tables, 31,410 files, 1.1 GB) through the egress proxy: 5 parts plus the dump, every SHA-256 matching, the export deleted on the old host afterwards. The host's ModSecurity refused the first attempt; 10.52's fix got past it. `restore` then staged and scanned it. Next: the same with 10.52 as shipped, and `apply` |
 | wp-admin through the reverse proxy from LAN and overlay addresses (`RemoteIPInternalProxy`, 10.15) | Fixed by hand on two field VMs before 10.15 shipped; on a third, provisioned at 10.4, the image's own `remoteip.conf` was masked by hand on 2026-11-15 and Apache confirmed loading one declaration (`apache2ctl -D DUMP_INCLUDES`) |
 | Site import of a real compromised site | First real import in 10.11; what it found was fixed and is in `CHANGELOG.md` 10.11. The UpdraftPlus restore fixes in 10.16 came from a real import |
 | Content spam found and removed with evidence | 2026-11-15, a client site: 8 links in 3 pages and 4 Elementor widgets removed by `wp-links.sh clean --links`, a spam title restored, 104 spam revisions and 6 IndexNow entries removed, evidence and a database backup saved first each time. The same run exposed the false spam count fixed in 10.23 |
@@ -85,7 +86,6 @@ ticked once.
 
 | Check | How | When |
 |---|---|---|
-| Pulling a live site with the WASP Site Transfer plugin (10.50) | Need: the plugin on a real old host (shared hosting, a security plugin, a CDN in front), pulled by a VM with egress filtering | `test/test-transfer-wordpress.sh` on WordPress 7.2 and MariaDB, PHP 8.3 and 8.5; next: one client site that is still online, then `restore` |
 | Post-quantum SSH on existing VMs (10.50) | The step checks with `sshd -t` and reloads | `test/test-ssh-kex.sh`; next: `ssh -v` from a current client to an upgraded VM shows `kex: algorithm: mlkem768x25519-sha256` |
 | This client's offsite backups restore (their key, token and bucket) | `wasp-offsite-backup.sh remote-restore-drill` | Monthly |
 | The newest local backup restores | `wasp-selftest.sh restore-test` | Weekly, from cron |

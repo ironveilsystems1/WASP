@@ -5,7 +5,7 @@
 #   wp-import.sh where                 how to get an archive here
 #   wp-import.sh fetch s3 <path>       pull from your object storage
 #   wp-import.sh fetch url <url> [sha256]
-#   wp-import.sh pull <https://old-site> [--restore] [--keep-remote] [--restart]
+#   wp-import.sh pull <https://old-site> [--restore] [--keep-remote] [--restart] [--host-firewall]
 #                                      copy a live site that runs the WASP Site
 #                                      Transfer plugin (asks for its code)
 #   wp-import.sh plugin                where the plugin's zip is, for the old site
@@ -719,13 +719,14 @@ plugin)
 
 pull)
   shift
-  _purl=""; _prestore=0; _pkeep=0; _prestart=0; _phttp=0; _rpass=""
+  _purl=""; _prestore=0; _pkeep=0; _prestart=0; _phttp=0; _rpass=""; _pempty=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --restore) _prestore=1 ;;
       --keep-remote) _pkeep=1 ;;
       --restart) _prestart=1 ;;
       --insecure-http) _phttp=1 ;;
+      --host-firewall) _pempty=1 ;;
       --accept-findings|--force|--no-remediate|--keep-files) _rpass="${_rpass} ${1}" ;;
       --keep-plugin) [ -n "${2:-}" ] || { echo "Usage: --keep-plugin <slug>" >&2; exit 1; }
             case "$2" in *[!a-z0-9._-]*) _bad "Not a plugin slug: $2"; exit 1 ;; esac
@@ -735,7 +736,7 @@ pull)
     esac
     shift
   done
-  [ -n "$_purl" ] || { echo "Usage: wp-import.sh pull <https://old-site> [--restore] [--keep-remote] [--restart]" >&2; exit 1; }
+  [ -n "$_purl" ] || { echo "Usage: wp-import.sh pull <https://old-site> [--restore] [--keep-remote] [--restart] [--host-firewall]" >&2; exit 1; }
   _purl="${_purl%/}"
   case "$_purl" in
     https://*) : ;;
@@ -796,26 +797,60 @@ pull)
   }
   # _pcurl <method> <path>: the body in ${_pw}/.body, the HTTP code in $_pcode_http.
   # Called directly, never in $(...): it keeps the egress window's state.
+  # --host-firewall: every POST carries an empty body (Content-Length: 0).
+  # Web host firewalls (ModSecurity's core rule 920180) refuse a POST without
+  # one with their own 403, before WordPress sees it: the 10.50 pull stopped
+  # there on a shared host. Without the flag the first such refusal switches
+  # it on by itself (_pfw below); the refused request never reached WordPress,
+  # so sending it again changes nothing on the old site.
   _pcurl() {
     _m="$1"; _path="$2"
     _popen
     rm -f "${_pw}/.body"
-    if [ -n "$_pproxy" ]; then
-      _pcode_http=$(curl -sS -o "${_pw}/.body" -w '%{http_code}' --max-time 300 -x "$_pproxy" -H @"$_phdr" -X "$_m" "${_papi}${_path}" 2>"${_pw}/.err")
-    else
-      _pcode_http=$(curl -sS -o "${_pw}/.body" -w '%{http_code}' --max-time 300 -H @"$_phdr" -X "$_m" "${_papi}${_path}" 2>"${_pw}/.err")
-    fi
+    set -- -sS -o "${_pw}/.body" -w '%{http_code}' --max-time 300 -H @"$_phdr" -X "$_m"
+    [ -n "$_pproxy" ] && set -- "$@" -x "$_pproxy"
+    [ "$_m" = POST ] && [ "$_pempty" = 1 ] && set -- "$@" --data ''
+    _pcode_http=$(curl "$@" "${_papi}${_path}" 2>"${_pw}/.err")
     case "$_pcode_http" in [0-9][0-9][0-9]) : ;; *) _pcode_http=000 ;; esac
     return 0
   }
   _pbody() { cat "${_pw}/.body" 2>/dev/null; }
-  _pmsg() { jq -r '.message // empty' "${_pw}/.body" 2>/dev/null | head -1; }
+  # The plugin answers JSON. Anything else came from in front of WordPress.
+  _phtml() { ! jq -e 'type == "object"' "${_pw}/.body" >/dev/null 2>&1; }
+  _pmsg() {
+    if _phtml; then
+      _t=$(tr '\n' ' ' < "${_pw}/.body" 2>/dev/null | sed -n 's|.*<[Tt][Ii][Tt][Ll][Ee]>\([^<]*\)<.*|\1|p' | cut -c1-80)
+      printf 'HTTP %s from the web server, not WordPress%s' "$_pcode_http" "${_t:+ ($_t)}"
+    else
+      jq -r '.message // empty' "${_pw}/.body" 2>/dev/null | head -1
+    fi
+  }
+  _pwaf() {    # a refusal by the web host's firewall: say what to ask for, then stop
+    _bad "$1: $(_pmsg)"
+    _note "The old site's web host blocked the request before WordPress saw it."
+    _note "Ask the host to allow requests to ?rest_route=/wasp-transfer/ from this VM's public IP,"
+    _note "or turn off its firewall (often ModSecurity) for the site during the move."
+    _note "The code was not used up: run the same command again once it is allowed."
+    exit 1
+  }
+  # _pfw: after a POST, 0 if the host's firewall refused it for want of a body
+  # and the pull has just switched to sending one (send the same request again).
+  _pfw() {
+    [ "$_pempty" = 0 ] || return 1
+    case "$_pcode_http" in 403|406|411) : ;; *) return 1 ;; esac
+    _phtml || return 1
+    _pempty=1
+    _note "The old site's host refused a POST without a body (a firewall rule). Sending one from now on."
+    _note "--host-firewall does this from the start."
+    return 0
+  }
 
   _hdr "Pulling ${_purl}"
   _pcurl GET /status; _st=$(_pbody)
   case "$_pcode_http" in
     200) : ;;
-    403) _bad "The old site refused: $(_pmsg)"
+    403) _phtml && _pwaf "The old site's host refused"
+         _bad "The old site refused: $(_pmsg)"
          _note "Check the code (Tools > WASP Transfer); it lasts 24 hours and one transfer."; exit 1 ;;
     404) _bad "No WASP Site Transfer plugin answers at ${_purl}."
          _note "Is it installed and active? Its zip:  wp-import.sh plugin"; exit 1 ;;
@@ -829,18 +864,27 @@ pull)
   _ok "$(printf '%s' "$_st" | jq -r '"WordPress \(.wordpress) on PHP \(.php), \(.tables) tables (\((.db_bytes/1048576)|floor) MB), prefix \(.table_prefix)"')"
   [ "$(printf '%s' "$_st" | jq -r '.multisite')" = true ] && _warn "This is a multisite network: every site in it comes across."
 
-  _pcurl POST "/export/start&restart=${_prestart}"; _a=$(_pbody)
-  [ "$_pcode_http" = 200 ] || { _bad "Could not start the export: $(_pmsg)"; exit 1; }
+  _pcurl POST "/export/start&restart=${_prestart}"
+  _pfw && _pcurl POST "/export/start&restart=${_prestart}"
+  _a=$(_pbody)
+  if [ "$_pcode_http" != 200 ]; then
+    case "$_pcode_http" in 403|406|411|429|501) _phtml && _pwaf "Could not start the export" ;; esac
+    _bad "Could not start the export: $(_pmsg)"; exit 1
+  fi
   [ "$(printf '%s' "$_a" | jq -r '.resumed')" = true ] && _note "Resuming the export already on the old site (--restart to begin again)."
 
   # Steps: a few seconds each on the old host, until it reports done.
   _fails=0; _last=""
   while :; do
-    _pcurl POST "/export/step&budget=${WASP_TRANSFER_BUDGET:-15}"; _a=$(_pbody)
+    _pcurl POST "/export/step&budget=${WASP_TRANSFER_BUDGET:-15}"
+    _pfw && _pcurl POST "/export/step&budget=${WASP_TRANSFER_BUDGET:-15}"
+    _a=$(_pbody)
     case "$_pcode_http" in
       200) _fails=0 ;;
       409) _fails=$((_fails + 1)); sleep 5 ;;       # a step still running there
       500) _bad "The export failed on the old site: $(_pmsg)"; exit 1 ;;
+      403|406|411|501) _phtml && _pwaf "The old site's host refused an export step"
+           _bad "The old site refused an export step: $(_pmsg)"; exit 1 ;;
       *)   _fails=$((_fails + 1)); sleep $((_fails * 5)) ;;
     esac
     [ "$_fails" -gt 8 ] && { _bad "The old site stopped answering (${_pcode_http}). Run the same command again to resume."; exit 1; }
@@ -907,6 +951,7 @@ pull)
     _note "The export stays on the old site (--keep-remote); the code still works until it expires."
   else
     _pcurl POST /export/finish
+    _pfw && _pcurl POST /export/finish
     [ "$_pcode_http" = 200 ] && _ok "The old site deleted its export; the code is used up." \
       || _warn "The old site did not confirm deleting its export: revoke the code there (Tools > WASP Transfer)."
   fi

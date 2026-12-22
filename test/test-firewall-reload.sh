@@ -165,6 +165,31 @@ else
   _f "BusyBox not found: the Alpine-shell pass did not run" "set BUSYBOX=/path/to/busybox"
 fi
 
+# ── web-allow / web-deny change both web rules (10.52) ──
+# The input rule holds WEB_CIDR and the proxy; web-allow matched only
+# "{ WEB_CIDR }", so on every VM with a proxy it changed the forward rule and
+# left the input rule as it was.
+W="$T/wa"; mkdir -p "$W"
+cp "$T/wp.nft" "$W/nftables.nft"
+printf "WEB_CIDR='198.51.100.10'\nPROXY_IP='198.51.100.10'\n" > "$W/vars.sh"
+sed -e "s#_nft=/etc/nftables.nft#_nft=$W/nftables.nft#" -e "s#/etc/wp-install/vars.sh#$W/vars.sh#g" \
+    "$REPO/payload/bin/wp-hardening.sh" > "$W/h.sh"
+nft flush ruleset; nft -f "$T/others.nft"; nft -f "$W/nftables.nft"
+o=$(sh "$W/h.sh" web-allow 192.0.2.77 2>&1)
+_in=$(nft list chain inet filter input 2>/dev/null | grep 'dport { 80, 443 } accept' | grep -v 10.89.10.2)
+_fw=$(nft list chain inet filter forward 2>/dev/null | grep 'dport { 80, 443 }' | head -1)
+printf '%s' "$_in" | grep -q '192.0.2.77' && printf '%s' "$_in" | grep -q '198.51.100.10' \
+  && _p "web-allow adds the address to the input rule as well, the proxy kept" || _f "input rule unchanged" "$o | $_in"
+printf '%s' "$_fw" | grep -q '192.0.2.77' && _p "...and to the forward rule" || _f "forward rule" "$_fw"
+[ "$(grep -o '198.51.100.10' "$W/nftables.nft" | wc -l)" = "$(grep -c '198.51.100.10' "$T/wp.nft")" ] \
+  && _p "...without listing the proxy twice more" || _f "proxy repeated" "$(grep -n 198.51.100.10 "$W/nftables.nft")"
+o=$(sh "$W/h.sh" web-deny 192.0.2.77 2>&1)
+_in=$(nft list chain inet filter input 2>/dev/null | grep 'dport { 80, 443 } accept' | grep -v 10.89.10.2)
+_fw=$(nft list chain inet filter forward 2>/dev/null | grep 'dport { 80, 443 }' | head -1)
+! printf '%s %s' "$_in" "$_fw" | grep -q '192.0.2.77' && printf '%s' "$_in" | grep -q '198.51.100.10' \
+  && _p "web-deny takes it out of both again" || _f "web-deny" "$o | $_in | $_fw"
+_others_ok && _p "...and neither touches the other components' tables" || _f "web-allow removed a table" "$(nft list tables)"
+
 # ── nothing else tells an operator to restart the service ──
 # Stopping Alpine's nftables service flushes the whole ruleset, so the advice
 # is to load the file, which now touches WASP's table only.

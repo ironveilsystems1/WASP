@@ -83,7 +83,21 @@ case "$CODE" in wtx1.?????????????????????????????????????????*) _p "a code is c
 W option get wasp_transfer_code --format=json | jq -e --arg c "$CODE" '.hash != $c and (.hash|length) == 64' >/dev/null \
   && _p "only its SHA-256 is stored" || _f "the code itself is stored"
 
-php -S "127.0.0.1:$WEB" -t "$T/wp" > "$T/web.log" 2>&1 &
+# A web host firewall in front of WordPress, as on shared hosting: ModSecurity's
+# core rule 920180 refuses a POST without Content-Length with Apache's own 403
+# page. With $T/fence-all present it refuses every POST, as a stricter host does.
+cat > "$T/fence.php" <<PHP
+<?php
+\$post = (\$_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+if (\$post && (!isset(\$_SERVER['CONTENT_LENGTH']) || \$_SERVER['CONTENT_LENGTH'] === '' || file_exists('$T/fence-all'))) {
+	http_response_code(403);
+	header('Content-Type: text/html; charset=iso-8859-1');
+	echo "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head>\n<title>403 Forbidden</title>\n</head><body>\n<h1>Forbidden</h1>\n</body></html>\n";
+	return true;
+}
+return false;
+PHP
+php -S "127.0.0.1:$WEB" -t "$T/wp" "$T/fence.php" > "$T/web.log" 2>&1 &
 WSPID=$!
 for _ in $(seq 1 30); do curl -s -o /dev/null "$SITE/" && break; sleep 0.3; done
 API="$SITE/?rest_route=/wasp-transfer/v1"
@@ -108,8 +122,19 @@ out=$(IMP pull "$SITE" 2>&1); rc=$?
 [ "$rc" != 0 ] && printf '%s' "$out" | grep -q 'readable' && _p "wp-import.sh refuses http:// unless --insecure-http" || _f "vm http" "$out"
 
 # ── an interrupted export is resumed ──
-_api -X POST -H "X-WASP-Transfer: $CODE" "$API/export/start" >/dev/null
-_api -X POST -H "X-WASP-Transfer: $CODE" "$API/export/step&budget=2" >/dev/null
+c=$(_api -X POST -H "X-WASP-Transfer: $CODE" "$API/export/start")
+[ "$c" = 403 ] && grep -q '<title>403 Forbidden' "$T/body" && _p "the host firewall in this test refuses a POST without Content-Length" || _f "fence" "$c $(head -c 200 "$T/body")"
+F0=$(W option get wasp_transfer_code --format=json | jq -r .fails)
+touch "$T/fence-all"
+out=$(IMP pull "$SITE" --insecure-http 2>&1); rc=$?
+rm -f "$T/fence-all"
+[ "$rc" != 0 ] && printf '%s' "$out" | grep -q 'HTTP 403 from the web server, not WordPress (403 Forbidden)' \
+  && printf '%s' "$out" | grep -q 'blocked the request before WordPress saw it' && printf '%s' "$out" | grep -q 'not used up' \
+  && _p "a host firewall refusing the export is named as such, with what to ask the host" || _f "fence message" "$out"
+[ "$(W option get wasp_transfer_code --format=json | jq -r .fails)" = "$F0" ] && [ -z "$(W option get wasp_transfer_job 2>/dev/null)" ] \
+  && _p "...and the code is untouched: no failure counted, no export begun" || _f "code touched by fenced pull"
+_api -X POST -d '' -H "X-WASP-Transfer: $CODE" "$API/export/start" >/dev/null
+_api -X POST -d '' -H "X-WASP-Transfer: $CODE" "$API/export/step&budget=2" >/dev/null
 JOBDIR=$(W option get wasp_transfer_job --format=json | jq -r .dir)
 [ -d "$JOBDIR" ] && case "$JOBDIR" in "$T/wp/wp-content/wasp-transfer-"????????????????????????????????) true ;; *) false ;; esac \
   && _p "the export directory has a 128-bit random name in wp-content" || _f "job dir" "$JOBDIR"
@@ -121,6 +146,8 @@ out=$(IMP pull "$SITE" --insecure-http --keep-remote 2>&1); rc=$?
 printf '%s\n' "$out" > "$T/pull1.log"
 [ "$rc" = 0 ] && _p "wp-import.sh pull finishes" || _f "pull failed (rc $rc)" "$out"
 printf '%s' "$out" | grep -q 'Resuming the export already on the old site' && _p "...resuming the export started before" || _f "not resumed" "$out"
+printf '%s' "$out" | grep -q 'refused a POST without a body (a firewall rule). Sending one from now on' \
+  && _p "...past the host firewall: its refusal noticed, the request sent again with a body" || _f "firewall fallback not said" "$out"
 nparts=$(W option get wasp_transfer_job --format=json | jq '[.artifacts[] | select(.name|startswith("files.tar."))] | length')
 [ "${nparts:-0}" -ge 3 ] && _p "the files archive came in ${nparts} parts, each SHA-256 checked" || _f "parts" "$nparts $out"
 printf '%s' "$out" | grep -q 'link wp-content/uploads/passwd-link' && _p "a link is left out, and named" || _f "link not reported" "$out"
@@ -173,8 +200,10 @@ printf '%s' "$out" | grep -qi 'wordpress' && ! printf '%s' "$out" | grep -q '✗
 
 # ── the second pull finishes the transfer ──
 rm -f "$T/inbox/"*
-out=$(IMP pull "$SITE" --insecure-http 2>&1); rc=$?
+out=$(IMP pull "$SITE" --insecure-http --host-firewall 2>&1); rc=$?
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -q 'deleted its export; the code is used up' && _p "a pull without --keep-remote tells the old site to delete its export" || _f "finish" "$out"
+printf '%s' "$out" | grep -q 'Sending one from now on' && _f "--host-firewall still met the refusal first" "$out" \
+  || _p "--host-firewall sends the body from the first request"
 [ ! -d "$JOBDIR" ] && [ -z "$(W option get wasp_transfer_job 2>/dev/null)" ] && [ -z "$(W option get wasp_transfer_code 2>/dev/null)" ] \
   && _p "...the export directory, the job and the code are gone" || _f "left on old site" "$(ls -d "$JOBDIR" 2>&1)"
 c=$(_api -H "X-WASP-Transfer: $CODE" "$API/status"); [ "$c" = 403 ] && jq -e '.code == "wasp_transfer_no_code"' "$T/body" >/dev/null \

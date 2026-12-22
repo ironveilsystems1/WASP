@@ -36,7 +36,11 @@ echo "── validate-wordpress.sh: the PHP version check"
 for SH in "${WASP_TEST_SH:-sh}" "${BUSYBOX:+$BUSYBOX sh}"; do
   [ -n "$SH" ] || continue
   L=$(printf '%s' "$SH" | awk '{print $1}' | sed 's|.*/||')
-  r() { PHPV="$1" BLOCK="$T/block.sh" $SH "$T/run.sh" 2>&1; }
+  # The block ends with the Alpine release check (10.49), which reads
+  # /etc/alpine-release: on an Alpine runner it printed a PASS of its own after
+  # every PHP line, and every case failed there. Pointed at nothing, it is
+  # silent; test-pve-notes.sh and the validator's own run cover it.
+  r() { PHPV="$1" BLOCK="$T/block.sh" WASP_ALPINE_RELEASE_FILE="$T/no-alpine-release" $SH "$T/run.sh" 2>&1; }
   chk() {   # version, expected PASS/WARN/FAIL pattern (in order), label
     o=$(r "$1" | cut -c1-4 | tr '\n' ' ')
     [ "$o" = "$2" ] && _p "$L: PHP $1 → $3" || _f "$L: PHP $1" "got: $o  wanted: $2"

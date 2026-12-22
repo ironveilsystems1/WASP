@@ -6,6 +6,34 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.52 — Live pulls past host firewalls; fewer false alarms at import
+
+From the first live pull of a client site on a shared host.
+
+- **A live pull gets past a web host's firewall.** `wp-import.sh pull` sent its POST requests with no body. Shared hosts often put ModSecurity in front of WordPress, and its core rule 920180 refuses a POST without a Content-Length with the web server's own 403, before WordPress sees it. The pull stopped at "Could not start the export:" with nothing after the colon, because it only read the plugin's JSON messages.
+  - **`--host-firewall`** sends an empty body (Content-Length: 0) with every POST from the first request.
+  - **Without the flag**, the first such refusal switches it on by itself: an HTML 403, 406 or 411 from the web server, not JSON from the plugin, is the sign. The refused request never reached WordPress, so it is sent again, and the output says so.
+  - **A host that refuses even then is named as the cause**: "HTTP 403 from the web server, not WordPress (403 Forbidden)", what to ask the host to allow, and that the code was not used up (the plugin never saw it, so no wrong-code count either).
+  - The plugin is unchanged (1.0.0); only the VM side changed.
+  - `test-transfer-wordpress.sh` puts a stand-in for that firewall in front of the real WordPress: a POST without Content-Length gets Apache's 403 page. The pull gets past it, says so, and `--host-firewall` meets no refusal. A firewall refusing every POST is named, and the code is untouched. 46 cases; the pull fails without the fix.
+- **Import scan: three CRITICALs that were not findings, and blocked the import without `--force`.**
+  - **Wordfence's "code execution protection"** in `uploads/.htaccess`: `AddHandler cgi-script .php …` with `Options -ExecCGI` maps PHP to CGI precisely so that Apache refuses to run it. A CGI handler counts as protection only where the file turns ExecCGI off and never on.
+  - **Gravity Forms' `uploads/gravity_forms/.htaccess`**: `SetHandler none`, `Options -ExecCGI`, `php_flag engine off`. An `Options` line that only subtracts no longer counts as an override (10.45 had dropped the `php_flag engine off` lines already).
+  - **BackupBuddy's `uploads/pb_backupbuddy/index.php`, which is `<html></html>`.** PHP 7 and later run nothing before `<?`, so a small index.php with no open tag is a directory guard, like "Silence is golden".
+  - What still counts: mapping a handler to PHP (with or without `Options -ExecCGI`), a CGI handler with ExecCGI on, ExecCGI turned off on one line and on again on another, and an index.php with HTML and then PHP. Tested, each of them, alongside the real files.
+- **Signature scan: three SUSPECT groups that named the wrong thing.**
+  - `php_in_nonphp_extension` ("PHP code inside a file that is not a .php file") named four "Silence is golden" index.php files. A .php file in uploads is the structural check's, which reports it precisely and passes the guards.
+  - `htaccess_handler_injection` named Wordfence's protection; it now uses the same test as the structural check.
+  - `large_encoded_blob` named three theme PNGs: editors keep a base64 thumbnail in an image's XMP metadata. An image counts only if it also holds `<?php`.
+  - Skipped matches are counted in one line, not dropped silently.
+- **Fixed: the signature scan could stop listing matches part way.** YARA ran with `-s`, which prints every matching string on a line of its own, and the output was cut at 200 lines. One long base64 run is hundreds of overlapping matches, so the list ended at the first such file, and every match after it went unreported with no word. One line per rule and file now, with a cap of 2000 that is announced when reached. The test that found it: an image with a blob and `<?php`, which was not reported.
+- **Fixed: `wp-hardening.sh web-allow` and `web-deny` changed only the forward rule on a VM with a reverse proxy.** The input rule holds `WEB_CIDR` and the proxy, and the edit looked for `WEB_CIDR` alone. It found nothing, on every installed VM. The forward rule is the one that decides for the site's published port, so access worked, but the two rules disagreed. The input rule is now rewritten whole: the new list plus the proxy, once each. `test-firewall-reload.sh` runs both commands against lib/03's real ruleset with nft.
+- **CI: 10.51's checks failed on GitHub, and pass again.**
+  - The suite still listed `test-hive-role.sh`, which went to WASP-Hive, and reported it MISSING.
+  - On the Alpine runner, `test-php-floor.sh` cut the validator's PHP check together with 10.49's Alpine release check. That check read the runner's own `/etc/alpine-release` and added a PASS after every PHP line, so every case failed there. The test now points it at nothing.
+  - `test-busybox-run.sh`: Alpine 3.25's BusyBox tar refuses a hard link to an absolute path by itself, before WASP's check on what landed. Nothing was staged either way. The check is now tested with a link inside the archive, which every tar extracts; the absolute link passes if tar or the check refuses it and nothing is staged.
+- **No client details in the tests.** `test-upgrade-from-old.sh` used a client's admin user name and login slug as fixture values since 10.48; they are now neutral.
+
 ## 10.51 — The WASP Hive moves to its own repository
 
 - **The Hive is its own project, WASP-Hive**, with its own repository, releases and Proxmox installer. `hive/`, its tests (`test-hive.py`, `test-linkcheck.py`, `test-hive-role.sh`, `hive_fixtures.py`) and this installer's Hive role are removed from WASP in this release: a clean cut, nothing kept in two places.

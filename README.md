@@ -333,6 +333,13 @@ doas wp-import.sh pull https://old-site.example --restore  # paste the code when
 - **Egress.** With egress filtering on, the old site's host is opened in the
   proxy for this pull only (60 minutes, renewed while it runs) and closed at
   the end.
+- **Web host firewalls** (10.52). Shared hosts often run a firewall such as
+  ModSecurity in front of WordPress, and its core rules refuse a POST that has
+  no body. The pull notices that refusal (an HTML 403 from the web server, not
+  JSON from the plugin), switches to sending an empty body and repeats the
+  request, which never reached WordPress. `--host-firewall` sends the body from
+  the first request. A host that refuses even then is named as the cause, with
+  what to ask it to allow; the code is not used up.
 
 `test/test-transfer-wordpress.sh` runs the real plugin on real WordPress and
 MariaDB and pulls it with the real `wp-import.sh`: hundreds of parts, every

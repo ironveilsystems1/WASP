@@ -90,7 +90,7 @@ _mkvm() {   # $1 root, $2 1 = behind a proxy (the remoteip mount in the service)
   [ -f "$OP/etc/logrotate.d/wordpress-vm" ] && cp "$OP/etc/logrotate.d/wordpress-vm" "$V/etc/logrotate.d/"
   local M="$V/home/wpuser/wp/html/wp-content/mu-plugins"
   for f in "$OP"/mu-plugins/*.php; do cp "$f" "$M/"; done
-  sed -i 's|WPVM_SLUG_PLACEHOLDER|firedept|g' "$M/00-wpvm-login-slug.php"
+  sed -i 's|WPVM_SLUG_PLACEHOLDER|clientslug|g' "$M/00-wpvm-login-slug.php"
   sed -i -e 's|WPVM_MFA_ENFORCE_PLACEHOLDER|1|g' -e 's|WPVM_MFA_GRACE_PLACEHOLDER|7|g' "$M/03-wpvm-mfa-enforce.php"
   { echo '17 * * * * /usr/sbin/logrotate /etc/logrotate.conf 2>&1 | logger -t logrotate'
     grep -hv '^#' "$OP"/cron/*.cron | grep -v '^$'
@@ -98,7 +98,7 @@ _mkvm() {   # $1 root, $2 1 = behind a proxy (the remoteip mount in the service)
     # Hand-pasted upgrade blocks before 10.18 sometimes appended a line again.
     echo '0 2 * * * /usr/local/bin/wp-db-backup.sh'; echo '0 2 * * * /usr/local/bin/wp-db-backup.sh'
   } > "$V/etc/crontabs/root"
-  printf "WASP_VERSION='%s'\nWASP_RELEASE='%s'\nWASP_VERSION_NOTE='old'\nWP_ADMIN_SLUG='firedept'\nMFA_ENFORCE='1'\nMFA_GRACE_DAYS='7'\nADMIN_USER='firehoseadmin'\nDEPLOYMENT_PROFILE='production'\n" \
+  printf "WASP_VERSION='%s'\nWASP_RELEASE='%s'\nWASP_VERSION_NOTE='old'\nWP_ADMIN_SLUG='clientslug'\nMFA_ENFORCE='1'\nMFA_GRACE_DAYS='7'\nADMIN_USER='siteadmin'\nDEPLOYMENT_PROFILE='production'\n" \
     "$OLDVER" "$OLDVER" > "$V/etc/wp-install/vars.sh"
   printf 'WP_IMAGE=docker.io/wordpress@sha256:%064d\nDB_IMAGE=docker.io/library/mariadb@sha256:%064d\n' 1 2 > "$V/etc/wp-install/pinned.env"
   printf '%s\n' "$KEY" > "$V/etc/wp-install/release.pub"
@@ -182,7 +182,7 @@ for PROXY in 1 0; do
   M="$V/home/wpuser/wp/html/wp-content/mu-plugins"
   bad=""
   for f in "$REL"/payload/mu-plugins/*.php; do [ -f "$M/$(basename "$f")" ] || bad="$bad $(basename "$f")"; done
-  { [ -z "$bad" ] && grep -q "'firedept'\|\"firedept\"\|firedept" "$M/00-wpvm-login-slug.php" && ! grep -q PLACEHOLDER "$M"/*.php; } \
+  { [ -z "$bad" ] && grep -q "'clientslug'\|\"clientslug\"\|clientslug" "$M/00-wpvm-login-slug.php" && ! grep -q PLACEHOLDER "$M"/*.php; } \
     && _p "$L: ${NEWVER}'s mu-plugins in place, the login slug and MFA settings kept" || _f "$L: mu-plugins:$bad"
   for f in "$REL"/payload/stages/*.sh; do cmp -s "$f" "$V/etc/wp-install/stages/$(basename "$f")" || bad="$bad $(basename "$f")"; done
   [ -z "$bad" ] && _p "$L: the staged stages are ${NEWVER}'s" || _f "$L: stages not updated:$bad"

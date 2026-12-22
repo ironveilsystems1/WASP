@@ -2223,7 +2223,13 @@ SNIPPET2
         # Both places: the input rule and the forward rule. Editing only one
         # leaves the two disagreeing, and the forward rule is the one that
         # actually decides for a published container port.
-        sed -i "s|ip saddr { ${WEB_CIDR} } tcp dport { 80, 443 }|ip saddr { ${_new} } tcp dport { 80, 443 }|g" "$_nft"
+        # The input rule holds WEB_CIDR AND the proxy (lib/03's WEB_RULE), so
+        # matching "{ ${WEB_CIDR} }" found nothing whenever a proxy was set --
+        # every installed VM -- and only the forward rule changed (10.52). It
+        # is rewritten whole now: the new list plus the proxy, once each.
+        _inset=$(printf '%s,%s' "$_new" "${PROXY_IP:-}" | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' \
+                 | awk '!s[$0]++' | paste -sd, - | sed 's/,/, /g')
+        sed -i "s|ip saddr { [^}]* } tcp dport { 80, 443 } accept|ip saddr { ${_inset} } tcp dport { 80, 443 } accept|" "$_nft"
         sed -i "s|ip saddr != { ${WEB_CIDR}, 127.0.0.0/8, 10.89.0.0/16 }|ip saddr != { ${_new}, 127.0.0.0/8, 10.89.0.0/16 }|g" "$_nft"
         sed -i "s|^WEB_CIDR=.*|WEB_CIDR='${_new}'|" /etc/wp-install/vars.sh 2>/dev/null || true
 
