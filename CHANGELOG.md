@@ -6,6 +6,18 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.54 — The encoded-blob rule is linear; WPVulnerability answers are all read
+
+- **Fixed: on 10.53 the import scan still sat at "Summary", now in the PHP-only pass.** The site's PHP was 13,531 files, 117 MB. One of them, Wordfence's `wp-content/wflogs/config-transient.php` (1.6 MB), holds a single long base64 run. The regex started again at every character inside such a run and ran each attempt to its end, so a run of n characters cost about n²/2 steps. On a test machine, that one file took 398 seconds.
+  - The regex now counts 400 base64 characters from the start of a run only (the character before is not base64, or the run opens the file): one step per character, and the same files match. That file now takes under a second, and WordPress core as a whole 13 seconds.
+  - Every other rule was timed against the same file and a 40 MB JavaScript bundle; none takes more than a second.
+  - `test-malware-scan.sh` adds a PHP file with a 1.6 MB base64 run: scanned in under 20 s and reported. With 10.53's rule the test takes 398 s and fails.
+- **Fixed: WPVulnerability "did not answer" for 15 components of one site, though it had answered every one.** For an entry with no CVSS score it sends `"impact": []`, and with one, `"impact": {"cvss": …}`. Reading `.impact.cvss` failed on the empty array, and that failure marked the whole component as unanswered. Akismet, Elementor, Yoast SEO, UpdraftPlus, Gravity Forms, Rank Math, CleanTalk, ManageWP Worker and others were never checked by this source, on imports and on every VM's daily scan, which reported INCOMPLETE.
+  - The score is now read by its type; an entry without one is still reported.
+  - Whatever decides whether an entry applies stays strict: a list or an operator of a shape the scanner does not know is still a failure, never "no vulnerabilities".
+  - `test-vuln-scan.sh` serves entries with `"impact": []` and `"impact": "n/a"` beside a scored one. All are reported and the scan is complete. An `"operator": []` still makes it incomplete. The first four checks fail on the old parser.
+- **Fixed: every Wordfence feed download left a `.hdr.<pid>` file in `/var/cache/wp-vulns`.** It was removed by a `RETURN` trap, which BusyBox's ash does not have, and `|| true` hid that. A wrapper removes it now, and files left by earlier runs (older than a day) go too. The test runs under BusyBox and fails with the old trap.
+
 ## 10.53 — The signature scan no longer stalls on a large site
 
 - **Fixed: the import scan sat at "Structural checks … Summary" for more than half an hour on a 1.1 GB site.** The signature scan was running, at full CPU on both cores, inside one rule: `large_encoded_blob`. Its regex (400 or more base64 characters) has no fixed text for YARA to search for, so YARA tries it at every byte of every file. That is 285 seconds for WordPress core alone, and far longer for a site with large JavaScript bundles, images and fonts. More CPU would not have fixed it.

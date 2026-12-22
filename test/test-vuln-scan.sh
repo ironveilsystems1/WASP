@@ -35,6 +35,8 @@ while [ \$# -gt 0 ]; do
   shift
 done
 echo "\$url" >> "$T/requests"
+# A real curl writes the -D file whenever the server answers.
+[ "\$hdr" != /dev/null ] && printf 'HTTP/2 200\r\n' > "\$hdr"
 case "\$url" in
   *wordfence.com*)
     # Which token asked for which feed (10.46), and a token-specific answer.
@@ -243,6 +245,36 @@ printf '429\n' > "$T/api/plugin-elementor.seq"
 printf 'HTTP/2 429\r\nretry-after: 3600\r\n\r\n' > "$T/api/plugin-elementor.hdr"
 _scan >/dev/null
 [ "$(head -1 "$T/sleeps")" = 60 ] && _p "a Retry-After of an hour is capped at 60s" || _f "cap" "$(cat "$T/sleeps")"
+
+echo ""
+echo "── 10.54: an entry with no score sends \"impact\": []"
+# As WPVulnerability answers for Akismet, Elementor and most popular plugins:
+# some entries carry "impact": {"cvss": ...}, some "impact": []. Reading
+# .impact.cvss failed on the empty array, and the whole component was then
+# reported as "did not answer" -- never checked by this source, on any run.
+_reset; _conf 'WPVULNERABILITY=1'
+_noscore='{"name":"Old bug, no score","operator":{"min_operator":"","min_version":"","max_operator":"lt","max_version":"3.5.0","unfixed":0,"closed":0},"source":[{"id":"CVE-2026-5555","name":"x"}],"impact":[]}'
+_odd='{"name":"Odd impact","operator":{"min_operator":"","min_version":"","max_operator":"lt","max_version":"3.5.0","unfixed":0},"source":[],"impact":"n/a"}'
+api plugin-elementor 0 "$(vuln 'Scored bug' ge 1.0.0 lt 3.5.0 0 CVE-2026-1111 7.5 h),${_noscore},${_odd}"
+api plugin-contact-form 0 "${_noscore}"
+api theme-astra 0 ""; api core-7.1.4 0 ""; api php-8.4.27 0 ""; api mariadb-11.4.8 0 ""
+o=$(_scan); rc=$?
+_hasnt "a component with an unscored entry is not 'did not answer'" "$o" "did not answer"
+_has   "its scored entry is reported"                  "$o" "CVE-2026-1111"
+_has   "...and so is the unscored one"                 "$o" "Old bug, no score"
+_hasnt "and the scan is complete"                      "$o" "INCOMPLETE:"
+[ "$rc" = 0 ] && _p "exit 0 whatever shape the score comes in" || _f "shapes" "exit $rc: $o"
+rm -rf "$T/cache/wpv"; api plugin-elementor 0 '{"name":"Bad operator","operator":[],"source":[],"impact":[]}'
+o=$(_scan); rc=$?
+[ "$rc" = 3 ] && _p "...but an operator of a shape it does not know is still a failure, not a pass" || _f "operator leniency" "exit $rc: $o"
+
+echo ""
+echo "── 10.54: the feed download leaves no header file behind"
+_reset; _conf 'WORDFENCE_API_KEY=t' 'WPVULNERABILITY=0'; wf '{}'
+printf 'old' > "$T/cache/.hdr.12345"; touch -d "@$(( $(date +%s) - 3 * 86400 ))" "$T/cache/.hdr.12345"
+_scan >/dev/null
+[ -z "$(ls -A "$T/cache" | grep '^\.hdr\.')" ] && _p "no .hdr.<pid> file is left in the cache, and old ones are removed" \
+  || _f "header files left" "$(ls -A "$T/cache" | grep '^\.hdr\.' | tr '\n' ' ')"
 
 echo ""
 echo "── Version ranges, as the provider's client reads them"

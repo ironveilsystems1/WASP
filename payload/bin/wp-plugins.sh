@@ -230,8 +230,18 @@ _wf_refresh() {
   return 0
 }
 
+# The header file goes whatever the outcome (10.54). This used a RETURN trap,
+# which BusyBox's ash does not have: the "|| true" hid that, and every daily
+# run on a VM left a .hdr.<pid> file in the cache (a month's worth on a real
+# one). The wrapper removes it, and the old ones go too.
 _wf_do_fetch() {
-  trap 'rm -f "$VULN_CACHE/.hdr.$$"' RETURN 2>/dev/null || true
+  _wf_do_fetch_body "$@"; _wfr=$?
+  rm -f "$VULN_CACHE/.hdr.$$"
+  find "$VULN_CACHE" -maxdepth 1 -type f -name '.hdr.*' -mtime +1 -exec rm -f {} + 2>/dev/null || true
+  return $_wfr
+}
+
+_wf_do_fetch_body() {
   _wf_authfail=0
   _wfk="${_wf_key:-${WORDFENCE_API_KEY:-}}"
   if [ -z "$_wfk" ]; then
@@ -753,14 +763,25 @@ _wpv_check() {  # kind key label version fix
   fi
   # Captured, not piped. A response in an unexpected shape makes jq fail, and in a
   # pipeline that failure is an empty list, which reads as no vulnerabilities.
+  # "impact" is read by its type (10.54). WPVulnerability sends "impact": []
+  # for an entry with no score, and "impact": {"cvss": ...} for one with. The
+  # old ".impact.cvss" failed on the empty array, and that failure marked the
+  # whole component "did not answer": Akismet, Elementor, Yoast, UpdraftPlus,
+  # Gravity Forms and 10 more on one real site -- every one of them unchecked
+  # by this source, on every run, reported as INCOMPLETE. The score only
+  # labels a finding. Everything that decides WHETHER an entry applies -- the
+  # list itself, the entry, its operator -- stays strict: a shape this does not
+  # know there is still a failure, never "no vulnerabilities".
   _wrows=$(jq -r '
     (.data.vulnerability // [])[]
+    | ((.impact | if type == "object" then .cvss else null end)
+       | if type == "object" then . else {} end) as $cv
     | [ (.operator.min_operator // ""), (.operator.min_version // ""),
         (.operator.max_operator // ""), (.operator.max_version // ""),
         (.operator.unfixed // 0),
         (.name // "untitled"),
         ([(.source // [])[] | (.id // "" | tostring) | select(startswith("CVE-"))][0] // ""),
-        (.impact.cvss.score // ""), (.impact.cvss.severity // "") ]
+        ($cv.score // ""), ($cv.severity // "") ]
     | map(tostring | gsub("[[:cntrl:]]"; " ")) | join("\u001f")
   ' "$_wj" 2>/dev/null) || { echo "$3" >> "$VULN_CACHE/.wpv-failed.$$"; return 0; }
   [ -n "$_wrows" ] || return 0
