@@ -36,7 +36,11 @@ class D:
         for v in pts[1:]:
             if abs(v[0] - o[-1][0]) + abs(v[1] - o[-1][1]) > .5: o.append(v)
         s.e[k] = (o, label, dash, at, dy)
-    def step(s, cap, tone, nodes="", edges="", stop=False): s.st.append((cap, tone, nodes.split(), edges.split(), stop))
+    def step(s, cap, tone, nodes="", edges="", stop=False): s.st.append((cap, tone, nodes.split(), edges.split(), stop, None))
+    def both(s, left, right):
+        """Two things at once, one in each half: (caption, tone, nodes, edges, stop) twice."""
+        a, b = [(c, t, n.split(), e.split(), x) for c, t, n, e, x in (left, right)]
+        s.st.append((f"Ordinary: {a[0][0].lower() + a[0][1:]}. WASP: {b[0][0].lower() + b[0][1:]}", None, None, None, None, (a, b)))
 
 def path(pts, r=9):
     d = f"M{pts[0][0]:g} {pts[0][1]:g}"
@@ -62,6 +66,7 @@ def draw(d, still=False):
 .g{{font:600 15px "Chakra Petch",sans-serif;letter-spacing:.1em;fill:{C["text"]}}}.n{{font:600 19px "Chakra Petch",sans-serif;fill:{C["text"]}}}
 .m{{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;fill:{C["mono"]}}}.l{{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px}}
 .c{{font-weight:600;font-size:22px;fill:{C["text"]}}}.s{{opacity:0}}'''
+    if any(x[5] for x in d.st): css += ".c2{font-size:18px}"
     if not still:
         for i in range(n):
             a, b, f = 100 * i / n, 100 * (i + 1) / n, 100 * .28 / total
@@ -86,8 +91,9 @@ def draw(d, still=False):
                 o.append(f'<rect x="{x - w / 2:g}" y="{y + dy - 14:g}" width="{w:g}" height="20" rx="3" fill="{C["bg"]}"/>' + T(x, y + dy, "l", lab, ' text-anchor="middle"', col or ""))
     labels()
     if not still:
-        for i, (cap, tone, ns, es, stop) in enumerate(d.st):
-            col = C[tone]; o.append(f'<g class="s k{i}">')
+        parts = [(i, x, W / 2, "c") for i, x in enumerate(d.st) if not x[5]] + [(i, y, W * (.26 + .48 * j), "c c2") for i, x in enumerate(d.st) if x[5] for j, y in enumerate(x[5])]
+        for i, st, cx, cls in parts:
+            cap, tone, ns, es, stop = st[:5]; col = C[tone]; o.append(f'<g class="s k{i}">')
             for k in es:
                 q = path(d.e[k][0]); o.append(f'<path d="{q}" fill="none" stroke="{col}" stroke-opacity=".22" stroke-width="8"/><path d="{q}" fill="none" stroke="{col}" stroke-width="2.4"/>')
             for k in ns:
@@ -98,7 +104,7 @@ def draw(d, still=False):
                 o.append(f'<circle r="5.5" fill="#fff" stroke="{col}" stroke-width="3" opacity="0"><animateMotion dur="{total:g}s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;{a:.4f};{b:.4f};1" path="{q}"/><animate attributeName="opacity" dur="{total:g}s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;{a:.4f};{b:.4f}"/></circle>')
             if stop:
                 pts = d.e[es[-1]][0]; x, y = along(pts, 1 - 20 / max(40, sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(pts, pts[1:])))); o.append(f'<circle cx="{x:g}" cy="{y:g}" r="15" fill="{C["bg"]}" stroke="{col}" stroke-width="2.4"/><path d="M{x - 6:g} {y - 6:g}l12 12m0 -12l-12 12" stroke="{col}" stroke-width="3"/>')
-            o.append(f'<rect x="{36 + i * (W - 72) / n:g}" y="{H - 14}" width="{(W - 72) / n - 6:g}" height="3" fill="{col}"/>' + T(W / 2, H - 32, "c", cap, ' text-anchor="middle"') + "</g>")
+            o.append(f'<rect x="{36 + i * (W - 72) / n:g}" y="{H - 14}" width="{(W - 72) / n - 6:g}" height="3" fill="{col}"/>' + T(cx, H - 32, cls, cap, ' text-anchor="middle"' + (f' style="fill:{col}"' if cls != "c" else "")) + "</g>")
         for i in range(n): o.append(f'<rect x="{36 + i * (W - 72) / n:g}" y="{H - 14}" width="{(W - 72) / n - 6:g}" height="3" fill="{C["line"]}" opacity=".6"/>')
     return "\n".join(o) + "</svg>\n"
 
@@ -198,6 +204,21 @@ d.node("you", 1010, 190, 220, 92, "Your team", "password and", "two-factor"); d.
 for i in range(3): d.edge(f"r{i}", f"v{i}.r", "web.l", "" if i != 1 else "reports, one way", tb=.25 + i * .25, mid=480 - i * 26, at=.2 if i == 1 else .5, dy=-8)
 d.edge("s", "web.b", "db.t"); d.edge("c", "cmp.t", "db.b"); d.edge("u", "you.l", "web.r"); d.edge("z", "db.r", "st.l", dash=True); d.e["no"] = ([(550, 262), (500, 262), (500, 630), (185, 630), (185, 564)], "no way back", True, .6, 5)
 d.step("Each site sends its own report, over a connection it opens", "amber", "v0 v1 v2 web", "r0 r1 r2"); d.step("The Hive keeps them, and compares each with what it should be", "blue", "web db cmp", "s c"); d.step("Your team sees every site on one page", "green", "you web", "u"); d.step("A site that goes quiet is shown as stale, not as healthy", "gold", "db st", "z"); d.step("It holds no key to any site: break in, and you have only a list", "red", "web", "no", True)
+
+# 10 ─ an ordinary server beside WASP
+d = new("compare", "The same attack, twice", "an ordinary server, and WASP")
+d.group(36, 100, 594, 556, "AN ORDINARY WORDPRESS SERVER", "web server, PHP and database on default settings", "red"); d.group(650, 100, 594, 556, "WASP", "one VM for one site", "green")
+for p, x, t in (("a", 36, (("The sign-in page", "open, no limit on guesses"), ("WordPress, plugins", "can write to its own code"), ("Anywhere", "nothing in the way"), ("Updates", "onto the live site"), ("Other sites", "same server"), ("Backups", "often the same disk, and never tried"))),
+                ("b", 650, (("The sign-in page", "lockouts, bans, two-factor"), ("WordPress, plugins", "nothing installed from wp-admin"), ("Only its list", "through Squid"), ("Updates", "tried beside it"), ("Other sites", "their own VMs"), ("Backups", "restored each week to prove it")))):
+    d.node(p + "net", x + 20, 164, 176, 74, "Internet", "visitors, robots"); d.node(p + "in", x + 256, 164, 318, 74, *t[0]); d.node(p + "wp", x + 256, 296, 318, 84, *t[1])
+    d.node(p + "out", x + 20, 296, 176, 74, *t[2], tone="red" if p == "a" else None); d.node(p + "up", x + 20, 438, 176, 74, *t[3]); d.node(p + "db", x + 256, 438, 146, 74, "Database", "this site's data"); d.node(p + "oth", x + 422, 438, 152, 74, *t[4]); d.node(p + "bk", x + 256, 562, 318, 74, *t[5])
+    d.edge(p + "1", p + "net.r", p + "in.l"); d.edge(p + "2", p + "in.b", p + "wp.t"); d.edge(p + "3", p + "wp.l", p + "out.r", ta=.44); d.edge(p + "4", p + "up.r", p + "wp.l", tb=.82, mid=x + 226, ta=.4); d.edge(p + "5", p + "wp.b", p + "db.t", ta=73 / 318); d.edge(p + "6", p + "wp.b", p + "oth.t", ta=242 / 318, dash=p == "b"); d.edge(p + "7", p + "db.b", p + "bk.t", tb=73 / 318)
+d.both(("Passwords can be guessed all day", "red", "anet ain", "a1", False), ("Guessing is cut off, and admins need a second factor", "green", "bnet bin", "b1", False))
+d.both(("A bad plugin can rewrite the site", "red", "awp", "a2", False), ("It can do harm here, and cannot install more from wp-admin", "gold", "bwp", "b2", False))
+d.both(("It sends your data wherever it likes", "red", "awp aout", "a3", False), ("It reaches only the addresses on the list", "green", "bwp bout", "b3", False))
+d.both(("Then it tries the other sites on the server", "red", "awp aoth", "a5 a6", False), ("It has this site's data. The others are out of reach", "gold", "bwp bdb", "b5 b6", True))
+d.both(("An update meets your visitors first", "red", "aup awp", "a4", False), ("An update has to work beside the site first", "green", "bup bwp", "b4", False))
+d.both(("Nobody knows if the backup works until it is needed", "red", "adb abk", "a7", False), ("The backup is restored every week, to be sure", "green", "bdb bbk", "b7", False))
 
 def block(dg, md):
     rel = "../" * (len(md.relative_to(ROOT).parts) - 1) + f"docs/diagrams/{dg.name}.svg"

@@ -6,6 +6,13 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.60 — Letting someone in for a week
+
+- **Fixed: `wasp-temp-access.sh grant` never worked.** It put its note at the end of the rule, and Apache has no comments there, so it refused the file and the tool took the grant back out. Nobody was let in, and nothing was left open. Its tests read the script and never gave the result to Apache; `test-temp-access.sh` now does.
+- **It says what the reverse proxy needs.** The proxy can have a list of its own, which a VM cannot change, so a grant that worked would still have been a 403. The lines to add there are printed, with a reminder that they do not expire.
+- **The README shows an ordinary WordPress server beside WASP,** the same attack on both, step by step.
+- It works where the admin rule is a plain list (no proxy, or `admin-rule simple`). There it changed the country test alone, and said it had done both.
+
 ## 10.59 — The machine under the site, and a manual
 
 - **Alpine, its kernel, Podman and the running images are checked every day.** Images were scanned before an update and never again; Alpine's packages were updated by a line that said nothing when it failed; and nothing noticed a new kernel waiting for a restart. `wasp-host-scan.sh` does all of it, and emails what is new. In the menu under Testing, 22.

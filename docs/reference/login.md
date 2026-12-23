@@ -261,6 +261,10 @@ doas wasp-temp-access.sh list            # what is open, and when it closes
 doas wasp-temp-access.sh revoke webdev   # close it early
 ```
 
+**The reverse proxy may refuse them as well.** If its settings limit wp-admin, add the
+`allow` lines the command prints, and remove them when the access ends. (Until 10.60 every
+grant was refused by Apache and taken back out.)
+
 The grant and its revocation are created by the same command. The expiry is
 scheduled the moment access opens and does not depend on anyone remembering.
 

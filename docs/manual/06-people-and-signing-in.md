@@ -49,6 +49,14 @@ doas wasp-temp-access.sh grant <name> <days> <their-address>
 doas wasp-temp-access.sh list
 ```
 
+**The reverse proxy usually has a list of its own**, and the VM cannot change it. The
+command prints the lines to add there (chapter 9, *The advanced settings*). Take them out
+afterwards: that part does not end by itself.
+
+`<their-address>` is the one the *site* sees, which is not always the one they tell you.
+Someone in the same building, or on a VPN, arrives from a private one. Have them try, then
+look: `doas tail /home/wpuser/wp/logs/access.log`, or the proxy's log for `forbidden`.
+
 Make them their own account and remove it afterwards.
 
 ## If you are locked out yourself

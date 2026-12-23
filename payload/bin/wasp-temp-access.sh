@@ -38,13 +38,23 @@
 # =============================================================================
 set -u
 
-CONF_DIR=/home/wpuser/wp/apache-conf
+CONF_DIR="${WASP_APACHE_CONF_DIR:-/home/wpuser/wp/apache-conf}"   # the overrides are for tests
 SEC_CONF="${CONF_DIR}/wp-security.conf"
 GEO_CONF="${CONF_DIR}/geoip.conf"
-LOG=/var/log/wasp-temp-access.log
-CRONTAB=/etc/crontabs/root
+LOG="${WASP_TA_LOG:-/var/log/wasp-temp-access.log}"
+CRONTAB="${WASP_CRONTAB:-/etc/crontabs/root}"
 MARKER="WASP-TEMP-ACCESS"
 SELF=/usr/local/bin/wasp-temp-access.sh
+
+# Take a grant's lines out. The marker is a comment line of its own with the
+# rule on the next line (10.60). Before that it stood at the end of the rule,
+# which Apache refuses: it has no comments at the end of a line.
+_without() {  # label, file
+  awk -v m="${MARKER} $1 " '
+    skip     { skip=0; next }
+    index($0, m) { if ($0 ~ /^[ \t]*#/) skip=1; next }
+    { print }' "$2"
+}
 
 _ok()   { printf '  \033[32m✔\033[0m  %s\n' "$1"; }
 _bad()  { printf '  \033[31m✗\033[0m  %s\n' "$1" >&2; }
@@ -118,22 +128,28 @@ grant)
   cp "$SEC_CONF" "${SEC_CONF}.bak-$(date -u +%s)" 2>/dev/null
   cp "$GEO_CONF" "${GEO_CONF}.bak-$(date -u +%s)" 2>/dev/null
 
-  # Build the lines once, used in both files. Inserting immediately after
-  # <RequireAny> is structurally valid in every block we target and avoids
-  # depending on which install-specific Require lines are already present.
+  # Build the lines once, used in both files.
   _ins=""
   for _ip in "$@"; do
-    _ins="${_ins}            Require ip ${_ip}  # ${MARKER} ${_label} expires=${_exp_human}
+    _ins="${_ins}            # ${MARKER} ${_label} expires=${_exp_human} ip=${_ip}
+            Require ip ${_ip}
 "
   done
 
+  # Straight after <RequireAny>. An admin rule without one (no proxy, or
+  # admin-rule simple) is a bare list of Require ip lines: before its first.
   for _f in "$SEC_CONF" "$GEO_CONF"; do
     [ -f "$_f" ] || { _bad "missing ${_f}"; exit 1; }
-    awk -v ins="$_ins" '
-      /<RequireAny>/ { print; printf "%s", ins; next }
+    awk -v ins="$_ins" -v m="$MARKER" '
+      /^[ \t]*<(DirectoryMatch|Files|Location)[ >]/ { box=1 }
+      /^[ \t]*<\/(DirectoryMatch|Files|Location)>/  { box=0 }
+      /^[ \t]*<RequireAny>/ { print; if (box) printf "%s", ins; box=0; next }
+      box && (/^[ \t]*Require ip / || index($0, "# " m " ")) { printf "%s", ins; box=0 }
       { print }
     ' "$_f" | _write_inplace "$_f" || { _bad "could not write ${_f}"; exit 1; }
   done
+  grep -q "${MARKER} ${_label} " "$SEC_CONF" \
+    || _warn "wp-admin has no address list on this VM, so only the country test needed the exemption."
   _ok "Granted in wp-security.conf (admin allowlist) and geoip.conf (country test)"
 
   # Schedule the revocation NOW. An expiry that depends on someone
@@ -150,7 +166,10 @@ grant)
 
   if ! _reload; then
     _warn "Rolling the grant back because the reload did not come up clean."
-    "$SELF" revoke "$_label" >/dev/null 2>&1
+    sh "$0" revoke "$_label" >/dev/null 2>&1 \
+      || _warn "Apache still objects without it, so the fault is not this grant: doas podman exec wordpress apache2ctl configtest"
+    if grep -q "${MARKER} ${_label} " "$SEC_CONF" "$GEO_CONF"; then _bad "The grant could not be taken out again: wasp-temp-access.sh revoke ${_label}"
+    else _warn "Nothing changed: ${_label} has no access."; fi
     exit 1
   fi
 
@@ -159,6 +178,14 @@ grant)
   echo "  Access opens NOW and closes automatically at ${_exp_human} (UTC)."
   echo "  Revoke sooner with:  wasp-temp-access.sh revoke ${_label}"
   echo ""
+  _px=$(sed -n 's/^PROXY_IP=//p' "${WASP_VARS:-/etc/wp-install/vars.sh}" 2>/dev/null | tr -d "\"'" | tail -1)
+  if [ -n "$_px" ]; then
+    _warn "THE PROXY (${_px}) HAS A LIST OF ITS OWN, and this cannot change it. If the site's"
+    _warn "settings there have 'allow' lines, add these above every 'deny all;' that follows one:"
+    for _ip in "$@"; do printf '         allow %s;\n' "$_ip"; done
+    _warn "and take them out again when this ends: that part does not expire."
+    echo ""
+  fi
   _warn "They still need a WordPress account, and MFA enforcement applies to it."
   _warn "An IP exemption is not a login."
   ;;
@@ -172,7 +199,7 @@ revoke)
   for _f in "$SEC_CONF" "$GEO_CONF"; do
     [ -f "$_f" ] || continue
     grep -q "${MARKER} ${_label} " "$_f" 2>/dev/null && _found=1
-    grep -v "${MARKER} ${_label} " "$_f" | _write_inplace "$_f" \
+    _without "$_label" "$_f" | _write_inplace "$_f" \
       || { _bad "could not rewrite ${_f}"; exit 1; }
   done
 
@@ -203,9 +230,9 @@ list|status)
     # (<DirectoryMatch wp-admin> and <Files wp-login.php>), so every grant
     # legitimately appears twice. Listing it twice reads like a mistake.
     grep -h "$MARKER" "$SEC_CONF" 2>/dev/null | sort -u | while IFS= read -r _l; do
-      _ip=$(printf '%s' "$_l" | awk '{print $3}')
+      _ip=$(printf '%s' "$_l" | sed 's/.* ip=//')
       _lb=$(printf '%s' "$_l" | sed "s/.*${MARKER} //;s/ expires=.*//")
-      _ex=$(printf '%s' "$_l" | sed 's/.*expires=//')
+      _ex=$(printf '%s' "$_l" | sed 's/.*expires=//;s/ ip=.*//')
       printf '  %-18s %-22s expires %s\n' "$_lb" "$_ip" "$_ex"
     done
   fi
@@ -216,6 +243,6 @@ list|status)
   ;;
 
 *)
-  sed -n '38,42p' "$0"
+  sed -n '/^#   wasp-temp-access.sh /p' "$0" | sed 's/^# *//'
   exit 1 ;;
 esac

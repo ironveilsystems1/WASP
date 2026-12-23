@@ -31,6 +31,24 @@ WordPress site, then watches it, backs it up and updates it.
 About 91% of WordPress vulnerabilities are in plugins ([Patchstack, 2026](https://patchstack.com/whitepaper/state-of-wordpress-security-in-2026/)).
 You do not control plugins. You can control what happens next.
 
+<!-- diagram:compare -->
+<img src="docs/diagrams/compare.svg" alt="The same attack, twice. Ordinary: passwords can be guessed all day. WASP: guessing is cut off, and admins need a second factor. Ordinary: a bad plugin can rewrite the site. WASP: it can do harm here, and cannot install more from wp-admin. Ordinary: it sends your data wherever it likes. WASP: it reaches only the addresses on the list. Ordinary: then it tries the other sites on the server. WASP: it has this site&#x27;s data. The others are out of reach. Ordinary: an update meets your visitors first. WASP: an update has to work beside the site first. Ordinary: nobody knows if the backup works until it is needed. WASP: the backup is restored every week, to be sure." width="100%">
+
+<details><summary>The same in words</summary>
+
+1. Ordinary: passwords can be guessed all day. WASP: guessing is cut off, and admins need a second factor.
+2. Ordinary: a bad plugin can rewrite the site. WASP: it can do harm here, and cannot install more from wp-admin.
+3. Ordinary: it sends your data wherever it likes. WASP: it reaches only the addresses on the list.
+4. Ordinary: then it tries the other sites on the server. WASP: it has this site's data. The others are out of reach.
+5. Ordinary: an update meets your visitors first. WASP: an update has to work beside the site first.
+6. Ordinary: nobody knows if the backup works until it is needed. WASP: the backup is restored every week, to be sure.
+
+</details>
+<!-- /diagram -->
+
+*"Ordinary" means one server with a web server, PHP and a database on default settings. A
+good host closes some of these gaps: ask yours which.*
+
 - **A hacked plugin cannot phone home.** The site reaches only the servers on its list.
   The firewall enforces it, so code that ignores the proxy is stopped too.
 - **A stolen login is not enough.** Two-factor, a login page robots cannot find, and no
@@ -131,7 +149,7 @@ It's also honest about where it stops. Every control here states its own limits,
 
 ---
 
-WASP is currently `10.59`. What changed: [CHANGELOG.md](CHANGELOG.md).
+WASP is currently `10.60`. What changed: [CHANGELOG.md](CHANGELOG.md).
 [MIT licence](LICENSE), © 2026 IronVeil Systems. It stands on other people's work, above
 all Alpine Linux, Podman, CrowdSec, Squid, Trivy and Jeff Starr's
 [8G Firewall](https://perishablepress.com/8g-firewall/): all credited in [NOTICE.md](NOTICE.md).
