@@ -1,0 +1,6 @@
+# WASP (10.61): the CrowdSec blocker, started again whenever it stops.
+# It exits for good if CrowdSec does not answer at once, which is every restart.
+rc_after="crowdsec-container"
+supervisor=supervise-daemon
+respawn_delay=5
+respawn_max=0

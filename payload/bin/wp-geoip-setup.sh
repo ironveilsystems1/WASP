@@ -391,7 +391,7 @@ case "$_SMOKE" in
     exit 1 ;;
 esac
 
-podman rm -f wordpress >/dev/null 2>&1 || true
+podman rm -f --depend wordpress >/dev/null 2>&1 || true
 if ! WP_ENV_FILE="$WP_ENV_FILE" /usr/local/bin/wasp-wp-run.sh --image "${GEOIP_IMG_TAG}"; then
   echo "FATAL: the WordPress container could not be created from ${GEOIP_IMG_TAG}."
   echo "  The error is printed above. The site is DOWN until it is: once the cause is"

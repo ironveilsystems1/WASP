@@ -126,7 +126,7 @@ grant)
   _exp_mon=$(date -u -d "@${_exp_epoch}" +%m 2>/dev/null || date -u -r "${_exp_epoch}" +%m)
 
   cp "$SEC_CONF" "${SEC_CONF}.bak-$(date -u +%s)" 2>/dev/null
-  cp "$GEO_CONF" "${GEO_CONF}.bak-$(date -u +%s)" 2>/dev/null
+  [ -f "$GEO_CONF" ] && cp "$GEO_CONF" "${GEO_CONF}.bak-$(date -u +%s)" 2>/dev/null
 
   # Build the lines once, used in both files.
   _ins=""
@@ -138,8 +138,13 @@ grant)
 
   # Straight after <RequireAny>. An admin rule without one (no proxy, or
   # admin-rule simple) is a bare list of Require ip lines: before its first.
+  # geoip.conf exists only where the country filter is on. 10.61: without it
+  # every grant on such a VM stopped at "missing geoip.conf", half written.
   for _f in "$SEC_CONF" "$GEO_CONF"; do
-    [ -f "$_f" ] || { _bad "missing ${_f}"; exit 1; }
+    if [ ! -f "$_f" ]; then
+      [ "$_f" = "$GEO_CONF" ] && continue
+      _bad "missing ${_f}"; exit 1
+    fi
     awk -v ins="$_ins" -v m="$MARKER" '
       /^[ \t]*<(DirectoryMatch|Files|Location)[ >]/ { box=1 }
       /^[ \t]*<\/(DirectoryMatch|Files|Location)>/  { box=0 }
@@ -149,8 +154,9 @@ grant)
     ' "$_f" | _write_inplace "$_f" || { _bad "could not write ${_f}"; exit 1; }
   done
   grep -q "${MARKER} ${_label} " "$SEC_CONF" \
-    || _warn "wp-admin has no address list on this VM, so only the country test needed the exemption."
-  _ok "Granted in wp-security.conf (admin allowlist) and geoip.conf (country test)"
+    || _warn "wp-admin has no address list on this VM, so nothing there needed the exemption."
+  if [ -f "$GEO_CONF" ]; then _ok "Granted in wp-security.conf (admin allowlist) and geoip.conf (country test)"
+  else _ok "Granted in wp-security.conf (admin allowlist); this VM has no country filter"; fi
 
   # Schedule the revocation NOW. An expiry that depends on someone
   # remembering is not an expiry.
@@ -168,7 +174,7 @@ grant)
     _warn "Rolling the grant back because the reload did not come up clean."
     sh "$0" revoke "$_label" >/dev/null 2>&1 \
       || _warn "Apache still objects without it, so the fault is not this grant: doas podman exec wordpress apache2ctl configtest"
-    if grep -q "${MARKER} ${_label} " "$SEC_CONF" "$GEO_CONF"; then _bad "The grant could not be taken out again: wasp-temp-access.sh revoke ${_label}"
+    if grep -q "${MARKER} ${_label} " "$SEC_CONF" "$GEO_CONF" 2>/dev/null; then _bad "The grant could not be taken out again: wasp-temp-access.sh revoke ${_label}"
     else _warn "Nothing changed: ${_label} has no access."; fi
     exit 1
   fi

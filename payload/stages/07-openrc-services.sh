@@ -89,7 +89,7 @@ start() {
     # Fix uploads ownership after every start (entrypoint creates dirs as root)
     [ "\$_rc" = 0 ] && sleep 3 && { podman exec wordpress chown -R www-data:www-data /var/www/html/wp-content >/dev/null 2>&1 || true; }
   else
-    podman rm -f wordpress 2>/dev/null || true
+    podman rm -f --depend wordpress 2>/dev/null || true
     # Prefer the live pin over the install-time WP_IMAGE snapshot above —
     # same rationale as mariadb-container — but ONLY when WP_IMAGE isn't
     # already a locally-built GeoIP image (localhost/wordpress-geoip:...):

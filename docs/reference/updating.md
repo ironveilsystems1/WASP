@@ -60,7 +60,7 @@ doas tar xzf /tmp/wasp-10.18-2026-11-14.tar.gz -C /root
 doas sh /root/wasp-10.18/payload/bin/wasp-upgrade.sh apply /tmp/wasp-10.18-2026-11-14.tar.gz
 ```
 
-If the VM has no `minisign`, it is installed with `apk add minisign`. Menu: Updates → 23–26; at 23 and 24 press Enter for the newest release.
+If the VM has no `minisign`, it is installed with `apk add minisign`. Menu: All tools → Updates → 23–26; at 23 and 24 press Enter for the newest release.
 
 ## Moving an existing VM to 10.36's versions
 

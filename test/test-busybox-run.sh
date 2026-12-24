@@ -314,6 +314,9 @@ echo "podman \$*" >> "$Z/calls"
 case "\$*" in
   *'read -r p'*) cat >/dev/null; [ -e "$Z/bad-password" ] || echo OK ;;
   'exec -i mariadb'*) cat >> "$Z/sql" ;;
+  'rm -f --depend wordpress') [ -e "$Z/held" ] && { echo "Error: has dependent containers" >&2; exit 125; } ;;
+  'rm -f wordpress') echo "Error: has dependent containers which must be removed before it" >&2; exit 125 ;;
+  'container exists wordpress') [ -e "$Z/held" ]; exit ;;
 esac
 exit 0
 STUB
@@ -360,9 +363,14 @@ grep -qF -e "$_new" "$Z/calls" \
 grep -qF -e "$_new" "$Z/sql" && _p "the new password went to MariaDB over stdin" || _f "MariaDB never got it" "$(cat "$Z/sql")"
 grep -q 'podman restart' "$Z/calls" \
   && _f "podman restart keeps the old environment" "$(cat "$Z/calls")" || _p "WordPress is not merely restarted"
-_seq=$(grep -nE 'rc-service wp-container stop|podman rm -f wordpress|rc-service wp-container start|^health' "$Z/calls" | sed 's/^[0-9]*://' | head -4 | tr '\n' '|')
-[ "$_seq" = "rc-service wp-container stop|podman rm -f wordpress|rc-service wp-container start|health|" ] \
+_seq=$(grep -nE 'rc-service wp-container stop|podman rm -f --depend wordpress|rc-service wp-container start|^health' "$Z/calls" | sed 's/^[0-9]*://' | head -4 | tr '\n' '|')
+[ "$_seq" = "rc-service wp-container stop|podman rm -f --depend wordpress|rc-service wp-container start|health|" ] \
   && _p "WordPress is recreated, then checked from inside" || _f "wrong order" "$_seq"
+
+_env_reset; : > "$Z/held"
+_o=$(_rot); _rc=$?; rm -f "$Z/held"
+{ [ "$_rc" != 0 ] && grep -q '^WORDPRESS_DB_PASSWORD=oldpw$' "$Z/etc/wp.env" && [ "$(grep -c "IDENTIFIED BY 'oldpw'" "$Z/sql")" = 1 ] && printf '%s' "$_o" | grep -q 'could not be replaced'; } \
+  && _p "WordPress cannot be replaced: the old password goes back, and it says why" || _f "a container that stays" "exit $_rc: $_o"
 
 _env_reset; : > "$Z/bad-password"
 _o=$(_rot); _rc=$?

@@ -20,5 +20,6 @@ inband_rules:
   - crowdsecurity/base-config
   - crowdsecurity/vpatch-*
   - crowdsecurity/generic-*
+  - crowdsecurity/appsec-generic-*   # the test rule `wasp-appsec.sh test` asks for
 inband_options:
   request_body_in_memory_limit: 131072

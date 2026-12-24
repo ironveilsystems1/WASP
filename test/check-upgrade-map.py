@@ -24,7 +24,7 @@ import fnmatch, glob, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 P = os.path.join(ROOT, "payload")
-BUILD_TIME = ("apache-conf/", "crowdsec/", "mariadb-conf/", "php-conf/", "squid/", "init.d/",
+BUILD_TIME = ("apache-conf/", "crowdsec/", "mariadb-conf/", "php-conf/", "squid/", "init.d/", "conf.d/",
               "templates/", "etc/sysctl.d/", "etc/modprobe.d/", "etc/lynis-custom.prf")
 errors = []
 

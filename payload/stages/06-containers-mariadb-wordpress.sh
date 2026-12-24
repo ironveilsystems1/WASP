@@ -560,7 +560,7 @@ chmod 600 /etc/wp-install/wp-run-extra.env
 # backslash) and then came back without GeoIP's mounts.
 WEB_CHECK_PORT=80
 
-podman rm -f wordpress 2>/dev/null || true
+podman rm -f --depend wordpress 2>/dev/null || true
 if ! /usr/local/bin/wasp-wp-run.sh --image "${WP_IMAGE}"; then
   err "The WordPress container could not be created — podman's error is above. Line it ran: wasp-wp-run.sh --image '${WP_IMAGE}' --print"
 fi
@@ -970,5 +970,8 @@ elif [ "${GEOIP_ENABLED:-0}" = "1" ]; then
 fi
 
 # The rebuild above replaced the container the first check looked at.
-[ "${GEOIP_ENABLED:-0}" = "1" ] && _verify_remoteip_mask "after the GeoIP rebuild"
+# An `if`, not `[ ... ] && ...` (10.61). As the last line of a sourced file under
+# `set -e`, a false test ended the whole install here, without a word, on every
+# VM that had no country filter: no CrowdSec, no backups, no updates, no scans.
+if [ "${GEOIP_ENABLED:-0}" = "1" ]; then _verify_remoteip_mask "after the GeoIP rebuild"; fi
 

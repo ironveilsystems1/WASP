@@ -72,7 +72,10 @@ msg_ok "Build record: ${_REC_PKGS} packages listed in /etc/wp-install/base-image
 # Kept unconditionally — root SSH login is disabled below regardless of what
 # the operator chose, but this password still matters for local console
 # access (Proxmox `qm terminal` / serial0), which is unrelated to SSH.
-HASHED=$(openssl passwd -6 "$ROOT_PASS")
+# On stdin, not as an argument (10.61). A password that starts with "-" was read
+# as an option: the install died and printed it. An argument also shows in `ps`.
+HASHED=$(printf '%s\n' "$ROOT_PASS" | openssl passwd -6 -stdin)
+case "$HASHED" in '$6$'*) ;; *) msg_error "Could not hash the root password."; exit 1 ;; esac
 if [[ -f "$MNT/etc/shadow" ]]; then
   sed -i "s|^root:[^:]*:|root:${HASHED}:|" "$MNT/etc/shadow"
 else

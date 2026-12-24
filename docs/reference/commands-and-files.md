@@ -10,9 +10,13 @@ Everything below is a command-line tool, and there are around twenty of them. Yo
 wasp-menu.sh          # or just: wasp-menu
 ```
 
-It groups the tooling by what you actually came to do — Health, Backup, Security, Updates, Import, Diagnostics, **Testing & validation**, Users, Site options and Search engines — and every action **shows the exact command before it runs**, so it doubles as a cheat-sheet: a new tech learns the commands by watching, and an engineer can confirm nothing surprising happens and skip the menu next time. Destructive actions (rotate, update, restore, purge) are marked `[!]` and require typing `yes`.
+The first screen says how the site is (answering, last backup, attackers blocked, disk) and asks **what you want to do**, in plain words: check it, help someone sign in, back up, update, something is wrong, is it safe, change the website, connections. After a check it says what the answer means. `f` finds any tool by a word, and `a`, **All tools**, has every option grouped as Health, Backup, Security, Updates, Import, Diagnostics, Testing, Users, Site options and Search engines.
 
-**If you have never used it before**, press `g` at the main menu. It walks
+![The first screen of the menu](../assets/screens/home.svg)
+
+Every action **shows the exact command before it runs**, so it doubles as a cheat-sheet. Anything that changes something is marked `[!]` and needs the word `yes`; Enter leaves things as they are. For someone who has never used a server there is a [training chapter](../manual/17-training.md) that teaches the menu lesson by lesson.
+
+**If you have never used it before**, press `g` on the first screen. It walks
 you through what to check first on a new VM, in order, one step a screen: know
 what you have, make recovery real, close the admin door, prove the perimeter,
 look hard at a site you did not build, then the commission check. Each screen
@@ -54,7 +58,7 @@ otherwise spans six other menus. Its first entry runs the whole read-only suite
 in the order that makes sense — does it work, is it hardened, can it recover:
 
 ```
-wasp-menu → 7) Testing & validation → 1) Commission check
+wasp-menu → c
 ```
 
 It runs health, full validation, the self-tests, egress enforcement, tooling

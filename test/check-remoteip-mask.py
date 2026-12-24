@@ -71,7 +71,7 @@ def check_stage06(text):
                         "wp-run-extra.env is written, so the file does not carry it")
 
     calls = [i for i, l in enumerate(lines)
-             if re.match(r"\s*(\[.*\]\s*&&\s*)?_verify_remoteip_mask\b", l)]
+             if re.match(r"\s*(\[.*\]\s*&&\s*|if \[.*\]; then\s*)?_verify_remoteip_mask\b", l)]
     geoip = next((i for i, l in enumerate(lines)
                   if "/usr/local/bin/wp-geoip-setup.sh; then" in l), None)
     if geoip is None:

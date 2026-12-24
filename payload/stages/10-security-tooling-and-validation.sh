@@ -170,8 +170,11 @@ fi
   # Tried three times, and a failure says why (10.56): its message went to
   # /dev/null, so a failed pre-seed on a real install left nothing to go on.
   _tv_ok=0; _tv_err=$(mktemp)
+  # Unpacked in the cache, not in /tmp (10.61): that is 256 MB of memory, the
+  # database is larger, and all three tries failed for that on every install.
+  mkdir -p "${TRIVY_CACHE_DIR}/tmp"
   for _tv_try in 1 2 3; do
-    if trivy image --cache-dir "${TRIVY_CACHE_DIR}" --download-db-only --quiet 2>"$_tv_err"; then
+    if TMPDIR="${TRIVY_CACHE_DIR}/tmp" trivy image --cache-dir "${TRIVY_CACHE_DIR}" --download-db-only --quiet 2>"$_tv_err"; then
       _tv_ok=1
       break
     fi

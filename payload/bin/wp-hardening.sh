@@ -2095,6 +2095,14 @@ SNIPPET3
           || { echo "✗ '${_ip}' is not a valid IPv4 address or CIDR." >&2; exit 1; }
         [ -w "$_nft" ] || { echo "✗ Cannot write ${_nft}" >&2; exit 1; }
 
+        # 10.61: on a VM with no list the address was written down, reported as
+        # allowed and enforced nowhere, and the next check failed. A first entry
+        # could only mean shutting everybody else out, which is not "allow".
+        if [ -z "${WEB_CIDR:-}" ]; then
+          echo "Nothing to do: this VM has no list, so anyone can already reach the site on 80/443."
+          echo "  (wp-admin has a list of its own: wp-hardening.sh admin-rule)"
+          exit 0
+        fi
         _new="$WEB_CIDR"
         if [ "$_act" = "web-allow" ]; then
           case ",${WEB_CIDR}," in

@@ -472,6 +472,14 @@ if [ -n "$BOUNCER_KEY" ]; then
 sed "s|__BOUNCER_KEY__|${BOUNCER_KEY}|g" \
     "${PAYLOAD_DIR}/templates/crowdsec-firewall-bouncer.yaml.tmpl" > /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
   chmod 600 /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+  # Supervised (10.61). The bouncer exits for good when CrowdSec does not answer
+  # at that instant, and CrowdSec has just been restarted above. Nothing started
+  # it again: the VM detected attackers and blocked none.
+  install -m 0644 "${PAYLOAD_DIR}/conf.d/cs-firewall-bouncer" /etc/conf.d/cs-firewall-bouncer
+  for _i in $(seq 1 24); do
+    PRUN exec crowdsec cscli lapi status >/dev/null 2>&1 && break
+    sleep 5
+  done
   rc-update add cs-firewall-bouncer default 2>/dev/null || true
   rc-service cs-firewall-bouncer start 2>/dev/null || true
   # BUG FIX (v7-4): the bouncer's first start frequently loses a race against
@@ -480,23 +488,22 @@ sed "s|__BOUNCER_KEY__|${BOUNCER_KEY}|g" \
   # crashed immediately after install, and a plain `restart` — no config
   # change — fixed it instantly). Retry the start a few times instead of
   # accepting the first crash.
-  BOUNCER_UP=0
-  for attempt in 1 2 3 4 5; do
-    if rc-service cs-firewall-bouncer status 2>/dev/null | grep -q started; then
-      BOUNCER_UP=1; break
-    fi
-    warn "cs-firewall-bouncer not started yet (attempt ${attempt}/5) — restarting"
-    rc-service cs-firewall-bouncer restart >/dev/null 2>&1 || true
+  # Proof, not "started" and a name on a list (10.61). Its table is in the
+  # firewall, and CrowdSec has seen it ask for the bans.
+  BOUNCER_UP=0; BOUNCER_REGISTERED=0
+  for _i in $(seq 1 18); do
+    nft list table ip crowdsec >/dev/null 2>&1 && BOUNCER_UP=1 || BOUNCER_UP=0
+    PRUN exec crowdsec cscli bouncers list -o raw 2>/dev/null | grep '^firewall-bouncer,' | grep -q 'T[0-9][0-9]:' \
+      && BOUNCER_REGISTERED=1
+    [ "$BOUNCER_UP$BOUNCER_REGISTERED" = 11 ] && break
     sleep 5
   done
-  [ "$BOUNCER_UP" = "1" ] \
-    && ok "cs-firewall-bouncer service running" \
-    || warn "cs-firewall-bouncer still not started after retries — run: rc-service cs-firewall-bouncer restart"
-  sleep 2
-  BOUNCER_REGISTERED=0
-  PRUN exec crowdsec cscli bouncers list 2>/dev/null | grep -q firewall-bouncer \
-    && { BOUNCER_REGISTERED=1; ok "Bouncer connected to LAPI"; } \
-    || warn "Bouncer not yet showing — check rc-service cs-firewall-bouncer status"
+  if [ "$BOUNCER_UP" = 1 ]; then ok "The blocker's table is in the firewall"
+  else warn "cs-firewall-bouncer has no table in the firewall. See: tail /var/log/crowdsec-firewall-bouncer.log"
+  fi
+  if [ "$BOUNCER_REGISTERED" = 1 ]; then ok "The blocker has fetched the bans from CrowdSec"
+  else warn "CrowdSec has not seen the blocker ask for bans: podman exec crowdsec cscli bouncers list"
+  fi
 else
   BOUNCER_UP=0
   BOUNCER_REGISTERED=0

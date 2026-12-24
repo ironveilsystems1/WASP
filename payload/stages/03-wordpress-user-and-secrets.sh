@@ -15,6 +15,17 @@ apk add --no-cache openssl >/dev/null 2>&1 || true
 DB_ROOT_PASS=$(openssl rand -base64 36 | tr -dc 'A-Za-z0-9' | head -c 32)
 DB_WP_PASS=$(openssl rand -base64 36 | tr -dc 'A-Za-z0-9' | head -c 32)
 WP_TABLE_PREFIX="wp$(openssl rand -hex 3)_"
+# An install that starts again keeps the credentials its database was made with
+# (10.61). MariaDB reads them only when it creates its files, so new ones locked
+# WordPress out, and "it retries at the next boot" broke what had worked.
+_env_was() { sed -n "s/^$1=//p" /etc/wordpress/env 2>/dev/null | head -1; }
+if [ -d /home/wpuser/wp/mysql/mysql ] && [ -n "$(_env_was MARIADB_ROOT_PASSWORD)" ] \
+   && [ -n "$(_env_was MARIADB_PASSWORD)" ] && [ -n "$(_env_was WORDPRESS_TABLE_PREFIX)" ]; then
+  DB_ROOT_PASS=$(_env_was MARIADB_ROOT_PASSWORD)
+  DB_WP_PASS=$(_env_was MARIADB_PASSWORD)
+  WP_TABLE_PREFIX=$(_env_was WORDPRESS_TABLE_PREFIX)
+  ok "The install is starting again: keeping the database's credentials"
+fi
 
 mkdir -p /etc/wordpress
 # Private from the first byte. chmod after the write left a window in which the

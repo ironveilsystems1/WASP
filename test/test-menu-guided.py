@@ -38,7 +38,7 @@ def ok(cond, what, got=""):
         print(f"  [FAIL] {what}\n         {got[-600:]!r}")
 
 
-def drive(shell, menu, env, keys):
+def drive(shell, menu, env, keys, raw=False):
     """Start the menu on a pty, send each key line, return the screen text."""
     pid, fd = pty.fork()
     if pid == 0:
@@ -70,7 +70,8 @@ def drive(shell, menu, env, keys):
     except ProcessLookupError:
         pass
     os.waitpid(pid, 0)
-    return ANSI.sub("", out.decode("utf-8", "replace"))
+    out = out.decode("utf-8", "replace")
+    return out if raw else ANSI.sub("", out)
 
 
 def main():
@@ -127,7 +128,26 @@ def main():
                and "1 passed, 1 failed" in scr, "Enter walks every step to a summary of what passed and failed", scr)
 
             scr = drive(shell, menu, env, ["g", "q", "q"])
-            ok(scr.count("What do you need?") >= 2, "q goes back to the main menu", scr)
+            ok(scr.count("What would you like to do?") >= 2, "q goes back to the main menu", scr)
+
+            # The first screen (10.61): plain words over the same tools.
+            with open(os.path.join(bindir, "wp-plugins.sh"), "w") as f:
+                f.write(f'#!/bin/sh\necho "$0 $*" >> "{t}/ran"\nexit 0\n')
+            os.chmod(os.path.join(bindir, "wp-plugins.sh"), 0o755)
+            scr = drive(shell, menu, env, ["1", "2", "", "b", "q"])
+            ok("What this means" in scr and "as it should be" in scr, "a check is followed by what its answer means", scr)
+            scr = drive(shell, menu, env, ["f", "certificate", "1", "", "b", "", "q"])
+            ok("HTTPS certificate" in scr and "wp-hardening.sh is not installed" in scr, "Find opens the option it lists", scr)
+            scr = drive(shell, menu, env, ["8", "3", "s3cret-token", "", "", "b", "q"])
+            ok("set-key wordfence s3cret-token" in ranlog() and "s3cret-token" not in scr and "(hidden)" in scr,
+               "a pasted key reaches the tool and is never shown", scr)
+            scr = drive(shell, menu, env, ["4", "3", "", "", "b", "q"])
+            ok("Skipped" in scr and "update-plugins" not in ranlog(), "Enter at a [!] question changes nothing", scr)
+            scr = drive(shell, menu, env, ["a", "b", "zz", "?", "", "q"])
+            ok("All tools" in scr and "The lights at the top" in scr, "All tools, back, a wrong key and help", scr)
+            col = drive(shell, menu, dict(env, TERM="xterm"), ["q"], raw=True)
+            ok("\x1b[36m" in col and "\x1b[" not in drive(shell, menu, dict(env, TERM="xterm", NO_COLOR="1"), [], raw=True).replace("\x1b[H\x1b[2J", "").replace("\x1b[3J", ""),
+               "colour without tput, and none with NO_COLOR", repr(col[:300]))
         finally:
             shutil.rmtree(t, ignore_errors=True)
     print(f"\n  passed {PASS}   failed {FAIL}")

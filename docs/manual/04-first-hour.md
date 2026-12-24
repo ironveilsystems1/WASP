@@ -59,5 +59,5 @@ doas validate-wordpress.sh
 Every line that is not green comes with the command that fixes it. When it is clean,
 take a Proxmox snapshot and call it *commissioned*.
 
-`doas wasp-menu`, then *Testing*, then 1, walks you through steps 5 to 9 and counts
+`doas wasp-menu`, then `c`, walks you through steps 5 to 9 and counts
 what passed.

@@ -19,5 +19,5 @@ echo "  doas wasp-site.sh comments off     close comments, hide existing ones (k
 echo "  doas wasp-site.sh webp on          save new JPEG/PNG uploads as WebP (originals kept)"
 echo "  doas wasp-site.sh maintenance on   a 'back soon' page for visitors; editors still see the site"
 echo "  doas wasp-site.sh analytics umami <script-url> <website-id>   visitor statistics, no cookies"
-echo "  or: wasp-menu -> 9) Site options"
+echo "  or: wasp-menu -> Change the website"
 exit 0

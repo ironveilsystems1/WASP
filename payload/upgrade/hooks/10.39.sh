@@ -13,6 +13,6 @@ echo "  doas wasp-seo.sh check            is it findable; what is missing (daily
 echo "  doas wasp-seo.sh switch           redirects to Apache, the SEO plugin deactivated; its titles kept"
 echo "  doas wasp-seo.sh business set     name, phone, address, hours for Google"
 echo "  doas wasp-seo.sh redirect add /old-page /new-page"
-echo "  or: wasp-menu -> 10) Search engines"
+echo "  or: wasp-menu -> Change the website -> Google and search"
 [ -f "${R}/home/wpuser/wp/secrets/seo.ini" ] && echo "  (settings already on this VM are kept)"
 exit 0

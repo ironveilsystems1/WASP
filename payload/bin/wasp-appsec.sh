@@ -132,7 +132,7 @@ _wp_mounts_ensure() {
     printf "WP_EXTRA_VOLS='%s'\n" "$_q" >> "$RUN_EXTRA"
   fi
   _note "Recreating the WordPress container with the forwarder mounts (a few seconds of downtime)…"
-  podman rm -f wordpress >/dev/null 2>&1
+  podman rm -f --depend wordpress >/dev/null 2>&1
   rc-service wp-container restart >/dev/null 2>&1 || rc-service wp-container start >/dev/null 2>&1
   sleep 3
   podman inspect wordpress >/dev/null 2>&1 || { _bad "WordPress did not come back — rc-service wp-container start"; return 1; }
@@ -342,8 +342,13 @@ cmd_test() {
     || { _bad "The CrowdSec test request got ${_c}, expected 403 (rules not loaded?)"; _rc=1; }
   # Through Apache and PHP, from this host: the full path a visitor's request
   # takes. The source is a private address, so no ban follows.
-  _c=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 \
-         -H "Host: ${WP_DOMAIN:-localhost}" "${SITE_URL}${TEST_URI}" 2>/dev/null)
+  # WordPress may have been restarted a second ago (`on` ends here): wait for it.
+  for _t in 1 2 3 4 5 6 7 8; do
+    _c=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 \
+           -H "Host: ${WP_DOMAIN:-localhost}" "${SITE_URL}${TEST_URI}" 2>/dev/null)
+    [ "$_c" = 000 ] || break
+    sleep 2
+  done
   [ "$_c" = 403 ] && _ok "Through the site itself, the test request is refused (403)" \
     || { _bad "Through the site, the test request got ${_c}, expected 403 — the forwarder is not in the path"; _rc=1; }
   return $_rc

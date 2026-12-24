@@ -99,7 +99,7 @@ On the Hive:
 doas hive-admin enroll wp-acme-www --client "Acme Dental"
 ```
 
-It prints one line. Run that line on the VM (or open menu → Security → 24 and
+It prints one line. Run that line on the VM (or open menu → All tools → Security → 24 and
 paste it):
 
 ```sh
@@ -122,7 +122,7 @@ path and has nothing to allow.** Three things decide whether it arrives:
    - With `RESTRICT_EGRESS=1`, tcp/443 is already allowed, so a Hive on 443
      needs nothing.
    - A Hive on any other port needs exactly one rule, to that address and
-     port: `wasp-egress.sh hive set <address>` adds it (menu → Security →
+     port: `wasp-egress.sh hive set <address>` adds it (menu → All tools → Security →
      25). It refuses Proxmox management and mail ports, which are blocked
      above the egress list on purpose.
 2. **The network between them.** The firewall between the WASP VMs' VLANs and
@@ -139,7 +139,7 @@ agree. A changed DNS answer cannot redirect the report.
 `wasp-egress.sh hive refresh` re-resolves deliberately. The reporter also
 never uses a proxy (`--noproxy '*'`).
 
-**Proving it.** `wasp-egress.sh hive test` (menu → Security → 26) does three
+**Proving it.** `wasp-egress.sh hive test` (menu → All tools → Security → 26) does three
 things:
 
 - it asks the Hive for `/api/v1/ping`;

@@ -21,7 +21,7 @@ the rest with one mu-plugin, `11-wasp-seo.php`, and one tool, `wasp-seo.sh`:
 | Redirects | `wasp-seo.sh redirect add`, answered by Apache before WordPress starts |
 | Is the site findable | `wasp-seo.sh check`, every morning; a hidden site is emailed |
 
-Menu: **10) Search engines**.
+Menu: All tools → **10) Search engines**.
 
 ### Moving a site that had Yoast, Rank Math, All in One SEO or SEOPress
 

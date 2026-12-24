@@ -1,6 +1,6 @@
 # The WASP manual
 
-*WordPress Alpine Security Platform, by IronVeil Systems. Release 10.60.*
+*WordPress Alpine Security Platform, by IronVeil Systems. Release 10.61.*
 
 How to install WASP, move a site onto it, and look after it. Written to be read in
 order the first time, and looked things up in after that. A branded PDF of the same
@@ -24,14 +24,16 @@ text is attached to each release.
 | 14 | [Many sites](14-many-sites.md) | You have more than two or three |
 | 15 | [When something is wrong](15-when-something-is-wrong.md) | Now |
 | 16 | [Commands, files and schedule](16-commands-files-schedule.md) | You know what you want and forgot its name |
+| 17 | [Training](17-training.md) | You have never used a server, or are teaching someone |
 
 **How to read the commands.** Sign in to the VM over SSH as your admin user and type
 them as shown. `doas` runs one as root and asks for your password. Words in `<angle
 brackets>` are yours to fill in. Anything that changes something important shows you
 what it will do and asks first.
 
-**If you prefer menus,** type `doas wasp-menu`. Nearly everything here is in it, and
-typing `?` and a number explains that option before you use it.
+**If you prefer menus,** type `doas wasp-menu`. The first screen says how the site is and
+asks what you want to do, in plain words. *All tools* (`a`) has everything in this manual.
+**New to servers?** Start with [chapter 17](17-training.md): ten lessons, with exercises.
 
 Deeper detail, with the reasons, is in the [reference pages](../reference/). Chapters
 link to them. Everything here is checked against the code: the build fails if a

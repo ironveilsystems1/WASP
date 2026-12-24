@@ -69,6 +69,15 @@ _sync_wp_env() {
     && mv -f "${WPENVF}.tmp" "$WPENVF"
 }
 
+# Back to the password from the snapshot, in both places (uses _ts and _user).
+_undo_db() {
+  cat "${BACKUP_DIR}/env.${_ts}" > "$ENVF"
+  _sync_wp_env
+  _old=$(sed -n 's/^WORDPRESS_DB_PASSWORD=//p' "$ENVF" | head -1)
+  printf "ALTER USER '%s'@'%%' IDENTIFIED BY '%s'; FLUSH PRIVILEGES;\n" "$_user" "$_old" | _mdb 2>/dev/null
+  _note "Restored the previous password in both places."
+}
+
 _mdb() { # run SQL from stdin as root inside the container
   podman exec -i mariadb sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD"'
 }
@@ -179,11 +188,7 @@ db)
      mariadb -u "$1" -e "SELECT 1;" "$2" 2>/dev/null && echo OK' _ "$_user" "$_name" 2>/dev/null)
   if [ "$_check" != "OK" ] && ! printf '%s' "$_check" | grep -q OK; then
     _bad "The new password does not authenticate. Rolling back."
-    cp "${BACKUP_DIR}/env.${_ts}" "$ENVF"
-    _sync_wp_env
-    _old=$(sed -n 's/^WORDPRESS_DB_PASSWORD=//p' "$ENVF" | head -1)
-    printf "ALTER USER '%s'@'%%' IDENTIFIED BY '%s'; FLUSH PRIVILEGES;\n" "$_user" "$_old" | _mdb 2>/dev/null
-    _note "Restored the previous password in both places."
+    _undo_db
     exit 1
   fi
   _ok "New password authenticates"
@@ -195,7 +200,19 @@ db)
   # env file, so it had the new password and passed while the site was down.
   _note "Recreating WordPress so it picks up the new credential…"
   rc-service wp-container stop >/dev/null 2>&1 || true
-  podman rm -f wordpress >/dev/null 2>&1 || true
+  # --depend: a WP-CLI job (the site's own scheduled tasks, every five minutes)
+  # shares WordPress's network, and Podman will not remove a container another
+  # one depends on. The error went to /dev/null, the OLD container was started
+  # again with the OLD password, and the site was down until something else
+  # recreated it (10.61, found on a test VM).
+  _rmsg=$(podman rm -f --depend wordpress 2>&1 >/dev/null)
+  if podman container exists wordpress 2>/dev/null; then
+    _bad "The running WordPress could not be replaced. Putting the old password back."
+    [ -n "$_rmsg" ] && _note "Podman said: $_rmsg"
+    _undo_db
+    rc-service wp-container start >/dev/null 2>&1 || true
+    exit 1
+  fi
   rc-service wp-container start >/dev/null 2>&1 || true
   _wpup=0
   for _try in 1 2 3 4 5 6 7 8 9 10 11 12; do

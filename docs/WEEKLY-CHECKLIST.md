@@ -4,7 +4,7 @@ Client: ______________________  VM/Site: ______________________
 Date: ________________________  Operator: _____________________
 Ticket/Change #: ______________  Build on VM: ___________________
 
-> Run `doas wasp-menu` → **7) Testing** → **1) Commission check** first. It
+> Run `doas wasp-menu` → **c** (the commission check) first. It
 > covers ten of the items below in one pass and prints the command to fix
 > anything it finds. This list is what the commission check cannot judge for
 > you — currency against upstream, client-specific policy, and evidence.

@@ -28,7 +28,11 @@ for f in ch:
         p, _, a = t.partition("#"); q = (M / p).resolve()
         if q.parent == M and q.name[:2].isdigit(): return f'href="#c{q.name[:2]}"'
         return f'href="{GH}{q.relative_to(R)}{"#" + a if a else ""}"'
-    h = MarkdownIt("commonmark", {"html": True}).enable("table").render(s); h = re.sub(r'href="([^"]+)"', link, h)
+    # GitHub's coloured notes, as coloured boxes; screens, inside the PDF.
+    h = MarkdownIt("commonmark", {"html": True}).enable("table").render(s)
+    h = re.sub(r"<blockquote>\s*<p>\[!(\w+)\]\s*", lambda m: f'<blockquote class="{m[1].lower()}"><p>', h)
+    h = re.sub(r'<p><img src="\.\./([^"]+\.svg)" alt="([^"]*)" ?/?></p>', lambda m: f'<div class="screen"><img alt="{m[2]}" src="data:image/svg+xml;base64,{b64("docs/" + m[1])}"></div>', h)
+    h = h.replace("<li>[ ] ", '<li class="todo">').replace("<details>", '<div class="answers">').replace("</details>", "</div>").replace("<summary>", "<h3>").replace("</summary>", "</h3>"); h = re.sub(r'href="([^"]+)"', link, h)
     t = re.match(r"# (\d+)\. (.*)", s); n = f.name[:2]
     h = re.sub(r"<h1>.*?</h1>", f'<h1 id="c{n}"><span>{int(t[1]):02d}</span>{html.escape(t[2])}</h1>', h, count=1)
     toc.append(f'<li><a href="#c{n}"><b>{int(t[1]):02d}</b>{html.escape(t[2])}</a></li>'); body.append(f"<section>{h}</section>")
@@ -47,6 +51,10 @@ strong{font-weight:600}a{color:#8f4f0a}p,li{orphans:3;widows:3}ul,ol{padding-lef
 code{font:400 9pt "IBM Plex Mono",monospace;background:#f1eee6;padding:.2mm 1mm;border-radius:.7mm;overflow-wrap:anywhere}
 pre{background:#1a1a18;border-left:1mm solid #d98324;padding:3mm 4mm;border-radius:1mm;break-inside:avoid}pre code{color:#f1efe8;background:none;padding:0;white-space:pre-wrap;font-size:7.9pt}
 table{width:100%;border-collapse:collapse;margin:3mm 0 5mm;font-size:9.5pt}th{text-align:left;font:600 9.5pt "Chakra Petch";border-bottom:.5mm solid #22221f;padding:1.4mm 3mm 1.4mm 0}td{border-bottom:.2mm solid #dad6cb;padding:1.7mm 3mm 1.7mm 0;vertical-align:top}tr{break-inside:avoid}thead{display:table-header-group}td:last-child,th:last-child{padding-right:0}
+.green{color:#1a7f37;font-weight:600}.yellow{color:#9a6700;font-weight:600}.red{color:#c62828;font-weight:600}.blue{color:#0b63c4;font-weight:600}.grey{color:#77736a}
+blockquote{margin:4mm 0;padding:2.5mm 4mm;border-left:1.2mm solid #77736a;background:#f4f2ec;border-radius:1mm;break-inside:avoid}blockquote p{margin:1.2mm 0}blockquote ol{margin:1.5mm 0}
+.tip{border-color:#1a7f37;background:#eaf6ec}.note{}blockquote.note{border-color:#0b63c4;background:#e9f1fb;font-size:inherit;color:inherit;margin:4mm 0}.important{border-color:#7c4dbd;background:#f2ecfa}.warning{border-color:#c98a00;background:#fdf5e0}.caution{border-color:#c62828;background:#fdecea}
+h2+p:has(em:only-child){break-after:avoid}.screen{margin:4mm 0;break-inside:avoid;text-align:center}.screen img{width:78%}.todo{list-style:none;margin-left:-5mm}.todo::before{content:"";display:inline-block;width:3mm;height:3mm;border:.35mm solid #22221f;border-radius:.5mm;margin-right:2.5mm;vertical-align:-.3mm}.answers{break-before:page}
 figure{margin:4mm 0 5mm;break-inside:avoid}figure img{width:100%;display:block;border-radius:1.5mm}figure ol{columns:2;column-gap:8mm;font-size:8.8pt;color:#5d5a52;margin:2.5mm 0 0;padding-left:5mm}figure li{break-inside:avoid;margin:.5mm 0}'''
 doc = f'''<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>WASP Manual {VER}</title><style>{css}</style>
 <div class="cover"><img class="seal" src="data:image/svg+xml;base64,{b64("docs/wasp-seal.svg")}"><small>IRONVEIL SYSTEMS</small><h1>The WASP<br>manual</h1><p>Installing, moving a site in, and looking after it.</p><footer><span>Release {VER}</span><span>{DATE}</span><span>ironveil.systems</span></footer></div>

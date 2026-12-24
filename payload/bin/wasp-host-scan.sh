@@ -150,7 +150,8 @@ else _ok "No program is still running from a file an update replaced"; fi
 _jq='[.Results[]? | . as $r | .Vulnerabilities[]? | {s:.Severity, id:.VulnerabilityID, p:.PkgName, v:.InstalledVersion, f:(.FixedVersion // ""), c:$r.Class, t:$r.Target}] | unique_by([.id,.p,.t])'
 _trivy() { # out, trivy arguments...
   _to="$1"; shift
-  timeout 1200 nice -n 10 trivy "$@" --cache-dir "$CACHE" --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+  mkdir -p "$CACHE/tmp" 2>/dev/null   # not /tmp: 256 MB of memory, and an image or the database is larger (10.61)
+  TMPDIR="$CACHE/tmp" timeout 1200 nice -n 10 trivy "$@" --cache-dir "$CACHE" --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
     --quiet --no-progress --format json --output "$W/raw" >/dev/null 2>"$W/err" || return 1
   jq -c "$_jq" "$W/raw" > "$_to" 2>/dev/null && [ -s "$_to" ]
 }

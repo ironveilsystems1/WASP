@@ -117,7 +117,8 @@ _storage_exists() { [ -n "$1" ] && _pve_storages | awk '{print $1}' | grep -qxF 
 
 _pve_bridges() {    # bridge names on this host
   if command -v ip >/dev/null 2>&1; then
-    ip -o link show type bridge 2>/dev/null | awk -F': ' '{print $2}' | sed 's/@.*//'
+    ip -o link show type bridge 2>/dev/null | awk -F': ' '{print $2}' | sed 's/@.*//' \
+      | grep -vE '^fwbr[0-9]+i[0-9]+$'     # Proxmox's own, one for each firewalled NIC
   fi
   # /etc/network/interfaces is the authority for a bridge that is defined but
   # not currently up, which `ip` would not list.
@@ -140,17 +141,15 @@ _bridge_is_vlan_aware() {   # 0 = aware
 }
 
 _guest_net_lines() {   # every guest NIC config line, both VMs and containers
-  local id
-  if command -v qm >/dev/null 2>&1; then
-    qm list 2>/dev/null | awk 'NR>1 && $1 ~ /^[0-9]+$/ {print $1}' | while read -r id; do
-      qm config "$id" 2>/dev/null | grep -E '^net[0-9]+:'
-    done
-  fi
-  if command -v pct >/dev/null 2>&1; then
-    pct list 2>/dev/null | awk 'NR>1 && $1 ~ /^[0-9]+$/ {print $1}' | while read -r id; do
-      pct config "$id" 2>/dev/null | grep -E '^net[0-9]+:'
-    done
-  fi
+  # From the config files, not `qm config` for each guest (10.61): that starts
+  # Perl every time, 1.9 s on a real host. With 24 guests, asked four times over,
+  # the installer sat silent for two and a half minutes. Snapshots are the
+  # [sections] after the live config, and are not in use.
+  local f d="${WASP_PVE_DIR:-/etc/pve}"
+  for f in "$d"/qemu-server/*.conf "$d"/lxc/*.conf; do
+    [ -r "$f" ] && awk '/^\[/ {exit} /^net[0-9]+:/' "$f"
+  done
+  return 0
 }
 _vlan_tags_in_use() {
   _guest_net_lines | sed -n 's/.*[,:= ]tag=\([0-9]*\).*/\1/p' | sort -n -u

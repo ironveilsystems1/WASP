@@ -2,7 +2,10 @@
 name="crowdsec-container"
 description="CrowdSec engine (Podman)"
 depend() {
-  need net wp-container
+  # Not "need wp-container" (10.61): OpenRC then stopped CrowdSec whenever
+  # WordPress was stopped, and nothing started it again. A database password
+  # rotation left the VM with no attack detection. It reads log files only.
+  need net
   after sysfs wp-container
 }
 start() {

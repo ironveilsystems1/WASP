@@ -103,6 +103,11 @@ fi
 apk add --no-cache aardvark-dns 2>/dev/null \
   || warn "aardvark-dns not in current repo — container DNS may use fallback"
 
+# curl: upgrades, alerts, imports and the site checks use it (10.61). Only the
+# country filter installed it, so a VM without one had tools that could not run.
+apk add --no-cache curl >/dev/null 2>&1 || true
+command -v curl >/dev/null 2>&1 && ok "curl installed" || warn "curl is missing: upgrades, alerts and imports need it. Later: apk add curl"
+
 # jq: used by the Skopeo digest fallback parser (audit #2 on v7-14). The
 # preferred path uses `skopeo inspect --format '{{.Digest}}'`, but on older
 # Skopeo builds without --format the fallback parses raw JSON — jq extracts

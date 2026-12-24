@@ -474,7 +474,7 @@ Every daily job is **silent when there is nothing to report**. A daily "nothing 
 **The weekly report is the exception, on purpose.** Silence on a clean day also looks exactly like a VM whose scans stopped running or whose mail stopped going out. So every Monday at 07:15 UTC each VM sends one report, whatever it says: a fresh vulnerability check with the sources used, when the daily vulnerability scan last ran and whether it completed, the last malware scan's result, and what egress is open temporarily. The subject line says **ATTENTION** when a daily scan has not run for 48 hours, a scan is incomplete, or there is a CRITICAL malware finding. With a dozen VMs, the Monday inbox is the fleet check: **a VM whose report did not arrive is the one to look at.**
 
 ```sh
-doas wp-vuln-cron.sh --digest           # send it now (also menu: Security → 22)
+doas wp-vuln-cron.sh --digest           # send it now (also menu: All tools → Security → 22)
 doas wp-vuln-cron.sh --digest --print   # just print it
 ```
 

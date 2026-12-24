@@ -48,7 +48,7 @@ _ROOTLOGIN="no"
 if [[ "$ADMIN_USER_CREATED" -eq 1 ]]; then
   # Normal path: the admin account (wheel + doas, created in the chroot
   # above) is the only way in.
-  ADMIN_HASHED=$(openssl passwd -6 "$ADMIN_PASS")
+  ADMIN_HASHED=$(printf '%s\n' "$ADMIN_PASS" | openssl passwd -6 -stdin)
   sed -i "s|^${ADMIN_USER}:[^:]*:|${ADMIN_USER}:${ADMIN_HASHED}:|" "$MNT/etc/shadow"
   if [[ -n "$SSH_KEYS" ]]; then
     # Re-validated here, at the point of use, rather than trusted from the

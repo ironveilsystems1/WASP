@@ -31,6 +31,8 @@ for SH in sh "${BUSYBOX:+$BUSYBOX sh}"; do [ -n "$SH" ] || continue; L=$(printf 
     R grant dev2 1 203.0.113.7 >/dev/null; o=$(R revoke dev); ok "$(! grep -q '10.0.0.160\|198.51.100' "$T"/c/*.conf && grep -q '203.0.113.7' "$T/c/geoip.conf" && echo 1)" "$L, $K list: ending one leaves the other" "$o"
     R revoke dev2 >/dev/null; ok "$(same && echo 1)" "$L, $K list: afterwards both files are as they were" "$(diff "$T/s0" "$T/c/wp-security.conf")"
   done
+  W "$strict"; rm "$T/c/geoip.conf"; o=$(R grant dev 7 10.0.0.160); rc=$?
+  ok "$([ $rc = 0 ] && "$A" -t -f "$T/httpd.conf" 2>/dev/null && [ "$(grep -c '^ *Require ip 10.0.0.160$' "$T/c/wp-security.conf")" = 2 ] && [ ! -e "$T/c/geoip.conf" ] && R revoke dev >/dev/null && cmp -s "$T/s0" "$T/c/wp-security.conf" && echo 1)" "$L: a VM with no country filter: granted, and ended again" "$o"
   W "$strict"; sed -i '/<RequireAny>/a\            Require ip 10.0.0.160  # WASP-TEMP-ACCESS old expires=2026-12-30T00:00:00Z' "$T/c/wp-security.conf"; R revoke old >/dev/null
   ok "$(same && echo 1)" "$L: a line left by an older version is removed, and only that line" "$(diff "$T/s0" "$T/c/wp-security.conf")"
   W "$strict"; echo "Nonsense on" > "$T/c/z.conf"; o=$(R grant dev 7 10.0.0.160); rc=$?; rm "$T/c/z.conf"

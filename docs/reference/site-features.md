@@ -285,7 +285,7 @@ doas wasp-site.sh analytics umami https://stats.example.com/script.js 94db1cb1-7
 doas wasp-site.sh analytics off
 ```
 
-The menu has them all under **9) Site options**, each with a help card.
+The menu has them all under **All tools → 9) Site options**, each with a help card.
 
 **Where the settings live.** `/home/wpuser/wp/secrets/site.ini`, mounted
 read-only into WordPress and written only by `wasp-site.sh`. Not in the

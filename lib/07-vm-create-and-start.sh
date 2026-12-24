@@ -269,68 +269,35 @@ set -e
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 echo ""
-printf "${GN}${BLD}"
-echo   "  ╔══════════════════════════════════════════════════════════════╗"
-echo   "  ║        WordPress VM Created                                  ║"
-echo   "  ╠══════════════════════════════════════════════════════════════╣"
-printf "  ║  VM ID    :  %-47s║\n"  "$VMID"
-printf "  ║  Hostname :  %-47s║\n"  "$HN"
-printf "  ║  Alpine   :  %-47s║\n"  "$ALPINE_VER"
-printf "  ║  Resources:  %-47s║\n"  "${CORES} CPU · ${RAM} MB · ${DISK}"
-printf "  ║  MAC      :  %-47s║\n"  "${VM_MAC:-see: qm config $VMID}"
-echo   "  ╠══════════════════════════════════════════════════════════════╣"
+# A plain list, not a box (10.61): the box had a right-hand edge that every long
+# value broke, and versions typed in by hand that went out of date.
+_row() { printf '  %-14s %s\n' "$1" "$2"; }
+_image_tag() { sed -n "s/^$1=[\"']*\([^\"' ]*\).*/\1/p" "${_WP_MAIN:-/dev/null}" 2>/dev/null | tail -1 | sed 's/@.*//;s/.*://'; }
+_WP_MAIN="${TMPDIR:-}/install-wordpress.sh"
+echo -e "  ${GN}${BLD}VM ${VMID} is created and started.${CL} It is still installing itself."
+echo ""
+_row "Name"       "${HN}  (${CORES} CPU, ${RAM} MB, ${DISK}, Alpine ${ALPINE_VER})"
+_row "Address"    "${VM_IP:-not known yet: qm guest cmd ${VMID} network-get-interfaces}${VM_PREFIX:+/${VM_PREFIX}}${VM_MAC:+  (${VM_MAC})}"
 if [[ "${ADMIN_USER_CREATED:-0}" -eq 1 ]]; then
-  _SSH_DESC="${ADMIN_USER} — $([[ $DISABLE_PW_AUTH -eq 1 ]] && echo 'key-only' || echo 'password'), root SSH disabled"
+  _row "SSH"      "${ADMIN_USER}@${VM_IP:-<address>}  ($([[ $DISABLE_PW_AUTH -eq 1 ]] && echo 'key only' || echo 'password'), from ${SSH_CIDR:-anywhere})"
 else
-  _SSH_DESC="NO SSH LOGIN — root SSH stays disabled, use: qm terminal ${VMID}"
+  echo -e "  ${RD}⚠  The admin account was NOT created. Use: qm terminal ${VMID}${CL}"
 fi
+_row "Visitors"   "from ${WEB_CIDR:-anywhere}${PROXY_IP:+, through the proxy at ${PROXY_IP}}"
+_row "wp-admin"   "from ${ADMIN_CIDR:-anywhere}${ALLOWED_ADMIN_IP:+ and ${ALLOWED_ADMIN_IP}}"
+_row "Countries"  "$([[ "${GEOIP_ENABLED:-0}" == 1 ]] && echo "${GEOIP_MODE} (${GEOIP_WHITELIST:-$GEOIP_BLOCKLIST})" || echo 'all')"
+_row "Inside"     "WordPress $(_image_tag WP_IMAGE), MariaDB $(_image_tag DB_IMAGE), CrowdSec $(_image_tag CROWDSEC_IMAGE), Squid"
+echo ""
+echo -e "  ${BLD}Next${CL}"
+echo   "  1. Wait about 10 to 15 minutes. To watch:  qm terminal ${VMID}"
+echo   "     sign in as root, then:  tail -f /var/log/wp-install.log"
 if [[ -n "${WP_DOMAIN:-}" ]]; then
-  printf "  ║  Site URL :  %-47s║\n" "${WP_SCHEME}://${WP_DOMAIN}"
+  echo "  2. Point ${WP_DOMAIN} at ${PROXY_IP:+the proxy, and the proxy at }${VM_IP:-this VM}"
+  echo "  3. Finish WordPress at  ${WP_SCHEME}://${WP_DOMAIN}/wp-admin/install.php"
 else
-  printf "  ║  Site URL :  %-47s║\n" "http://<vm-ip>/  (no domain configured)"
+  echo "  2. Finish WordPress at  http://${VM_IP:-<address>}/wp-admin/install.php"
 fi
-printf "  ║  SSH      :  %-47s║\n" "$_SSH_DESC"
-[[ "${ADMIN_USER_CREATED:-0}" -eq 0 ]] && printf "  ║  ${RD}⚠ Admin account was NOT created — see install log, create by hand${CL}  ║\n"
-printf "  ║  L1 nftables   SSH=%-12s  Web=%-21s║\n" "${SSH_CIDR:-any}" "${WEB_CIDR:-any}"
-# extra-ip can now be a LIST, which would blow out this fixed-width box. Show
-# the addresses when they fit and a count when they do not, so the summary
-# stays readable and the border stays aligned.
-_xip="${ALLOWED_ADMIN_IP:-none}"
-if [ "${#_xip}" -gt 16 ]; then
-  _xip="$(printf '%s' "$ALLOWED_ADMIN_IP" | wc -w | tr -d ' ') addresses"
-fi
-printf "  ║  L2 wp-admin   cidr=%-11s  extra-ip=%-16s║\n" "${ADMIN_CIDR:-open}" "$_xip"
-printf "  ║  mod_remoteip  proxy=%-40s║\n"  "${PROXY_IP:-not configured (direct)}"
-echo   "  ╠══════════════════════════════════════════════════════════════╣"
-  # Pre-compute summary values (avoids quote-in-subshell issues)
-  _WP_PORT_DESC="7.2-php8.5-apache → port 80"
-  if [[ -n "${VM_STATIC_IP}" ]]; then
-    _NET_DESC="${NET_MODE:-dhcp} → ${VM_STATIC_IP}/${VM_PREFIX} via ${VM_GATEWAY}"
-  else
-    _NET_DESC="${NET_MODE:-dhcp}"
-  fi
-  if [[ "${GEOIP_ENABLED:-0}" == "1" ]]; then
-    _GEO_DESC="${GEOIP_MODE} (${GEOIP_WHITELIST:-$GEOIP_BLOCKLIST})"
-  else
-    _GEO_DESC="disabled"
-  fi
-  echo   "  ╠══════════════════════════════════════════════════════════════╣"
-  echo   "  ║  Containers (all --cap-drop ALL):                           ║"
-  printf "  ║    WordPress  %-47s║\n" "${_WP_PORT_DESC}"
-  printf "  ║    MariaDB    %-47s║\n" "11.4 → wp-db:10.89.20.0/24 internal (no host port)"
-  printf "  ║    CrowdSec   %-47s║\n" "v1.8.1 → host network, read-only"
-  echo   "  ╠══════════════════════════════════════════════════════════════╣"
-  echo   "  ║  Networking: netavark firewall_driver=nftables (no iptables)║"
-  echo   "  ║  nftables forward: wp-front 10.89.10.0/24 + wp-db 10.89.20.0/24,║"
-  echo   "  ║  all else DROP. wp-db is --internal (MariaDB has no egress) ║"
-  printf "  ║  Network:       %-44s║\n" "${_NET_DESC}"
-  printf "  ║  GeoIP:         %-44s║\n" "${_GEO_DESC}"
-  [[ -n "${WP_ADMIN_SLUG}" ]] && printf "  ║  Custom slug:   %-44s║\n" "/${WP_ADMIN_SLUG}"
-echo   "  ║  Background install (~15 min total):                       ║"
-echo   "  ║    qm terminal $VMID  then:  tail -800 /var/log/wp-install.log"
-echo   "  ╠══════════════════════════════════════════════════════════════╣"
-  echo   "  ║  When done: http://<VM-IP>/wp-admin/install.php            ║"
-echo   "  ╚══════════════════════════════════════════════════════════════╝"
+[[ -n "${WP_ADMIN_SLUG}" ]] && echo "     After that the sign-in page is  /${WP_ADMIN_SLUG}"
 printf "${CL}"
 echo ""
 wasp_support_links

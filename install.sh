@@ -179,12 +179,12 @@ fi
 # that is silently wrong is worse than one that carries less information.
 #
 # If a build stamp is wanted again later, generate it rather than typing it.
-WASP_RELEASE="10.60"
-WASP_VERSION="10.60"
+WASP_RELEASE="10.61"
+WASP_VERSION="10.61"
 # One line, this release only (10.45): validate-wordpress.sh prints it under
 # its header, and it used to carry every release back to 10.12. CHANGELOG.md
 # holds the history.
-WASP_VERSION_NOTE="10.60: temporary wp-admin access works (every grant was refused by Apache), and says what the proxy still needs"
+WASP_VERSION_NOTE="10.61: a menu in plain words, a training guide, and what a real test install found: installs without country filtering stopped half way"
 
 # Persist a durable record that this install skipped signature verification.
 # validate-wordpress.sh and wasp-testreport.sh surface it, so an unverified

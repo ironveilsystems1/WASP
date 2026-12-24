@@ -179,7 +179,7 @@ becomes an unpaid incident response.
 
 **One page for the fleet: WASP Hive.** With more than a handful of VMs, run a
 [WASP Hive](docs/HIVE.md) and enroll each VM at handover (`hive-admin enroll`
-on the Hive, then the printed line on the VM, or menu → Security → 24). The
+on the Hive, then the printed line on the VM, or menu → All tools → Security → 24). The
 daily check becomes one page sorted worst first. **Purple (stale)** means a VM
 stopped reporting, and it ranks above every other state, because a silent VM
 is the one you know least about. The compliance page answers the client
@@ -245,7 +245,7 @@ wp-forensics.sh admins                # accounts you did not create
 read-only validation suite and tells you everything that is wrong in one go:
 
 ```sh
-wasp-menu        # → 7) Testing & validation → 1) Commission check
+wasp-menu        # → c   (the commission check)
 ```
 
 It does not stop at the first failure, and when everything passes it explicitly

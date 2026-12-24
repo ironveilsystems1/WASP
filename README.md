@@ -149,7 +149,7 @@ It's also honest about where it stops. Every control here states its own limits,
 
 ---
 
-WASP is currently `10.60`. What changed: [CHANGELOG.md](CHANGELOG.md).
+WASP is currently `10.61`. What changed: [CHANGELOG.md](CHANGELOG.md).
 [MIT licence](LICENSE), © 2026 IronVeil Systems. It stands on other people's work, above
 all Alpine Linux, Podman, CrowdSec, Squid, Trivy and Jeff Starr's
 [8G Firewall](https://perishablepress.com/8g-firewall/): all credited in [NOTICE.md](NOTICE.md).

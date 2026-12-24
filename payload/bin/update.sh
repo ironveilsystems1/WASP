@@ -655,6 +655,13 @@ trivy_exception() {
   local log="${WASP_VULN_EXCEPTIONS_LOG:-/var/log/wasp-vuln-exceptions.log}"   # tests: a temp file
   local digest who reason days until existing
 
+  # update.sh trivy only looks. It asked for a written reason to accept what it
+  # had just listed, and then left out the images after it (10.61).
+  if [ "${_SCAN_ONLY:-0}" = 1 ]; then
+    echo "     This was a look: nothing was updated or accepted."
+    return 0
+  fi
+
   digest=$(printf '%s' "$img" | sed -n 's/.*@\(sha256:[0-9a-f]*\).*/\1/p')
   [ -n "$digest" ] || digest="$img"
 
@@ -1608,7 +1615,7 @@ do_wp_update() {
       sleep 5
     done
     if [ "$HEALTHY" = "1" ]; then
-      podman stop wordpress-old 2>/dev/null; podman rm -f wordpress-old 2>/dev/null
+      podman stop wordpress-old 2>/dev/null; podman rm -f --depend wordpress-old 2>/dev/null
 
       # Reclaim the superseded image. Nothing did this before, so every update
       # left ~700 MB behind: five updates is 3.5 GB on a 20 GB disk, and the
@@ -1719,7 +1726,7 @@ do_wp_update() {
       fi
     else
       echo "✗  Health check failed — rolling back…"
-      podman stop wordpress 2>/dev/null; podman rm -f wordpress 2>/dev/null
+      podman stop wordpress 2>/dev/null; podman rm -f --depend wordpress 2>/dev/null
       # PRODUCTION SAFETY FIX (v7-6k): was `2>/dev/null` on both the rename
       # and the start, discarding the one result that matters most here —
       # this IS the rollback; if it silently fails the site is down with no
@@ -1736,7 +1743,7 @@ do_wp_update() {
     fi
   else
     echo "✗  Production container failed to start on :80 — rolling back…"
-    podman rm -f wordpress 2>/dev/null
+    podman rm -f --depend wordpress 2>/dev/null
     if podman rename wordpress-old wordpress && podman start wordpress >/dev/null 2>&1; then
       echo "✗  Container start failed — rolled back."
     else
@@ -3236,6 +3243,7 @@ case "${1:-check}" in
   versions|check-versions|ver) do_versions ;;
   upgrade|upgrade-all)         acquire_lock || exit 1; do_upgrade ;;
   trivy|scan)
+    _SCAN_ONLY=1
     setup_trivy
     for img in wordpress mariadb crowdsec squid; do
       running=$(podman inspect "$img" --format "{{.Config.Image}}" 2>/dev/null || echo "")

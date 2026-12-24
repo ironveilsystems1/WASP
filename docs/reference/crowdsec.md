@@ -55,7 +55,7 @@ CTI describes what an address does **globally**. For what it did to *your* site,
 
 By default CrowdSec on WASP reads **logs**. It sees an exploit attempt after Apache has served it, and bans the address so the *next* request is dropped. **AppSec** moves the check in front of the application: every PHP request, body included, is shown to CrowdSec's AppSec component *before WordPress runs*. If a rule matches, the request gets a 403. The difference is banning the scanner after its exploit attempt versus refusing the attempt itself.
 
-It is **off by default** and offered at install (or later with `wasp-appsec.sh on`, menu → Security → 28), because it costs memory and CPU.
+It is **off by default** and offered at install (or later with `wasp-appsec.sh on`, menu → All tools → Security → 28), because it costs memory and CPU.
 
 **Light ruleset only.** WASP loads in-band rules only:
 

@@ -1028,10 +1028,10 @@ set_at=%s
           [ "$_uh" = "$(_hv host)" ] && _ok "Enrolled with ${_u}" \
             || _bad "Enrolled with ${_u}, but the path is set for $(_hv host) — one of them is wrong"
         else
-          _note "Not enrolled yet: on the Hive, hive-admin enroll <node>; then menu → Security → 24"
+          _note "Not enrolled yet: on the Hive, hive-admin enroll <node>; then menu → All tools → Security → 24"
         fi
       else
-        _note "No WASP Hive address set. wasp-egress hive set <address>  (menu: Security → 25)"
+        _note "No WASP Hive address set. wasp-egress hive set <address>  (menu: All tools → Security → 25)"
       fi
       echo "" ;;
     refresh)

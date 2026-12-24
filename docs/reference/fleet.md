@@ -67,7 +67,7 @@ and the join step below ([docs/HIVE.md](../HIVE.md)).
 - **Names.** A name is resolved once and that address is used. A DNS change cannot redirect the report.
 - **Checking it.** `wasp-egress.sh hive test` shows the key the Hive presents next to the pin the VM trusts.
 
-Setup, the security model, what each VM reports, the Wazuh connector and the full compliance mapping with every exemption: **[docs/HIVE.md](../HIVE.md)**. On a VM, `wasp-hive-report.sh` does the reporting (`status`, `show`, `enroll`, `leave`; menu → Security → 23 and 24). It runs from cron only once the VM is enrolled.
+Setup, the security model, what each VM reports, the Wazuh connector and the full compliance mapping with every exemption: **[docs/HIVE.md](../HIVE.md)**. On a VM, `wasp-hive-report.sh` does the reporting (`status`, `show`, `enroll`, `leave`; menu → All tools → Security → 23 and 24). It runs from cron only once the VM is enrolled.
 
 **The one caution:** WordPress-agency tools like MainWP centralise plugin updates and client reports, but they work by holding a key that controls every connected site — a single point of compromise for the whole portfolio, in direct tension with WASP's design. If you adopt one, protect its dashboard harder than any single client site. The monitoring layers above avoid this entirely because they observe rather than control, and that is the principle to keep: **monitor with tools that watch, not tools that hold the keys.**
 

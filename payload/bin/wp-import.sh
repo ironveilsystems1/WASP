@@ -2721,7 +2721,7 @@ $(_wmeta home_url)"
         [ "${_ncm:-0}" -gt 0 ] 2>/dev/null \
           && _note "The site had ${_ncm} approved comment(s): hidden now, not deleted. Show them: wasp-site.sh comments on" ;;
     esac
-    _note "Change any of it, or add Umami statistics:  wasp-site.sh status   (wasp-menu -> Site options)"
+    _note "Change any of it, or add Umami statistics:  wasp-site.sh status   (wasp-menu -> Change the website)"
   fi
 
   # ── Search engines (10.39) ───────────────────────────────────────────────

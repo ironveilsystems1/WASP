@@ -8,7 +8,7 @@
 
 ```sh
 scp -O backup_* admin@your-vm:/var/lib/wasp-import/incoming/   # e.g. every file of an UpdraftPlus backup
-doas wp-import.sh restore                                       # or: menu → Import → 6
+doas wp-import.sh restore                                       # or: menu → All tools → Import → 6
 ```
 
 `restore` runs every step below in order: inspect, extract, scan, import,
@@ -27,7 +27,7 @@ has to be downloaded, uploaded or unpacked by hand:
 ```sh
 doas wp-import.sh plugin                                   # where the plugin's zip is; copy it to your workstation
 # on the old site: Plugins > Add New > Upload Plugin, activate, Tools > WASP Transfer > Create a transfer code
-doas wp-import.sh pull https://old-site.example --restore  # paste the code when asked; or menu → Import → 9
+doas wp-import.sh pull https://old-site.example --restore  # paste the code when asked; or menu → All tools → Import → 9
 ```
 
 - **The WASP Site Transfer plugin** (`payload/lib/wasp-transfer.php`, shipped

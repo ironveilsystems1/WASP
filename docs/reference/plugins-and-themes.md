@@ -88,7 +88,7 @@ doas wp-hardening.sh disable file-mods
 doas wp-hardening.sh enable  file-mods
 ```
 
-Both are in `wasp-menu` → Security. The first is preferred because it never
+Both are in `wasp-menu` → a) All tools → 3) Security. The first is preferred because it never
 lowers the hardening: `wp-cli` is explicitly unaffected by `DISALLOW_FILE_MODS`
 (WordPress documents language installs as the sole exception), so the console
 path keeps working while the admin UI stays closed.

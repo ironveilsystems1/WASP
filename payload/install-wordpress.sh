@@ -18,6 +18,32 @@ warn() { echo "  ⚠  $*"; }
 # A fail-closed exit for the VM side: the host's msg_error does not exist here.
 err()  { echo "  ✗  $*" >&2; exit 1; }
 
+# ── An install that stops says so (10.61) ────────────────────────────────────
+# `set -e` ends the script without a word, and the site may already be up by
+# then: a VM that serves WordPress and has nothing watching it. So any exit
+# before stage 10 has finished is written down where somebody will look: this
+# log, the login message, and the list of reasons not to hand the VM over.
+STAGE="the start"
+_install_stopped() {
+  _rc=$?
+  [ -f /var/log/wp-install.done ] && return 0
+  [ "$_rc" -ne 0 ] || _rc="0, before the end"
+  echo ""
+  echo "  ✗  THE INSTALL STOPPED in ${STAGE} (exit ${_rc}). THIS VM IS NOT FINISHED."
+  echo "     It may already serve a site, WITHOUT the protection of the later stages."
+  echo "     The lines above say why. It starts again at the next boot:  reboot"
+  mkdir -p /etc/wp-install 2>/dev/null
+  printf '%s\tthe install stopped in %s (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$STAGE" "$_rc" >> /etc/wp-install/PRODUCTION-BLOCKERS 2>/dev/null
+  printf '\n  THE WASP INSTALL DID NOT FINISH: it stopped in %s.\n  This VM is not protected. See: doas tail -40 /var/log/wp-install.log\n\n' "$STAGE" > /etc/motd 2>/dev/null
+  return 0
+}
+trap _install_stopped EXIT
+# A second try that works must not carry the first one's mark.
+if grep -q 'the install stopped in' /etc/wp-install/PRODUCTION-BLOCKERS 2>/dev/null; then
+  grep -v 'the install stopped in' /etc/wp-install/PRODUCTION-BLOCKERS > /etc/wp-install/PRODUCTION-BLOCKERS.new || true
+  cat /etc/wp-install/PRODUCTION-BLOCKERS.new > /etc/wp-install/PRODUCTION-BLOCKERS; rm -f /etc/wp-install/PRODUCTION-BLOCKERS.new
+fi
+
 # ── Deferred production blockers ─────────────────────────────────────────────
 # LEARNED FROM A REAL INSTALL. A fail-closed control (Squid not starting)
 # called err() in the MIDDLE of stage 09. The
@@ -278,6 +304,7 @@ REPOS
   echo 2 > "$STAGE_FILE"
   if [ "$KERNEL_SWITCH_OK" = "1" ]; then
     ts "Rebooting into linux-lts"
+    trap - EXIT      # planned: the install goes on after this restart
     sync; sleep 2; reboot; exit 0
   fi
 fi
@@ -346,16 +373,16 @@ STAGE_DIR=/etc/wp-install/stages
 # ── Run stages 01-10 in order, in THIS shell (so every variable and function
 #    defined above -- and by each stage in turn -- stays in scope for every
 #    later stage, exactly as it would in one unsplit script). ─────────────────
-. "${STAGE_DIR}/01-health-checks.sh"
-. "${STAGE_DIR}/02-kernel-and-runtime.sh"
-. "${STAGE_DIR}/03-wordpress-user-and-secrets.sh"
-. "${STAGE_DIR}/04-apache-hardening.sh"
-. "${STAGE_DIR}/05-logging.sh"
-. "${STAGE_DIR}/06-containers-mariadb-wordpress.sh"
-. "${STAGE_DIR}/07-openrc-services.sh"
-. "${STAGE_DIR}/08-update-tooling.sh"
-. "${STAGE_DIR}/09-crowdsec-and-backup.sh"
-. "${STAGE_DIR}/10-security-tooling-and-validation.sh"
+STAGE="stage 1 of 10 (health-checks)"; . "${STAGE_DIR}/01-health-checks.sh"
+STAGE="stage 2 of 10 (kernel-and-runtime)"; . "${STAGE_DIR}/02-kernel-and-runtime.sh"
+STAGE="stage 3 of 10 (wordpress-user-and-secrets)"; . "${STAGE_DIR}/03-wordpress-user-and-secrets.sh"
+STAGE="stage 4 of 10 (apache-hardening)"; . "${STAGE_DIR}/04-apache-hardening.sh"
+STAGE="stage 5 of 10 (logging)"; . "${STAGE_DIR}/05-logging.sh"
+STAGE="stage 6 of 10 (containers-mariadb-wordpress)"; . "${STAGE_DIR}/06-containers-mariadb-wordpress.sh"
+STAGE="stage 7 of 10 (openrc-services)"; . "${STAGE_DIR}/07-openrc-services.sh"
+STAGE="stage 8 of 10 (update-tooling)"; . "${STAGE_DIR}/08-update-tooling.sh"
+STAGE="stage 9 of 10 (crowdsec-and-backup)"; . "${STAGE_DIR}/09-crowdsec-and-backup.sh"
+STAGE="stage 10 of 10 (security-tooling-and-validation)"; . "${STAGE_DIR}/10-security-tooling-and-validation.sh"
 
 # ── Final gate ───────────────────────────────────────────────────────────────
 # Everything is installed by now, which is the point: if a fail-closed control
@@ -371,7 +398,7 @@ if [ -s "${PRODUCTION_BLOCKERS:-/etc/wp-install/PRODUCTION-BLOCKERS}" ]; then
   sed 's/^/    /' "${PRODUCTION_BLOCKERS:-/etc/wp-install/PRODUCTION-BLOCKERS}"
   echo ""
   echo "  Every tool is installed, so you can diagnose from here:"
-  echo "    wasp-menu                     # 7) Testing -> 1) Commission check"
+  echo "    wasp-menu                     # then c: the commission check"
   echo "    doas podman logs squid             # if the blocker was the egress proxy"
   echo "    validate-wordpress.sh         # full validation"
   echo ""

@@ -97,6 +97,7 @@ if [ -z "$TARGET" ]; then
   . /etc/wp-install/pinned.env 2>/dev/null || true
   case "${WP_TAG:-}" in
     *php8.3*) TARGET=$(printf '%s' "$WP_TAG" | sed 's/php8\.3/php8.4/') ;;
+    *php8.5*) TARGET=$(printf '%s' "$WP_TAG" | sed 's/php8\.5/php8.4/') ;;
     *php8.4*) TARGET=$(printf '%s' "$WP_TAG" | sed 's/php8\.4/php8.3/') ;;
     *) bad "Could not derive a target tag from WP_TAG='${WP_TAG:-unset}'."
        say  "     Pass one explicitly, e.g.:  doas sh $0 6.9.4-php8.4-apache"

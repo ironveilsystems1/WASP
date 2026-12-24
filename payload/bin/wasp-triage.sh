@@ -116,7 +116,8 @@ if printf '%s\n' "$@" | grep -qx -- "--recheck-blockers"; then
 fi
 
 RED=''; GRN=''; YEL=''; BLD=''; CL=''
-if [ -t 1 ] && [ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]; then
+case "${TERM:-dumb}" in dumb|unknown) _col=0 ;; *) _col=1 ;; esac   # tput is not on the VM
+if [ -t 1 ] && [ "$_col" = 1 ]; then
   RED=$(printf '\033[31m'); GRN=$(printf '\033[32m'); YEL=$(printf '\033[33m')
   BLD=$(printf '\033[1m'); CL=$(printf '\033[0m')
 fi

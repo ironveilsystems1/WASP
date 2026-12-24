@@ -197,15 +197,16 @@ if [ -s "$_t0" ]; then
 
   # VLAN tag and address collisions, read from guest configs.
   _tags=$( . "$_t0"
-    qm(){ case "$1" in list) printf 'VMID NAME ST\n100 opn running\n';; config) printf 'net0: virtio=AA,bridge=vmbr1\n';; esac; }
-    pct(){ case "$1" in list) printf 'VMID Status Lock Name\n200 running npm\n';; config) printf 'net0: name=eth0,bridge=vmbr1,ip=10.20.10.10/24,tag=10,type=veth\n';; esac; }
+    WASP_PVE_DIR=$(mktemp -d); mkdir -p "$WASP_PVE_DIR/qemu-server" "$WASP_PVE_DIR/lxc"
+    printf 'net0: virtio=AA,bridge=vmbr1\n\n[before]\nnet0: virtio=AA,bridge=vmbr1,tag=99\n' > "$WASP_PVE_DIR/qemu-server/100.conf"
+    printf 'net0: name=eth0,bridge=vmbr1,ip=10.20.10.10/24,tag=10,type=veth\n' > "$WASP_PVE_DIR/lxc/200.conf"
     _vlan_tags_in_use | tr '\n' ' ' )
   [ "${_tags% }" = "10" ] \
-    && _p "VLAN tags in use are read from guest configs" \
+    && _p "VLAN tags in use are read from guest configs, a snapshot's left out" \
     || _f "tag collection is wrong (got '${_tags}')" ""
   _au=$( . "$_t0"
-    qm(){ case "$1" in list) printf 'VMID NAME ST\n';; esac; }
-    pct(){ case "$1" in list) printf 'VMID Status Lock Name\n200 running npm\n';; config) printf 'net0: name=eth0,bridge=vmbr1,ip=10.20.10.10/24,tag=10,type=veth\n';; esac; }
+    WASP_PVE_DIR=$(mktemp -d); mkdir -p "$WASP_PVE_DIR/lxc"
+    printf 'net0: name=eth0,bridge=vmbr1,ip=10.20.10.10/24,tag=10,type=veth\n' > "$WASP_PVE_DIR/lxc/200.conf"
     _addr_in_use 10.20.10.10 && echo yes || echo no )
   [ "$_au" = "yes" ] \
     && _p "an address another guest holds is detected" \
@@ -1522,7 +1523,7 @@ _has_text "stage 03 writes the secrets with a private umask" payload/stages/03-w
   "chmod after the write leaves a window"
 _no_text "rotation does not use podman restart" payload/bin/wp-rotate-secrets.sh '^[^#]*podman restart wordpress' \
   "restart keeps the old environment, so the site loses its database"
-_has_text "rotation recreates the container" payload/bin/wp-rotate-secrets.sh 'podman rm -f wordpress' \
+_has_text "rotation recreates the container" payload/bin/wp-rotate-secrets.sh 'podman rm -f --depend wordpress' \
   "wp-config.php reads the password from the container environment"
 _has_text "mod_maxminddb is hash-pinned" payload/bin/wp-geoip-setup.sh 'sha256sum -c -' \
   "this is compiled into Apache"

@@ -6,6 +6,24 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.61 — A menu in plain words, and a real install tested end to end
+
+- **`wasp-menu` starts with how the site is and what you want to do.** Four lights (site, backup, attackers, disk), then *Help someone sign in*, *Something is wrong*, *Is my site safe?* and five more. After a check it says what the answer means. `f` finds a tool by a word, `8` connects email, Wordfence, CrowdSec and backups with keys that never show, and `a` has every option the old menu had, with the same numbers. **It is in colour now**: it asked `tput`, which WASP does not install, so no VM had ever shown any.
+- **A training guide**, [chapter 17 of the manual](docs/manual/17-training.md): ten lessons for someone who has never used a server, with exercises and answers. Its pictures are taken from the menu itself, and the build fails when they differ.
+
+The rest was found by building a VM from the published 10.60 and testing everything on it.
+
+- **Fixed: an install without country filtering stopped half way, silently.** The last line of stage 6 was false, which ended the installer: **no CrowdSec, no backups, no updates, no scans**, and a site that worked. If you built a VM and did not switch on country filtering, type `doas wasp-menu` on it: if there is no such command, build it again with 10.61. An install that stops now says so at every sign-in and in `PRODUCTION-BLOCKERS`.
+- **Fixed: an install that started again changed the database passwords** and locked WordPress out of its own data.
+- **Fixed: changing the database password could take the site down.** If one of WordPress's own scheduled tasks was running, Podman refused to remove the container, the error was thrown away, and the old one came back with the old password. The same in switching AppSec or country filtering on. If it still cannot be replaced, the old password is put back.
+- **Fixed: CrowdSec stopped whenever WordPress was stopped, and stayed stopped,** after a password change for one.
+- **Fixed: the CrowdSec blocker could be dead and reported as running.** It exits when CrowdSec is slow to answer, as at install. It is now restarted whenever it stops, and believed only when its table is in the firewall.
+- **Fixed: Trivy could not fetch its database** on a VM (`/tmp` holds 256 MB), so the daily check of the machine said NOT CHECKED. `curl` is on every VM; it came only with country filtering, and 15 tools use it.
+- **Fixed: temporary wp-admin access failed without country filtering**; the AppSec test failed because CrowdSec renamed its test rule; `web-allow` on a VM open to all wrote down an address and enforced nothing; `update.sh trivy`, which only looks, asked for a reason to accept what it found and skipped the other images; the malware scan reported two of WASP's own files.
+- **Installer:** the survey of other guests took 2½ silent minutes on a host with 24 and takes a moment; Proxmox's internal firewall bridges are not offered; **a password beginning with `-` broke the install and was printed on screen**; the closing summary shows real versions and the address.
+
+The upgrade brings `curl`, the restarted blocker, CrowdSec's independence and the AppSec rule to VMs already built.
+
 ## 10.60 — Letting someone in for a week
 
 - **Fixed: `wasp-temp-access.sh grant` never worked.** It put its note at the end of the rule, and Apache has no comments there, so it refused the file and the tool took the grant back out. Nobody was let in, and nothing was left open. Its tests read the script and never gave the result to Apache; `test-temp-access.sh` now does.

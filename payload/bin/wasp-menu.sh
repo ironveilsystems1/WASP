@@ -29,8 +29,11 @@ set -u
 BIN=/usr/local/bin
 IS_TTY=0; [ -t 0 ] && [ -t 1 ] && IS_TTY=1
 
-# ── colours, only if the terminal supports them ─────────────────────────────
-if [ -t 1 ] && [ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]; then
+# ── colours, unless the terminal cannot or the person said no ───────────────
+# 10.61: this asked tput, which comes with ncurses, which WASP does not install:
+# the menu had never shown a colour on a real VM. TERM says enough.
+_col=1; case "${TERM:-dumb}" in dumb|unknown) _col=0 ;; esac
+if [ -t 1 ] && [ "$_col" = 1 ] && [ -z "${NO_COLOR:-}" ]; then
   B=$(printf '\033[1m'); DIM=$(printf '\033[2m'); R=$(printf '\033[0m')
   GRN=$(printf '\033[32m'); YEL=$(printf '\033[33m'); RED=$(printf '\033[31m')
   CYN=$(printf '\033[36m')
@@ -49,15 +52,21 @@ fi
 # usage: run "<label>" "<danger 0|1>" <tool> arg arg...
 # The <tool> is a bare script name; run() resolves it under $BIN so the menu
 # does not depend on $BIN being in PATH (it often is not in a bare console).
+_ABOUT=''; _HIDE=''; _JUMP=''
 run() {
-  _label="$1"; _danger="$2"; _tool="$3"; shift 3
+  _label="$1"; _danger="$2"; _tool="$3"; shift 3; _rc=''
+  case "$_tool" in *.sh) [ -x "$BIN/$_tool" ] || { _missing "$_tool"; _ABOUT=''; return 0; } ;; esac
   # Resolve to an absolute path if it is one of our tools; otherwise run as-is.
   if [ -x "$BIN/$_tool" ]; then _exe="$BIN/$_tool"; else _exe="$_tool"; fi
   echo ""
   printf '%s%s%s\n' "$B" "$_label" "$R"
-  printf '%s$ %s %s%s\n' "$DIM" "$_tool" "$*" "$R"
+  [ -n "$_ABOUT" ] && { _wrap "$_ABOUT"; _ABOUT=''; }
+  _shown="$*"
+  # A pasted key is not printed back.
+  [ -n "$_HIDE" ] && _shown="${_shown%"$_HIDE"}(hidden)"
+  printf '%s$ %s %s%s\n' "$DIM" "$_tool" "$_shown" "$R"
   if [ "$_danger" = "1" ]; then
-    printf '%s[!] This changes state or is high-impact.%s Type %syes%s to run: ' \
+    printf '%s[!] This changes something.%s Type %syes%s to go ahead, or Enter to leave it: ' \
       "$RED" "$R" "$B" "$R"
     read -r _c
     case "$_c" in
@@ -72,6 +81,7 @@ run() {
   echo "$DIM----------------------------------------$R"
   [ "$_rc" -eq 0 ] && printf '%s[ok] done%s\n' "$GRN" "$R" \
                    || printf '%s[!!] exited %s%s\n' "$YEL" "$_rc" "$R"
+  _means "$_tool" "$_rc" "$@"
   _pause
 }
 
@@ -168,8 +178,10 @@ _card() {   # $1 = title; body on stdin
 # submenu needed its dispatch touched to gain help.
 _sel() {    # $1 = help key prefix for this menu
     _pfx="$1"
+    # Find (home) picks the option for you, once.
+    [ -n "${_JUMP:-}" ] && { c="$_JUMP"; _JUMP=''; return 0; }
     while :; do
-        printf '\n  select  %s(?N = help on option N,  ? = about this menu)%s : ' "$DIM" "$R"
+        printf '\n  select  %s(b back,  ?N = help on option N,  ? = about this menu)%s : ' "$DIM" "$R"
         read -r c || { c=q; return 0; }
         case "$c" in
             '?'|h|H|help) _help "${_pfx}.menu"; c=''; return 0 ;;
@@ -3003,17 +3015,96 @@ EOF
     ;;
 
   # ── Main ──────────────────────────────────────────────────────────────────
-  main.menu) _card "WASP operator menu" <<'EOF'
-  Every action prints the exact command before it runs, so you can learn the
-  command by watching -- and skip the menu once you know it.
+  main.menu) _card "WASP" <<'EOF'
+  The lights at the top say how the site is. Green is fine, yellow can
+  wait for a quiet moment, red needs you now, and says where to go.
 
-  Destructive actions are marked [!] and ask you to type 'yes'.
+  Below them: choose what you want to do. Nothing is changed until you
+  are told what will happen and have typed the word yes. Pressing Enter
+  at that question always leaves things as they are.
 
-  If this VM is new, press g. It walks you through what to check first,
-  in order, one step a screen, and runs each check when you pick it.
+  Before anything runs you see the exact command, in grey. You can
+  ignore it. If you like, it is how you learn to do without the menu.
 
-  Type ?N on any menu for help on option N -- what it does, when to use it,
-  what it will ask, and an example of a correct answer.
+    f   finds any tool by a word: password, email, certificate
+    g   a guided first look, one step at a time, for a new VM
+    a   all tools, for when you know what you want
+
+  The training guide in the manual (chapter 17) practises all of this.
+EOF
+    ;;
+  all.menu) _card "All tools" <<'EOF'
+  Every option WASP has, grouped by tool. The first screen covers what
+  most people need; this has the rest.
+
+  Type ?N on any of these menus for help on option N: what it does,
+  when to use it, what it will ask, and an example of a correct answer.
+  Options marked [!] change something and ask you to type 'yes'.
+EOF
+    ;;
+  home.check) _card "Check my site" <<'EOF'
+  Start with 1 if you only want to know whether it is up. Take 2 after
+  any change, and once a month. 3 is about the machine under the site.
+
+  Reading the answer: lines with a tick are fine and can be skipped.
+  Lines with ! or a cross say what is wrong and how to put it right.
+EOF
+    ;;
+  home.people) _card "Help someone sign in" <<'EOF'
+  The most common trick for getting into a website is to ring up and
+  say "I've lost my password". So before 2, 4, 6 or 7: call the person
+  back on a number you already had.
+
+  Links to choose a password work once and for a limited time. Send
+  them straight to the person, never to a group.
+EOF
+    ;;
+  home.backup) _card "Backups" <<'EOF'
+  WASP saves the database every night: pages, posts, orders, accounts.
+  Pictures and plugins are saved by Proxmox, or by copies kept
+  elsewhere, not by this. A complete backup needs both.
+
+  Do 2 once a month. A backup nobody has restored may not work.
+EOF
+    ;;
+  home.update) _card "Update things" <<'EOF'
+  The order matters: look, back up, plugins, then WordPress. WordPress
+  is started beside the live site first and only takes over if it
+  works; if it does not, nothing changes.
+
+  Afterwards open the site and click through a few pages, a form, and
+  anything that takes money.
+EOF
+    ;;
+  home.wrong) _card "Something is wrong" <<'EOF'
+  Choose what you see, not what you think caused it. WASP looks and
+  explains. Nothing is changed without asking.
+
+  If you think the site was hacked, choose 7 and delete nothing.
+EOF
+    ;;
+  home.safe) _card "Is my site safe?" <<'EOF'
+  Three of these try to do the bad thing and check that it is stopped,
+  which tells you more than a setting that says "on".
+
+  A finding is not always a break-in. Read what it says first.
+EOF
+    ;;
+  home.site) _card "Change the website" <<'EOF'
+  For settings of the site as a whole. Text, pictures and menus are
+  changed in wp-admin, in your browser.
+
+  Plugins are installed here because wp-admin is not allowed to: if a
+  password is stolen, the thief cannot add one either.
+EOF
+    ;;
+  home.connect) _card "Connections" <<'EOF'
+  Accounts elsewhere that WASP can use. The site works without them.
+  The first two are worth doing on every site: without email, nobody
+  is told when something goes wrong.
+
+  Keys and passwords do not show while you type or paste them. That is
+  meant to happen. They stay on this VM.
 EOF
     ;;
 
@@ -3094,7 +3185,7 @@ EOF
   Administrator accounts are what an attacker wants. Two-factor
   enforcement with the plugin missing locks every administrator out;
   the status check says plainly which state this VM is in. Someone
-  who cannot get in: main menu 8 (Users).
+  who cannot get in: Help someone sign in, on the first screen.
 
 EOF
        _g_line 3 a "Two-factor status" "wp-plugins.sh mfa"
@@ -3122,7 +3213,7 @@ EOF
   not stop at the first failure. Then a report you can send a client.
 
 EOF
-       _g_line 6 a "Commission check (the whole picture)" "main menu c"
+       _g_line 6 a "Commission check (the whole picture)" "or c on the first screen"
        _g_line 6 b "A report you can send a client" "wasp-testreport.sh" ;;
   esac
 }
@@ -3172,7 +3263,7 @@ _g_summary() {
     echo "  Fix those, then press g again: the failures are marked on their step."
   elif [ "$(_g_mark 6.a)" = "" ]; then
     echo "  Nothing has failed. Run the commission check (step 6, or c on the"
-    echo "  main menu) before calling this VM ready."
+    echo "  first screen) before calling this VM ready."
   else
     echo "  Nothing has failed. Still owed before you call it proven: the"
     echo "  off-site restore drill (step 2, d), the only real evidence that"
@@ -3657,7 +3748,7 @@ _after_upgrade() {
   read -r _yn
   case "$_yn" in
     y|Y|yes) _umami_setup ;;
-    *) echo "  Later: main menu 9, Site options (comments, WebP and the maintenance page too)."; _pause ;;
+    *) echo "  Later: Change the website, 3 (comments, WebP and statistics)."; _pause ;;
   esac
 }
 
@@ -3975,14 +4066,14 @@ EOF
 }
 
 # =============================================================================
-#  MAIN MENU
+#  ALL TOOLS — every option, grouped by tool (the main menu until 10.61)
 # =============================================================================
-main() {
+menu_all() {
   while :; do
     _banner
     cat <<EOF
 
-  ${B}What do you need?${R}
+  ${B}All tools${R}
     1) Health & status
     2) Backup & restore
     3) Security & hardening
@@ -4003,14 +4094,14 @@ main() {
     ${DIM}Type ${R}${CYN}?N${R}${DIM} for help on any option — what it does, when to${R}
     ${DIM}use it, what it asks you, and an example answer.${R}
 
-    q) quit
+    b) back
 EOF
     # A VM upgraded to 10.38 has the site options but has never set them.
     if _have wasp-site.sh && [ ! -f /home/wpuser/wp/secrets/site.ini ]; then
       printf '    %sNew:%s 9) Site options: comments, WebP, a maintenance page, Umami statistics
 ' "$YEL" "$R"
     fi
-    _sel main
+    _sel all
     case "$c" in
       1) menu_health ;;
       2) menu_backup ;;
@@ -4024,10 +4115,440 @@ EOF
       10) menu_seo ;;
       g|G) guided_start ;;
       c|C) commission_check ;;
+      b|B|q|Q) return ;;
+    esac
+  done
+}
+
+# =============================================================================
+#  HOME — plain words first (10.61)
+# =============================================================================
+# The menus above are grouped by tool, for somebody who knows the tools. This is
+# for everybody else: how the site is, what do you want to do, and afterwards
+# what the answer means. It runs the same commands through the same run(), so
+# nothing here is a second way of doing something. "All tools" is the full set.
+
+_line() { printf '  %s────────────────────────────────────────────────────────────────%s\n' "$DIM" "$R"; }
+# One light: colour, sign and word, so it reads without colour too.
+_light() { # state(ok|warn|bad|off) name text
+  case "$1" in
+    ok)   printf '   %s●%s %-12s %s\n' "$GRN" "$R" "$2" "$3" ;;
+    warn) printf '   %s▲%s %-12s %s%s%s\n' "$YEL" "$R" "$2" "$YEL" "$3" "$R"; _HL=$((_HL + 1)) ;;
+    bad)  printf '   %s✗%s %-12s %s%s%s\n' "$RED" "$R" "$2" "$RED" "$3" "$R"; _HB=$((_HB + 1)) ;;
+    *)    printf '   %s○ %-12s %s%s\n' "$DIM" "$2" "$3" "$R" ;;
+  esac
+}
+_var() { sed -n "s/^$1=//p" "${WASP_VARS:-/etc/wp-install/vars.sh}" 2>/dev/null | tail -1 | sed -e "s/^[\"']//" -e "s/[\"']\$//"; }
+_ago() { # epoch seconds -> words
+  _s=$(( $(date +%s) - $1 ))
+  if [ "$_s" -lt 5400 ]; then echo "$((_s / 60)) minutes ago"
+  elif [ "$_s" -lt 172800 ]; then echo "$((_s / 3600)) hours ago"
+  else echo "$((_s / 86400)) days ago"; fi
+}
+
+# Quick on purpose: files and one page load. The full answers are one key away.
+_lights() {
+  _HL=0; _HB=0
+  _blk="${WASP_BLOCKERS:-/etc/wp-install/PRODUCTION-BLOCKERS}"
+  _dom=$(_var WP_DOMAIN)
+  if command -v curl >/dev/null 2>&1; then
+    _code=$(curl -s -o /dev/null -m 8 -w '%{http_code}' ${_dom:+-H "Host: $_dom"} -H 'X-Forwarded-Proto: https' http://127.0.0.1/ 2>/dev/null)
+  else
+    _code=$(wget -S -O /dev/null -T 8 ${_dom:+--header "Host: $_dom"} http://127.0.0.1/ 2>&1 | awk '/HTTP\//{c=$2} END{print c}')
+  fi
+  case "$_code" in
+    200|30[1278]) _light ok   "Site"    "answering" ;;
+    503)          _light warn "Site"    "showing the maintenance page (choose 7 to open it)" ;;
+    403)          _light ok   "Site"    "answering (this VM is not on its visitor list)" ;;
+    ''|000)       _light bad  "Site"    "NOT ANSWERING. Choose 5" ;;
+    *)            _light bad  "Site"    "answering with an error (${_code}). Choose 5" ;;
+  esac
+  _bf=$(ls -t "${WASP_DB_BACKUPS:-/root/wp-db-backups}"/*.gz 2>/dev/null | head -1)
+  if [ -z "$_bf" ]; then _light warn "Backup" "none yet. The first runs tonight, or choose 3"
+  else
+    _bt=$(stat -c %Y "$_bf" 2>/dev/null || echo 0)
+    if [ $(( $(date +%s) - _bt )) -gt 129600 ]; then _light bad "Backup" "the last one was $(_ago "$_bt"). Choose 3"
+    else _light ok "Backup" "$(_ago "$_bt")"; fi
+  fi
+  if grep -q '^enforcement=upstream' "${WASP_CS_TOPOLOGY:-/etc/wp-install/crowdsec-topology}" 2>/dev/null; then
+    _light ok "Attackers" "reported to your proxy, which blocks them"
+  elif nft list table ip crowdsec >/dev/null 2>&1; then _light ok "Attackers" "blocked by this VM"
+  else _light bad "Attackers" "NOT BEING BLOCKED. Choose 6, then 3"; fi
+  _du=$(df -P / 2>/dev/null | awk 'NR==2 {sub("%","",$5); print $5}')
+  case "$_du" in
+    ''|*[!0-9]*) : ;;
+    *) if [ "$_du" -ge 90 ]; then _light bad "Disk" "${_du}% full. The site stops when it is full"
+       elif [ "$_du" -ge 80 ]; then _light warn "Disk" "${_du}% full"
+       else _light ok "Disk" "${_du}% used"; fi ;;
+  esac
+  if [ -s "$_blk" ]; then _light bad "Setup" "not finished: $(wc -l < "$_blk" | tr -d ' ') thing(s) to fix. Choose 1, then 2"; fi
+  if [ "$_HB" -gt 0 ]; then printf '\n   %sSomething needs you.%s\n' "$RED$B" "$R"
+  elif [ "$_HL" -gt 0 ]; then printf '\n   %sWorking. %s thing(s) to look at when you can.%s\n' "$YEL" "$_HL" "$R"
+  else printf '\n   %sAll is well.%s\n' "$GRN$B" "$R"; fi
+}
+
+_top() { # title [lead]
+  clear 2>/dev/null || true
+  printf '\n  %s%s%s\n' "$CYN$B" "$1" "$R"; _line
+  [ -n "${2:-}" ] && printf '  %s\n' "$2"
+  return 0
+}
+# An entry: number, what it does in plain words, and a dim second line.
+_opt() {
+  { [ "$1" = 1 ] || [ -n "${3:-}" ]; } && echo ""
+  printf '   %s%2s%s  %s%s%s\n' "$CYN$B" "$1" "$R" "$B" "$2" "$R"
+  [ -n "${3:-}" ] && printf '       %s%s%s\n' "$DIM" "$3" "$R"
+  return 0
+}
+_pick() { # help-key
+  printf '\n  %sType a number and press Enter%s   %s(b back, ? help)%s : ' "$B" "$R" "$DIM" "$R"
+  read -r c || c=b
+  case "$c" in '?'*|h|H|help) _help "$1"; c='' ;; esac
+}
+# Said before run() shows the command: what happens, and how long.
+_about() { _ABOUT="$1"; }
+_yes() { printf '  %s [y/N] : ' "$1"; read -r _y || _y=n; case "$_y" in y|Y|yes|YES) return 0 ;; *) return 1 ;; esac; }
+
+# Said after it: what that answer means, for the tools whose exit code says so.
+_means() { # tool rc args
+  _mt="$1"; _mr="$2"; shift 2
+  case "$_mt.$_mr" in
+    validate-wordpress.sh.0) _say_ok "Everything that was checked is as it should be." ;;
+    validate-wordpress.sh.2) _say_so "The site works. The lines marked with ! are worth doing, and each says how." ;;
+    validate-wordpress.sh.*) _say_no "At least one protection is not working. Look for the lines marked ✗: each is followed by the command that fixes it." ;;
+    wp-malware-scan.sh.0) _say_ok "Nothing suspicious was found." ;;
+    wp-malware-scan.sh.1) _say_so "Nothing certain. Look at the lines marked HIGH: a new administrator you added yourself shows up here too." ;;
+    wp-malware-scan.sh.2) _say_no "Something very likely harmful was found. Do not delete it yet: it shows how they got in. Take a snapshot in Proxmox, then get help or read the manual, chapter 15." ;;
+    wp-db-backup.sh.0) _say_ok "A fresh copy of the database is saved and checked. It does NOT include pictures and plugins: only a Proxmox backup has those." ;;
+    wp-db-backup.sh.*) _say_no "There is no new backup. Do not change or update anything until this works." ;;
+    wasp-selftest.sh.0) _say_ok "The backup was really restored, in a separate place, and the content was there." ;;
+    wasp-selftest.sh.*) _say_no "The backup could NOT be proven. Treat this as having no backup." ;;
+    wasp-egress.sh.0) case "${1:-}" in test) _say_ok "The site can reach only what is on its list. A hacked plugin cannot send data away." ;; esac ;;
+    wasp-host-scan.sh.0) _say_ok "The machine is up to date, with no known serious flaw." ;;
+    wasp-host-scan.sh.1) _say_so "There are updates to make. Usually: go back, choose 4 (Update things)." ;;
+    wasp-host-scan.sh.2) _say_no "A check could not finish, so the answer is not known. Try again later." ;;
+    wp-hardening.sh.0) case "${1:-}" in crowdsec-doctor) _say_ok "A test attacker was banned and really blocked." ;; esac ;;
+    wp-plugins.sh.0) case "${1:-}" in vulns) _say_ok "No plugin or theme here has a published flaw." ;; esac ;;
+    wp-plugins.sh.1) case "${1:-}" in vulns) _say_so "Read each line: a plugin with a fix needs an update (go back, 4). One without a fix is safer switched off." ;; esac ;;
+    update.sh.0) case "${1:-}" in wp|db|all|crowdsec|squid|os) _say_ok "Updated and checked. Open the site in a browser and click around for a minute." ;; esac ;;
+    update.sh.*) case "${1:-}" in all|os) _say_no "Not everything was updated. The lines above say what, and why. Check that the site opens." ;;
+      wp|db|crowdsec|squid) _say_no "The update did not go through. The old version was kept, so the site should be as before: check that it opens." ;; esac ;;
+  esac
+}
+_wrap() { printf '%s\n' "$1" | fold -s -w 66 | sed 's/^/     /'; }
+_say_ok() { printf '\n  %s✔ What this means%s\n' "$GRN$B" "$R"; _wrap "$1"; }
+_say_so() { printf '\n  %s▲ What this means%s\n' "$YEL$B" "$R"; _wrap "$1"; }
+_say_no() { printf '\n  %s✗ What this means%s\n' "$RED$B" "$R"; _wrap "$1"; }
+
+home_check() {
+  while :; do
+    _top "1  Check my site" "Looking changes nothing. Do it as often as you like."
+    _opt 1 "A quick look"              "Is it up, and is the database answering?  A few seconds"
+    _opt 2 "A full check"              "About 45 checks of every protection.  About a minute"
+    _opt 3 "Is the machine up to date?" "Alpine, its kernel and the programs under the site.  A few minutes"
+    _opt 4 "A report to send someone"  "Everything in one file, with passwords left out"
+    _pick home.check
+    case "$c" in
+      1) _about "Loads the site's front page and asks the database a question."; run "A quick look" 0 validate-wordpress.sh --check ;;
+      2) _about "Goes through every protection, one by one. Read only the lines marked ✗ or !."; run "A full check" 0 validate-wordpress.sh ;;
+      3) _about "Compares what is installed with the list of known flaws."; run "Is the machine up to date?" 0 wasp-host-scan.sh ;;
+      4) _about "Writes a file and prints its name. Nothing is sent anywhere."; run "A report" 0 wasp-testreport.sh ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+home_people() {
+  while :; do
+    _top "2  Help someone sign in" "Always be sure who is asking. A phone call beats an email."
+    _opt 1 "Who can sign in?"                  "Everyone with an administrator account, and their two-factor"
+    _opt 2 "They forgot their password"        "Makes a link, valid once, for them to choose a new one"
+    _opt 3 "It says they are locked out"       "Too many wrong passwords. Lets them try again at once"
+    _opt 4 "They lost the phone with their codes" "Removes the old two-factor so they can set up a new one"
+    _opt 5 "They ran out of time to set up two-factor" "Gives them as many days again as you chose at install"
+    _opt 6 "Give somebody an account"          "They get a link to choose their own password"
+    _opt 7 "Let someone reach wp-admin for a few days" "For a web designer or a contractor. Ends by itself"
+    _pick home.people
+    case "$c" in
+      1) run "Who can sign in" 0 wasp-users.sh list ;;
+      2) _about "You pick the person from a list. Send them the link yourself, by a route you trust."; run "A new password" 0 wasp-users.sh password ;;
+      3) _about "You pick the person. This does not change their password."; run "Let them try again" 0 wasp-users.sh unlock ;;
+      4) _about "Until they set it up again their password alone is enough, so do this only when you are sure who is asking."; run "Lost phone" 1 wasp-users.sh mfa-reset ;;
+      5) run "More time for two-factor" 0 wasp-users.sh mfa-grace ;;
+      6) echo ""; echo "  What should they be able to do?"
+         echo "    1  Write and publish their own pages     2  Look after all pages"
+         echo "    3  Everything, including settings (administrator)"
+         printf '  1, 2 or 3 : '; read -r _ro || _ro=''
+         case "$_ro" in 1) _role=author ;; 2) _role=editor ;; 3) _role=administrator ;; *) echo "    Nothing changed."; _pause; continue ;; esac
+         if ask "A sign-in name for them (no spaces)" _lg && ask "Their email address" _em; then
+           run "A new account" 0 wasp-users.sh add "$_lg" "$_em" --role "$_role"
+         fi ;;
+      7) echo ""; _wrap "They need the address the site sees them at. Ask them to open https://ifconfig.me in their browser and read you the number."
+         if ask "A name for it (for example designer)" _lb && ask "Their address (for example 203.0.113.7)" _ip && ask "For how many days (1 to 30)" _dy; then
+           run "Let them in" 1 wasp-temp-access.sh grant "$_lb" "$_dy" "$_ip"
+         fi ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+home_backup() {
+  while :; do
+    _top "3  Backups" "A backup you have never restored is a hope. This can prove it."
+    _opt 1 "Make one now"               "Do this before any big change.  A few seconds"
+    _opt 2 "Prove the last one works"   "Restores it in a separate place and looks inside.  About a minute"
+    _opt 3 "Is a copy kept somewhere else?" "If this server dies, that copy is what you have"
+    _opt 4 "Send copies somewhere else" "Set it up. See also Connections"
+    _opt 5 "This VM is backed up by Proxmox" "Tell WASP, so it can warn you when those backups stop"
+    _opt 6 "Go back to an earlier copy" "Replaces the site's content with the copy's"
+    _pick home.backup
+    case "$c" in
+      1) run "Make a backup" 0 wp-db-backup.sh ;;
+      2) _about "The live site is not touched."; run "Prove the backup" 0 wasp-selftest.sh restore-test ;;
+      3) run "Copies elsewhere" 0 wasp-offsite-backup.sh status ;;
+      4) run "Send copies elsewhere" 1 wasp-offsite-backup.sh init ;;
+      5) run "Backed up by Proxmox" 1 wasp-offsite-backup.sh proxmox ;;
+      6) _about "Everything written since that copy is lost: posts, orders, messages, new accounts. If you can, take a snapshot in Proxmox first."; run "Go back to an earlier copy" 1 wasp-offsite-backup.sh restore ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+home_update() {
+  while :; do
+    _top "4  Update things" "In this order. Afterwards, open the site and click around."
+    _opt 1 "See what is waiting"       "Changes nothing"
+    _opt 2 "Make a backup first"       "Always worth the few seconds"
+    _opt 3 "Plugins and themes"        "Most break-ins come through an old plugin"
+    _opt 4 "WordPress"                 "The new one runs beside the site before it takes over"
+    _opt 5 "WASP itself"               "New protections and fixes. Checks our signature first"
+    _opt 6 "The machine's own programs" "Alpine. It does this every night by itself"
+    _pick home.update
+    case "$c" in
+      1) run "What is waiting" 0 update.sh check; run "Plugins and themes" 0 wp-plugins.sh status ;;
+      2) run "Make a backup" 0 wp-db-backup.sh ;;
+      3) _about "Updates every plugin and theme that has a newer version. Look at the site afterwards."; run "Update the plugins" 1 wp-plugins.sh update-plugins
+         [ "${_rc:-}" = 0 ] && run "Update the themes" 1 wp-plugins.sh update-themes ;;
+      4) run "Update WordPress" 1 update.sh wp ;;
+      5) _about "Fetches the newest release, checks it is really ours, and changes only WASP's own tools. Your pages are not touched."; run "Update WASP" 1 wasp-upgrade.sh apply; _after_upgrade ;;
+      6) run "Update the machine" 1 update.sh os ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+home_wrong() {
+  while :; do
+    _top "5  Something is wrong" "Choose what you see. WASP looks, and tells you what it found."
+    _opt 1 "The site does not open"
+    _opt 2 "The site opens but is broken, or shows an error"
+    _opt 3 "I cannot get into wp-admin (403, or \"forbidden\")"
+    _opt 4 "Emails or contact forms do not arrive"
+    _opt 5 "I cannot install or upload a plugin"
+    _opt 6 "A map, a video or a form box is missing"
+    _opt 7 "I think the site was hacked"
+    _opt 8 "It is slow"
+    _opt 9 "None of these"
+    _pick home.wrong
+    case "$c" in
+      1) _wrap "First, is it the site or the way to it? This looks at the site from inside."
+         run "Is WordPress running?" 0 wp-health-check.sh
+         if [ "${_rc:-1}" = 0 ]; then
+           _say_so "The site itself is fine, so the trouble is on the way to it: the domain's DNS, the certificate, or your reverse proxy. Try it from a phone with wifi off. Then the manual, chapter 9, When it goes wrong."
+           _pause
+         else
+           run "Is the database running?" 0 mariadb-health-check.sh
+           _wrap "Starting both again often helps, and loses nothing."
+           if _yes "Restart the site now?"; then
+             run "Restart the database" 0 rc-service mariadb-container restart
+             run "Restart WordPress" 0 rc-service wp-container restart
+             run "Is it back?" 0 wp-health-check.sh
+           fi
+         fi ;;
+      2) _wrap "Usually the last thing that changed. This shows WordPress's own error messages, newest last."
+         run "The last errors" 0 tail -n 15 /home/wpuser/wp/logs/php-errors.log
+         _wrap "Look for a name after wp-content/plugins/ : that plugin is the likely cause. If an update caused it, Backups can go back."; _pause ;;
+      3) _wrap "WASP lets only certain addresses reach wp-admin. This shows which, and which address the site sees you at."
+         run "Who may reach wp-admin" 0 wp-hardening.sh admin-rule
+         run "What address the site sees" 0 wp-hardening.sh proxy-check
+         _wrap "If yours is not on the list: Help someone sign in, 7. If the page says only \"403 nginx\", it is your reverse proxy: the manual, chapter 9."; _pause ;;
+      4) run "Can this VM send mail?" 0 wp-mail.sh doctor
+         if _yes "Send a test message now?" && ask "Send it to" _a; then run "A test message" 0 wp-mail.sh test "$_a"; fi ;;
+      5) _wrap "That is on purpose: if somebody steals a password, they cannot install a plugin from wp-admin. Install it here instead."
+         if ask "The plugin's name on wordpress.org (for example contact-form-7)" _pl; then run "Install a plugin" 1 wp-plugins.sh install "$_pl"; fi ;;
+      6) _wrap "Browsers only load outside services the site allows. This shows what was blocked lately."
+         run "What was blocked" 0 wp-hardening.sh embeds report
+         echo "  To allow one: google-maps  recaptcha  google-fonts  youtube"
+         if _yes "Allow one now?" && ask "Which" _es; then run "Allow it" 1 wp-hardening.sh embeds allow "$_es"; fi ;;
+      7) printf '\n  %sDo not delete anything yet.%s\n' "$RED$B" "$R"
+         _wrap "Take a snapshot in Proxmox first: it keeps the traces of how they got in. Then WASP can look at the files, the accounts and what changed."
+         if _yes "Look now?"; then
+           run "Look for harmful files" 0 wp-malware-scan.sh full
+           run "Administrators" 0 wp-forensics.sh admins
+           run "What changed lately" 0 wp-forensics.sh timeline
+           _wrap "What to do next, step by step: INCIDENT-PLAYBOOK.md, or the manual, chapter 15."; _pause
+         fi ;;
+      8) run "How busy is it?" 0 top -b -n 1
+         _wrap "The first line shows free memory. Little free memory, or a disk nearly full on the home screen, makes a site slow. WASP has no page cache: one in front of it helps most."; _pause ;;
+      9) _about "Checks for faults we know about, and says how to fix each."; run "Known faults" 0 wasp-triage.sh
+         _wrap "Still stuck? Check my site, 4 makes a report without passwords that you can send to whoever helps you."; _pause ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+home_safe() {
+  while :; do
+    _top "6  Is my site safe?" "Four questions worth asking once a month."
+    _opt 1 "Is there anything harmful in it?"     "Looks through every file and the database.  A minute or more"
+    _opt 2 "Does a plugin have a known flaw?"     "Compares yours with the published lists"
+    _opt 3 "Are attackers really being blocked?"  "Bans a made-up address and checks that it is blocked"
+    _opt 4 "Could a hacked plugin send data out?" "Tries it, from inside, and should fail"
+    _opt 5 "Who gets the warnings?"               "And send a test one"
+    _opt 6 "Lock the machine down further"        "All protections, on and off, one by one"
+    _pick home.safe
+    case "$c" in
+      1) run "Look for harmful files" 0 wp-malware-scan.sh ;;
+      2) run "Plugins with known flaws" 0 wp-plugins.sh vulns ;;
+      3) run "Are attackers blocked?" 0 wp-hardening.sh crowdsec-doctor ;;
+      4) run "Can it send data out?" 0 wasp-egress.sh test ;;
+      5) run "Who gets the warnings" 0 wasp-alerts.sh status
+         if _yes "Send a test warning?"; then run "A test warning" 0 wasp-alerts.sh test; fi ;;
+      6) menu_security ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+home_site() {
+  while :; do
+    _top "7  Change the website" "Pages, text and pictures are changed in wp-admin, not here."
+    _opt 1 "Show a \"We'll be right back\" page" "Visitors see it; you, signed in, still see the site"
+    _opt 2 "Open the site again"
+    _opt 3 "Comments, pictures, visitor statistics" "On and off"
+    _opt 4 "Google and search"         "Can it be found? Business details, moved pages"
+    _opt 5 "Install a plugin"          "By its name on wordpress.org"
+    _opt 6 "Move a site onto this VM"  "From another host, or from a backup file"
+    _opt 7 "Remove spam from the pages" "Looks first. Changes nothing until you say so"
+    _pick home.site
+    case "$c" in
+      1) if ask "What should it say? (for example: Back at noon)" _mm; then run "Close the site to visitors" 1 wasp-site.sh maintenance on --message "$_mm"; fi ;;
+      2) run "Open the site again" 0 wasp-site.sh maintenance off ;;
+      3) menu_site ;;
+      4) menu_seo ;;
+      5) if ask "Its name on wordpress.org (for example contact-form-7)" _pl; then run "Install a plugin" 1 wp-plugins.sh install "$_pl"; fi ;;
+      6) menu_import ;;
+      7) run "Is there spam in the pages?" 0 wp-links.sh spam ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+# Accounts and keys: what is connected and what it is for. Where to get one is said when asked for.
+_conn() { # n state name why
+  if [ "$2" = 1 ]; then printf '\n   %s%2s%s  %s%s%s  %s● connected%s\n' "$CYN$B" "$1" "$R" "$B" "$3" "$R" "$GRN" "$R"
+  else printf '\n   %s%2s%s  %s%s%s  %s○ not connected%s\n' "$CYN$B" "$1" "$R" "$B" "$3" "$R" "$DIM" "$R"; fi
+  printf '       %s%s%s\n' "$DIM" "$4" "$R"
+}
+_is() { [ -s "$1" ] && grep -qE "$2" "$1" 2>/dev/null && echo 1 || echo 0; }
+_secret() { # prompt varname : typed or pasted without showing
+  printf '  %s (it will not show) : ' "$1"; stty -echo 2>/dev/null; read -r _ans || _ans=''; stty echo 2>/dev/null; echo ""
+  [ -n "$_ans" ] || { echo "    Nothing entered, nothing changed."; _pause; return 1; }
+  eval "$2=\$_ans"; _HIDE="$_ans"
+}
+home_connect() {
+  _vc="${WASP_VULN_CONF:-/etc/wp-install/vuln-sources.conf}"
+  while :; do
+    _top "8  Connections" "None is required. Each one makes a protection stronger."
+    _conn 1 "$(_is "${WASP_SMTP:-/home/wpuser/wp/secrets/smtp.ini}" '^host *=')" "Outgoing email" "Without it the site cannot send anything: forms, password resets, warnings"
+    _conn 2 "$(_is "${WASP_ALERTS:-/home/wpuser/wp/secrets/alerts.ini}" '@')" "Warnings to my inbox" "Who is told when something is wrong"
+    _conn 3 "$(_is "$_vc" '^WORDFENCE_API_KEY=.?[A-Za-z0-9]')" "Wordfence (free)" "A second list of plugin flaws, better than one"
+    _conn 4 "$(timeout 8 podman exec crowdsec cscli capi status 2>&1 | grep -qi 'is enrolled' && echo 1 || echo 0)" "CrowdSec account (free)" "See attacks on a web page. Blocking works without it"
+    _conn 5 "$([ -s "${WASP_OFFSITE:-/etc/wp-install/offsite.conf}" ] || [ -s /etc/wp-install/offsite-hypervisor ] && echo 1 || echo 0)" "Backups kept elsewhere" "A storage bucket, another server, or Proxmox Backup Server"
+    _conn 6 "$([ -s /etc/wp-install/hive.conf ] && echo 1 || echo 0)" "WASP Hive" "Many sites on one page. Needs a Hive of your own"
+    _pick home.connect
+    case "$c" in
+      1) _about "From your mail provider: use an app password made for this, not your own. It asks for the server, the account and its app password, then offers a test."; run "Outgoing email" 1 wp-mail.sh setup ;;
+      2) if ask "Your email address" _em; then run "Warnings go to" 1 wasp-alerts.sh to "$_em"
+           if _yes "Send a test warning?"; then run "A test warning" 0 wasp-alerts.sh test; fi; fi ;;
+      3) _wrap "Free: on wordfence.com sign in, open Integrations, and make a token for the vulnerability database."
+         if _secret "Paste the Wordfence token" _tk; then run "Save the Wordfence token" 0 wp-plugins.sh set-key wordfence "$_tk"; _HIDE=''; _tk=''
+           run "Try it" 0 wp-plugins.sh vulns; fi ;;
+      4) _wrap "Free: on app.crowdsec.net open Security Engines, Enroll, and copy the key at the end of the line it shows."
+         if _secret "Paste the enrolment key" _tk; then run "Join your CrowdSec account" 1 podman exec crowdsec cscli console enroll "$_tk"; _HIDE=''; _tk=''
+           _wrap "Now accept this machine on app.crowdsec.net. It shows up there within a minute."; _pause; fi ;;
+      5) echo ""; echo "    1  Proxmox already backs up this VM     2  To a bucket or another server"
+         printf '  1 or 2 : '; read -r _bk || _bk=''
+         case "$_bk" in 1) run "Backed up by Proxmox" 1 wasp-offsite-backup.sh proxmox ;; 2) run "Backups elsewhere" 1 wasp-offsite-backup.sh init ;; esac ;;
+      6) _wrap "Your Hive gives you one line to paste. Paste it under All tools, 3, option 24."; _pause ;;
+      b|B) return ;;
+    esac
+  done
+}
+
+# Find: every option of every menu, by any word. The list is read out of this
+# file, so it cannot go out of date; choosing one opens it where it lives.
+_find_list() {
+  awk -v sq="'" '
+    /^menu_[a-z]+\(\) \{/ { m=$1; sub(/\(\)/,"",m) }
+    /^main\(\)|^home_/ { m="" }
+    m!="" && m!="menu_rotate" && /^ +[0-9]+\) .*\$\{DIM\}/ {
+      l=$0; sub(/^ +/,"",l); n=l; sub(/\).*/,"",n); sub(/^[0-9]+\) */,"",l)
+      t=l; sub(/\$\{DIM\}.*/,"",t); c=l; sub(/.*\$\{DIM\}/,"",c); sub(/\$\{R\}.*/,"",c)
+      gsub(/\$\{[A-Z]+\}/,"",t); gsub(/\[!\]/,"",t); gsub(/^ +| +$/,"",t)
+      printf "%s\t%s\t%s\t%s\n", m, n, t, c }' "$0"
+}
+home_find() {
+  _FT=$(mktemp) || return
+  while :; do
+    _top "Find" "Type a word: password, backup, 403, email, certificate, spam ..."
+    printf '\n  %sLooking for%s (Enter to go back) : ' "$B" "$R"; read -r _q || return
+    [ -n "$_q" ] || { rm -f "$_FT"; return; }
+    # Words people use, and the words the tools use.
+    case "$(printf '%s' "$_q" | tr 'A-Z' 'a-z')" in
+      login|"sign in"|signin) _re='password|locked|two-factor' ;; mail|email) _re='mail' ;; virus|hacked|malware) _re='malware|unexpected|spam' ;;
+      https|ssl|certificate) _re='tls|certificate' ;; 403|forbidden) _re='403|apache think' ;; 2fa|mfa|codes) _re='two-factor|mfa' ;;
+      pbs|proxmox) _re='proxmox' ;; google|seo) _re='search|google|redirect|seo' ;; phone) _re='device' ;; *) _re=$(printf '%s' "$_q" | sed 's/[][\\.*^$(){}+?|/]/./g') ;;
+    esac
+    _find_list | grep -iE "$_re" | head -18 > "$_FT"
+    _nf=$(wc -l < "$_FT" | tr -d ' ')
+    if [ "$_nf" = 0 ]; then echo ""; echo "  Nothing by that name. Try another word, or \"Something is wrong\"."; _pause; continue; fi
+    echo ""; awk -F '\t' -v c="$CYN$B" -v d="$DIM" -v r="$R" '{printf "   %s%2d%s  %-40s %s%s%s\n", c, NR, r, $3, d, $4, r}' "$_FT"
+    printf '\n  %sWhich one?%s (Enter to search again) : ' "$B" "$R"; read -r _w || return
+    case "$_w" in ''|*[!0-9]*) continue ;; esac
+    _hit=$(sed -n "${_w}p" "$_FT"); [ -n "$_hit" ] || continue
+    _JUMP=$(printf '%s' "$_hit" | cut -f2)
+    "$(printf '%s' "$_hit" | cut -f1)"
+  done
+}
+
+main() {
+  while :; do
+    clear 2>/dev/null || true
+    printf '\n  %s%sWASP%s   %s   %sversion %s%s\n' "$CYN" "$B" "$R" "$(_var WP_DOMAIN)" "$DIM" "$(_var WASP_VERSION)" "$R"
+    _line; echo ""
+    _lights
+    _line
+    printf '\n  %sWhat would you like to do?%s\n\n' "$B" "$R"
+    _hm 1 "Check my site"           5 "Something is wrong"
+    _hm 2 "Help someone sign in"    6 "Is my site safe?"
+    _hm 3 "Backups"                 7 "Change the website"
+    _hm 4 "Update things"           8 "Connections (email, keys)"
+    echo ""
+    _hm f "Find something"          g "New here? A guided first look"
+    _hm a "All tools"               q "Leave"
+    printf '\n  %sType a number or a letter, then Enter%s   %s(? help)%s : ' "$B" "$R" "$DIM" "$R"
+    read -r c || c=q
+    case "$c" in
+      1) home_check ;; 2) home_people ;; 3) home_backup ;; 4) home_update ;;
+      5) home_wrong ;; 6) home_safe ;; 7) home_site ;; 8) home_connect ;;
+      f|F|/) home_find ;; g|G) guided_start ;; a|A|9) menu_all ;; c|C) commission_check ;;
+      '?'*|h|H|help) _help main.menu ;;
       q|Q) clear 2>/dev/null || true; exit 0 ;;
     esac
   done
 }
+_hm() { printf '   %s%s%s  %-26s   %s%s%s  %s\n' "$CYN$B" "$1" "$R" "$2" "$CYN$B" "$3" "$R" "$4"; }
 
 # If not on a TTY, a menu is meaningless — point the caller at the tools.
 if [ "$IS_TTY" -ne 1 ]; then
