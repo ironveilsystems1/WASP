@@ -422,7 +422,7 @@ _show_plan() {
     _note "  diff <installed> ${STAGED}/<same path>      wasp-verify-integrity.sh"
     _note "Then re-run with --force to overwrite it."
   elif [ "${_N_CHANGES:-0}" -eq 0 ] && [ ! -s "${_WORK}/hooks" ] && [ "${_n_staged:-0}" -eq 0 ] && [ "${_n_egress:-0}" -eq 0 ]; then
-    _ok "Nothing to change: the installed tooling already matches ${REL_VER}."
+    _NOTHING=1; _ok "Nothing to change: the installed tooling already matches ${REL_VER}."
   else
     _ok "$(( ${_N_CHANGES:-0} + ${_n_egress:-0} )) change(s) to apply."
   fi
@@ -538,6 +538,9 @@ _apply_files() {
   return "$_fail"
 }
 
+# crond re-reads its list hourly unless this file is there; it removes it itself.
+_tell_cron() { [ -n "$R" ] || echo root > /etc/crontabs/cron.update 2>/dev/null || true; }
+
 _run_hooks() {
   [ -s "${_WORK}/hooks" ] || return 0
   _hfail=0
@@ -647,6 +650,7 @@ check)
   [ "$_DIFF" = 1 ] && _show_diffs
   echo ""
   [ "$_BLOCKED" = 1 ] && exit 1
+  [ "${_NOTHING:-0}" = 1 ] && exit 0
   if [ "$_FETCHED" = 1 ]; then
     _note "To apply:  wasp-upgrade.sh apply   (fetches the newest again and shows this plan before changing anything)"
     _note "      or:  wasp-upgrade.sh apply ${_target}   (exactly the release checked here)"
@@ -691,6 +695,7 @@ apply)
   _backup
   _apply_files; _rc=$?
   _run_hooks || _rc=1
+  _tell_cron
   _reconcile_egress || _rc=1
   _after_checks || _rc=1
   _history "upgrade ${CUR_VER} -> ${REL_VER} $( [ "$_rc" = 0 ] && echo ok || echo with-problems) backup=$(basename "$BACKUP")$( [ "$_SIGNED" = 1 ] || echo ' UNSIGNED')"
@@ -728,6 +733,7 @@ rollback)
   # The staged trees are restored whole, so nothing the upgrade added lingers.
   if tar tzf "$_bk" 2>/dev/null | grep -q '^etc/wp-install/payload/'; then rm -rf "$STAGED" "$STAGES"; fi
   tar xzf "$_bk" -C "${R}/" 2>/dev/null || _die "Extracting ${_bk} failed."
+  _tell_cron
   [ -r "${_bk%.tar.gz}.created" ] && while IFS= read -r _c; do
     case "$_c" in ''|/*|*..*) continue ;; esac; rm -f "${R}/${_c}"
   done < "${_bk%.tar.gz}.created"

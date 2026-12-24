@@ -6,6 +6,14 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.64 — Found by connecting a SIEM
+
+A 10.63 VM was installed with two Wordfence tokens and connected to a Wazuh server.
+
+- **Fixed: the firewall's dropped connections never reached `/var/log/messages`.** `klogd`, which copies the kernel's lines there, was never started. The egress report in `wp-hardening.sh`, CrowdSec and a SIEM all read that file and saw none. It starts now, and the upgrade starts it on VMs that run already.
+- **Fixed: a new scheduled job could wait up to an hour.** Alpine's cron re-reads its list hourly unless told. The two-factor plugin, promised within 10 minutes of finishing the WordPress setup, was one of them. Cron is now told after the install, an upgrade and the country filter's setup.
+- `wasp-upgrade.sh check` no longer explains how to apply an upgrade when there is nothing to change.
+
 ## 10.63 — Tested with real accounts
 
 10.62 was installed with a real mail relay, Wordfence and CrowdSec accounts, MaxMind, and an encrypted Cloudflare R2 backup.

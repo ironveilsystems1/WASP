@@ -9,6 +9,12 @@ ts "Enabling syslog"
 rc-update add syslog boot 2>/dev/null || true
 rc-service syslog status >/dev/null 2>&1 || rc-service syslog start 2>/dev/null || true
 ok "syslog active"
+# klogd copies the kernel's lines to syslog. Without it the firewall's drop lines
+# never reached /var/log/messages, and everything that reads them there (the
+# egress report, CrowdSec, a SIEM) saw none (10.64).
+rc-update add klogd boot 2>/dev/null || true
+rc-service klogd status >/dev/null 2>&1 || rc-service klogd start 2>/dev/null || true
+if rc-service klogd status >/dev/null 2>&1; then ok "the firewall's drops are logged"; else warn "klogd is not running: dropped connections will not be in /var/log/messages"; fi
 
 # ── Log rotation ────────────────────────────────────────────────────────────
 # BUG FIX (v7-14) — LOGS GREW WITHOUT BOUND AND EVENTUALLY FILLED THE DISK.

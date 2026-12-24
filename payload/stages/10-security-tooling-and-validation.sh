@@ -427,6 +427,9 @@ if [ "${MFA_ENFORCE:-0}" = "1" ]; then
   # scheduled, and nothing on the box could tell them which. Also make sure
   # crond is actually running -- a perfect crontab entry does nothing without
   # it, and that combination is silent.
+  # crond reads its list again only hourly unless told, so "within 10 minutes"
+  # could be an hour (10.64). BusyBox looks at this file every minute.
+  echo root > /etc/crontabs/cron.update
   if grep -q wasp-mfa-deferred /etc/crontabs/root 2>/dev/null; then
     ok "  Scheduled: $(grep wasp-mfa-deferred /etc/crontabs/root | head -1)"
   else

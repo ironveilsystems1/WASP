@@ -62,6 +62,11 @@ for SH in sh "${BUSYBOX:+$BUSYBOX sh}"; do [ -n "$SH" ] || continue
   : > "$R/etc/runlevels/default/cs-firewall-bouncer"; WASP_ROOT="$R" $SH "$REPO/payload/upgrade/hooks/10.61.sh" >/dev/null; WASP_ROOT="$R" $SH "$REPO/payload/upgrade/hooks/10.61.sh" >/dev/null
   ok "$([ "$x" = mine=1 ] && grep -q '^mine=1' "$R/etc/conf.d/cs-firewall-bouncer" && [ "$(grep -c supervise-daemon "$R/etc/conf.d/cs-firewall-bouncer")" = 1 ] && echo 1)" "$(basename "${SH%% *}"): the upgrade does it once, keeps what was there, and leaves a VM that reports upstream alone"
 done
+# 10.64: the kernel's lines reach syslog, and cron is told about new jobs.
+R="$T/h64"; mkdir -p "$R/etc/init.d" "$R/etc/runlevels/boot"; : > "$R/etc/init.d/klogd"; H64="$REPO/payload/upgrade/hooks/10.64.sh"
+a=$(WASP_ROOT="$R" sh "$H64"); b=$(WASP_ROOT="$R" sh "$H64")
+ok "$([ -L "$R/etc/runlevels/boot/klogd" ] && case "$a|$b" in *started*'|nothing to change') true ;; *) false ;; esac && grep -q '^rc-update add klogd boot' "$REPO/payload/stages/05-logging.sh" && echo 1)" "klogd is started on new VMs, and once by the upgrade" "$a|$b"
+ok "$(sed -n '/>> \/etc\/crontabs\/root/,/Scheduled:/p' "$REPO/payload/stages/10-security-tooling-and-validation.sh" | grep -q 'echo root > /etc/crontabs/cron.update' && [ "$(grep -c '^  _tell_cron$' "$REPO/payload/bin/wasp-upgrade.sh")" = 2 ] && echo 1)" "cron is told to read a changed schedule now"
 # 10.63: the storage key is tried when it is typed. A curl that knows one key:
 mkdir -p "$T/cb"; cat > "$T/cb/curl" <<'C'
 #!/bin/sh

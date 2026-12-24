@@ -1,6 +1,6 @@
 # The WASP manual
 
-*WordPress Alpine Security Platform, by IronVeil Systems. Release 10.63.*
+*WordPress Alpine Security Platform, by IronVeil Systems. Release 10.64.*
 
 How to install WASP, move a site onto it, and look after it. Written to be read in
 order the first time, and looked things up in after that. A branded PDF of the same

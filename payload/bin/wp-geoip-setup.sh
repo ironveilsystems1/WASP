@@ -515,5 +515,6 @@ grep -q "GeoLite2-Country database refresh" /etc/crontabs/root 2>/dev/null || ca
 
 0 6 * * 3 /usr/local/bin/wp-geoip-refresh.sh
 GEOCRON
+echo root > /etc/crontabs/cron.update 2>/dev/null || true   # crond: read it now
 
 echo "=== wp-geoip-setup.sh done — GeoIP ${GEOIP_MODE} (${GEOIP_WHITELIST:-$GEOIP_BLOCKLIST}) active ==="
