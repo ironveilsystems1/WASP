@@ -938,7 +938,7 @@ case "${1:-status}" in
     # reporting "attackers may be detected and NOT blocked" about a VM that was
     # demonstrably blocking.
     _lp=$(podman exec crowdsec cscli bouncers list -o json 2>/dev/null \
-          | grep -oE '"last_pull":"?[^",]*' | head -1 | cut -d'"' -f3-)
+          | sed -n 's/.*"last_pull": *"\([^"]*\)".*/\1/p' | head -1)
     if [ -n "$_lp" ]; then echo "yes (${_lp})"
     else echo "not recorded (see step 7 — that is the authority)"; fi
 
@@ -1065,6 +1065,7 @@ case "${1:-status}" in
       fi
     else
       echo "  ${_cs_fail} problem(s) above. Attackers may be detected and NOT blocked."
+      exit 1    # 10.62: it said this and exited 0, so the menu called it fine
     fi
     ;;
 

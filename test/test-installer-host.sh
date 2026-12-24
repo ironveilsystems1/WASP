@@ -62,6 +62,15 @@ for SH in sh "${BUSYBOX:+$BUSYBOX sh}"; do [ -n "$SH" ] || continue
   : > "$R/etc/runlevels/default/cs-firewall-bouncer"; WASP_ROOT="$R" $SH "$REPO/payload/upgrade/hooks/10.61.sh" >/dev/null; WASP_ROOT="$R" $SH "$REPO/payload/upgrade/hooks/10.61.sh" >/dev/null
   ok "$([ "$x" = mine=1 ] && grep -q '^mine=1' "$R/etc/conf.d/cs-firewall-bouncer" && [ "$(grep -c supervise-daemon "$R/etc/conf.d/cs-firewall-bouncer")" = 1 ] && echo 1)" "$(basename "${SH%% *}"): the upgrade does it once, keeps what was there, and leaves a VM that reports upstream alone"
 done
+# 10.62: Lynis left edge/testing for edge/community. An apk that knows it only there:
+mkdir -p "$T/lb" "$T/lv/etc/crontabs"; printf '#!/bin/sh\ncase "$*" in *edge/community*lynis*) printf "#!/bin/sh\\necho 3.1.7\\n" > "%s/lynis"; chmod +x "%s/lynis" ;; *) exit 1 ;; esac\n' "$T/lb" "$T/lb" > "$T/lb/apk"; chmod +x "$T/lb/apk"
+fnL=$(sed -n '/^LYNIS_OK=0/,/^cat .*lynis-audit.cron/p' "$REPO/payload/stages/10-security-tooling-and-validation.sh" | sed 's#/etc/crontabs/root#$CT#; s#/etc/lynis#$T/lv/etc/lynis#g')
+( export PATH="$T/lb:$PATH" T CT="$T/lv/etc/crontabs/root" PAYLOAD_DIR="$REPO/payload"; bash -euc "ok() { :; }; warn() { :; }; $fnL
+fi" )
+ok "$([ -x "$T/lb/lynis" ] && [ "$(grep -c '^[^#].*lynis audit' "$T/lv/etc/crontabs/root")" = 1 ] && echo 1)" "a new VM gets Lynis from where it lives now, and its weekly run"
+rm -f "$T/lb/lynis"; echo '1 1 * * * other' > "$T/lv/etc/crontabs/root"
+for _i in 1 2; do PATH="$T/lb:$PATH" WASP_ROOT="$T/lv" WASP_STAGED_PAYLOAD="$REPO/payload" sh "$REPO/payload/upgrade/hooks/10.62.sh" > "$T/lo"; done
+ok "$([ -x "$T/lb/lynis" ] && [ "$(grep -c '^[^#].*lynis audit' "$T/lv/etc/crontabs/root")" = 1 ] && grep -q other "$T/lv/etc/crontabs/root" && grep -q 'nothing to change' "$T/lo" && echo 1)" "the upgrade does the same, once"
 ok "$(grep -q 'apk add --no-cache curl' "$REPO/payload/stages/02-kernel-and-runtime.sh" && echo 1)" "curl is installed on every VM"
 ok "$(grep -q 'TMPDIR="${TRIVY_CACHE_DIR}/tmp" trivy image' "$REPO/payload/stages/10-security-tooling-and-validation.sh" && grep -q 'TMPDIR="$CACHE/tmp" timeout' "$REPO/payload/bin/wasp-host-scan.sh" && echo 1)" "Trivy unpacks on the disk, not in the 256 MB /tmp"
 if command -v yara >/dev/null 2>&1; then

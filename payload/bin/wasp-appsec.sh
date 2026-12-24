@@ -108,7 +108,9 @@ _cs_mem_mb() {
 _restart_cs() {
   podman restart crowdsec >/dev/null 2>&1 || return 1
   for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    _c=$(_probe -); [ -n "$_c" ] && [ "$_c" != 000 ] && return 0
+    # Switched off, AppSec does not listen: this waited the full minute for it.
+    if [ "${1:-}" = off ]; then podman exec crowdsec cscli lapi status >/dev/null 2>&1 && return 0
+    else _c=$(_probe -); [ -n "$_c" ] && [ "$_c" != 000 ] && return 0; fi
     sleep 5
   done
   return 1
@@ -314,7 +316,7 @@ cmd_on() {
 
 _rollback_cs() {
   rm -f "$CS_CONF/acquis.d/wasp-appsec.yaml" "$CS_CONF/appsec-configs/wasp-appsec-light.yaml"
-  _restart_cs >/dev/null 2>&1
+  _restart_cs off >/dev/null 2>&1
   if _cs_up; then _note "CrowdSec restored without AppSec."
   else _bad "CrowdSec is not running after the rollback: podman logs crowdsec"; fi
 }
@@ -324,7 +326,7 @@ cmd_off() {
   [ -f "$PHPCONF/wasp-appsec.ini" ] && _set_ini off
   podman restart wordpress >/dev/null 2>&1
   rm -f "$CS_CONF/acquis.d/wasp-appsec.yaml" "$CS_CONF/appsec-configs/wasp-appsec-light.yaml"
-  _restart_cs >/dev/null 2>&1
+  _restart_cs off >/dev/null 2>&1
   "$FW_RULE" del appsec >/dev/null 2>&1
   _upstream || podman exec crowdsec cscli bouncers delete "$BOUNCER_NAME" >/dev/null 2>&1
   logger -t wasp-appsec "AppSec OFF" 2>/dev/null

@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.61 (2026-12-23).*
+*As of 10.62 (2026-12-24).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -38,6 +38,7 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | A VM built from the published release and tested end to end (10.60, with 10.61's fixes) | 2026-12-23, VM 950 on tispve, Proxmox 9.3, 24 other guests: `install.sh` from GitHub, no country filter. It found the faults in `CHANGELOG.md` 10.61. After them: `validate-wordpress.sh` 52 pass; `wasp-selftest.sh` 18/18 (backup restored, candidate account isolated); egress test and no direct route out of WordPress or MariaDB; login, xmlrpc, `.git`, uploads, traversal and XSS refused from outside, ports 22 and 80 only, SSH on mlkem768x25519; `early` chain present, `tls` not loaded, MPTCP off; a planted webshell found; all tables surviving a firewall reload and a CrowdSec ban reaching nftables |
 | Updates on that VM | WordPress PHP 8.5 to 8.4 and back through the candidate, `test/vm-rollback-test.sh` in between, no container left behind; `wasp-host-scan.sh` in 17 s with findings; a Proxmox Backup Server backup with the database frozen for under a second; a reboot with every container back |
 | Database password rotation | On that VM. The first left the site down; the cause was found (10.61) and, with a job deliberately holding the container, the fixed one changed the password with the site and CrowdSec up |
+| 10.61 installed from GitHub, and 10.60 upgraded to it | 2026-12-24, VMs 951 and 950 on tispve. New VM, no country filter, a root password starting with `-`: all ten stages, every tool, all scheduled jobs, blocker supervised, Trivy database present, password not in the log. On it: backup, self-test, password rotation with a job holding the container, CrowdSec live ban, AppSec on, tested through the site, and off, temporary access granted and ended without a country filter, egress test, host scan. The upgrade: signature checked, two hand-edited tools refused until put back, blocker moved under supervision and restarted after a kill. The menu run on the VM, in colour |
 
 ## Proven in automated tests, not yet on hardware
 
@@ -47,7 +48,7 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | The CrowdSec key hidden during install (10.58) | `test/test-one-profile.sh`: the shipped code, watched by an account with no rights | The next install that is given a key: "CrowdSec enrolled", and `grep hidepid /proc/mounts` empty afterwards |
 | The candidate's filtered view (10.57) | `test/test-candidate-view.sh` (real WordPress), `test/test-update-wp-e2e.sh` | One real `update.sh wp` on a VM: the "filtered view" line, and no `wp_cand_` database left |
 | Candidate update runs on a SELECT-only database account | `wasp-selftest.sh candidate-isolation` | Run it on a VM and keep the output with the VM's records |
-| CrowdSec AppSec request inspection (10.13) | `test/test-appsec.sh` | 2026-12-23: on, clean request allowed and test request refused by the engine on VM 950. Still: the same through the site; its memory recorded over a week; the upstream-LAPI key path, which has never run |
+| CrowdSec AppSec request inspection (10.13) | `test/test-appsec.sh` | Proven through the site on 2026-12-24 (VM 951). Still: its memory recorded over a week; the upstream-LAPI key path, which has never run |
 | WASP Hive: moved to its own repository, WASP-Hive, with its own installer (10.51) | Its tests went with it (server, link check, installer). Here: `test/test-hive-report.sh` runs this repository's reporter against a WASP-Hive checkout (`WASP_TEST_HIVE`), and WASP-Hive's CI runs the same file against public WASP | WASP-Hive's own TODO: its installer and `install-hive.sh` on a real Proxmox host and Alpine VM |
 | `.wpress` archives in the 7.x format | `test/test-wpress-reader.php` (the plugin's 4.5 archiver and a third-party 7.x builder) | A real 7.x export |
 | Getting someone back in: `wasp-users.sh` (passwords three ways, unlock, two-factor time and reset) (10.33) | `test/test-users-wordpress.sh` (real WordPress, the login guard and MFA enforcement mu-plugins, the Two Factor plugin) | On a field VM: a real locked-out client unlocked, a reset link received and used, a lost-phone reset and re-enrolment, behind the custom login slug |

@@ -4227,7 +4227,11 @@ _means() { # tool rc args
     wasp-host-scan.sh.0) _say_ok "The machine is up to date, with no known serious flaw." ;;
     wasp-host-scan.sh.1) _say_so "There are updates to make. Usually: go back, choose 4 (Update things)." ;;
     wasp-host-scan.sh.2) _say_no "A check could not finish, so the answer is not known. Try again later." ;;
-    wp-hardening.sh.0) case "${1:-}" in crowdsec-doctor) _say_ok "A test attacker was banned and really blocked." ;; esac ;;
+    wp-hardening.sh.0) case "${1:-}" in crowdsec-doctor)
+        if grep -q '^enforcement=upstream' "${WASP_CS_TOPOLOGY:-/etc/wp-install/crowdsec-topology}" 2>/dev/null; then
+          _say_ok "Attackers seen here are reported to your proxy or firewall, which does the blocking. Whether it does is checked there: the lines above say how."
+        else _say_ok "A test attacker was banned and really blocked."; fi ;; esac ;;
+    wp-hardening.sh.*) case "${1:-}" in crowdsec-doctor) _say_no "Attackers may be getting through. Look for the lines that say NO or FAIL: each is followed by what to do." ;; esac ;;
     wp-plugins.sh.0) case "${1:-}" in vulns) _say_ok "No plugin or theme here has a published flaw." ;; esac ;;
     wp-plugins.sh.1) case "${1:-}" in vulns) _say_so "Read each line: a plugin with a fix needs an update (go back, 4). One without a fix is safer switched off." ;; esac ;;
     update.sh.0) case "${1:-}" in wp|db|all|crowdsec|squid|os) _say_ok "Updated and checked. Open the site in a browser and click around for a minute." ;; esac ;;

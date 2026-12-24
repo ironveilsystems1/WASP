@@ -6,6 +6,15 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.62 — What the second test install found
+
+10.61 was installed from GitHub on a new VM without country filtering, and a 10.60 VM was upgraded to it. Everything 10.61 set out to fix held. Four smaller things came out of it:
+
+- **Fixed: Lynis was missing from every recently built VM.** Alpine moved it from `edge/testing` to `edge/community`, and the installer looked only in the first. No Lynis meant no weekly audit of the machine. The upgrade installs it and schedules the audit.
+- **Fixed: the CrowdSec check could list a problem and still report success**, so the new menu said a test attacker was blocked right under "Attackers may be detected and NOT blocked". It now fails, and the menu says attackers may be getting through. On a VM whose proxy does the blocking, the menu no longer claims the VM blocked anything.
+- **Fixed: the same check showed the blocker's last contact as `(: )`** instead of the time.
+- **Fixed: switching AppSec off took a minute**, waiting for the listener it had just switched off.
+
 ## 10.61 — A menu in plain words, and a real install tested end to end
 
 - **`wasp-menu` starts with how the site is and what you want to do.** Four lights (site, backup, attackers, disk), then *Help someone sign in*, *Something is wrong*, *Is my site safe?* and five more. After a check it says what the answer means. `f` finds a tool by a word, `8` connects email, Wordfence, CrowdSec and backups with keys that never show, and `a` has every option the old menu had, with the same numbers. **It is in colour now**: it asked `tput`, which WASP does not install, so no VM had ever shown any.

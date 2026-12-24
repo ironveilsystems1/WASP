@@ -190,7 +190,7 @@ fi
 
 # ════════════════════════════════════════════════════════════════════════════
 # LYNIS — Security auditing for MSP compliance evidence
-# lynis is only in Alpine edge/testing, NOT in stable repos (3.21-3.25).
+# lynis is only in Alpine edge (community), NOT in stable repos (3.21-3.25).
 # Try stable first (may land in community someday), then edge/testing,
 # then direct GitHub install as a final fallback — so Lynis is never
 # silently absent even if Alpine packaging changes.
@@ -214,11 +214,14 @@ if [ -f "${PAYLOAD_DIR}/etc/lynis-custom.prf" ]; then
   ok "Lynis profile installed — exclusions documented in /etc/lynis/custom.prf"
 fi
 
-# Try 2: Alpine edge/testing (where it currently lives as of Alpine 3.24)
-if [ "$LYNIS_OK" = "0" ]; then
-  apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/edge/testing \
-    lynis >/dev/null 2>&1 && LYNIS_OK=1
-fi
+# Try 2: Alpine edge. It moved from testing to community, and every new VM went
+# without it until 10.62.
+for _r in community testing; do
+  if [ "$LYNIS_OK" = "0" ]; then
+    apk add --no-cache --repository "https://dl-cdn.alpinelinux.org/alpine/edge/${_r}" \
+      lynis >/dev/null 2>&1 && LYNIS_OK=1
+  fi
+done
 
 # There was a third try here: a GitHub tarball, taken with no checksum, unpacked
 # into /usr/local/lib and run weekly as root. Going without Lynis for a while
@@ -229,10 +232,9 @@ if [ "$LYNIS_OK" = "1" ]; then
 cat "${PAYLOAD_DIR}/cron/lynis-audit.cron" >> /etc/crontabs/root
   ok "Lynis: weekly audit Sat 05:00 | manual: wp-hardening.sh lynis"
   ok "  Score: grep hardening_index /var/log/lynis-report.dat"
-  ok "  Score: grep hardening_index /var/log/lynis-report.dat"
 else
   warn "Lynis could not be installed — all install methods failed"
-  warn "  Manual install: apk add --repository https://dl-cdn.alpinelinux.org/alpine/edge/testing lynis"
+  warn "  Manual install: apk add --repository https://dl-cdn.alpinelinux.org/alpine/edge/community lynis"
 fi
 
 # ════════════════════════════════════════════════════════════════════════════

@@ -136,6 +136,15 @@ def main():
             os.chmod(os.path.join(bindir, "wp-plugins.sh"), 0o755)
             scr = drive(shell, menu, env, ["1", "2", "", "b", "q"])
             ok("What this means" in scr and "as it should be" in scr, "a check is followed by what its answer means", scr)
+            # 10.62: the CrowdSec check listed a problem and exited 0; the menu said all was well.
+            hard = os.path.join(bindir, "wp-hardening.sh"); topo = os.path.join(t, "topology")
+            for rc, mode, want in ((1, "local", "may be getting through"), (0, "local", "banned and really blocked"), (0, "upstream", "which does the blocking")):
+                with open(hard, "w") as f: f.write(f"#!/bin/sh\nexit {rc}\n")
+                os.chmod(hard, 0o755)
+                with open(topo, "w") as f: f.write(f"enforcement={mode}\n")
+                scr = drive(shell, menu, dict(env, WASP_CS_TOPOLOGY=topo), ["6", "3", "", "b", "q"])
+                ok(want in " ".join(scr.split()), f"CrowdSec check, exit {rc}, blocking {mode}: says so", scr)
+            os.unlink(hard)
             scr = drive(shell, menu, env, ["f", "certificate", "1", "", "b", "", "q"])
             ok("HTTPS certificate" in scr and "wp-hardening.sh is not installed" in scr, "Find opens the option it lists", scr)
             scr = drive(shell, menu, env, ["8", "3", "s3cret-token", "", "", "b", "q"])
