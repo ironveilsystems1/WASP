@@ -811,17 +811,35 @@ _upd_for() {  # kind slug
   awk -F, -v k="$1" -v s="$2" '$1 == k && $2 == s { print $3; exit }' "$VULN_CACHE/.upd.$$"
 }
 
+# The feeds are read once, for every installed slug together (10.63). They were
+# parsed again for each plugin: the scanner feed is over 90 MB, so a site with
+# thirty plugins took minutes, and a parse that failed (memory) read as "no
+# known flaw". A record both feeds hold is taken from the later one.
+_wf_index() {  # inventory on stdin -> $VULN_CACHE/.wf.$$ : slug, then the range fields
+  _want=$(awk -F, '($1 == "plugin" || $1 == "theme") && $2 ~ /^[A-Za-z0-9._-]+$/ {print $2}' | sort -u | jq -R . | jq -sc 'map({(.): 1}) | add // {}') || return 1
+  _rev=""; for _f in $_feeds; do _rev="$_f $_rev"; done
+  : > "$VULN_CACHE/.wfr.$$"; _fn=0
+  for _f in $_rev; do
+    _fn=$((_fn + 1))
+    jq -r --argjson want "$_want" --arg n "$_fn" '
+      to_entries[] | .key as $id | .value as $v
+      | ($v.software // [])[] | select(.slug != null and $want[.slug] == 1) | .slug as $s
+      | (.affected_versions // {}) | to_entries[] | .value as $r
+      | [ $n, $id, $s,
+          ($r.from_version // "*"), ($r.from_inclusive|tostring),
+          ($r.to_version // "*"),   ($r.to_inclusive|tostring),
+          ($v.title // "untitled"), ($v.cve // ""),
+          (($v.cvss.score // "") | tostring) ]
+      | map(tostring | gsub("[[:cntrl:]]"; " ")) | join("\u001f")
+    ' "$_f" >> "$VULN_CACHE/.wfr.$$" 2>/dev/null || { rm -f "$VULN_CACHE/.wfr.$$"; return 1; }
+  done
+  awk -F "$_VD" -v OFS="$_VD" '!($2 in by) {by[$2] = $1} by[$2] == $1 {print $3, $4, $5, $6, $7, $8, $9, $10}' \
+    "$VULN_CACHE/.wfr.$$" > "$VULN_CACHE/.wf.$$" || return 1
+  rm -f "$VULN_CACHE/.wfr.$$"
+}
+
 _wf_match() {  # kind slug version
-  _ranges=$(cat $_feeds | jq -s 'add' 2>/dev/null | jq -r --arg s "$2" '
-    to_entries[] | .value as $v
-    | ($v.software // [])[] | select(.slug == $s)
-    | (.affected_versions // {}) | to_entries[] | .value as $r
-    | [ ($r.from_version // "*"), ($r.from_inclusive|tostring),
-        ($r.to_version // "*"),   ($r.to_inclusive|tostring),
-        ($v.title // "untitled"), ($v.cve // ""),
-        (($v.cvss.score // "") | tostring) ]
-    | map(tostring | gsub("[[:cntrl:]]"; " ")) | join("\u001f")
-  ' 2>/dev/null)
+  _ranges=$(awk -F "$_VD" -v s="$2" '$1 == s {print substr($0, length(s) + 2)}' "$VULN_CACHE/.wf.$$" 2>/dev/null)
   [ -n "$_ranges" ] || return 0
   _xup=$(_upd_for "$1" "$2")
 
@@ -875,7 +893,7 @@ vuln_scan() {
   rm -f "$VULN_CACHE/.incomplete.$$" "$VULN_CACHE/.seen.$$" "$VULN_CACHE/.hits.$$" \
         "$VULN_CACHE/.wpv-failed.$$" "$VULN_CACHE/.wpv-unknown.$$" "$VULN_CACHE/.wpv-stop.$$" \
         "$VULN_CACHE/.wpv-fetched.$$" "$VULN_CACHE/.wpv-deferred.$$" "$VULN_CACHE/.wpv-stale.$$" \
-        "$VULN_CACHE/.wpv-old.$$" "$VULN_CACHE/.upd.$$" "$VULN_CACHE/.fixable.$$" "$VULN_CACHE/.kev.$$"
+        "$VULN_CACHE/.wpv-old.$$" "$VULN_CACHE/.wf.$$" "$VULN_CACHE/.wfr.$$" "$VULN_CACHE/.upd.$$" "$VULN_CACHE/.fixable.$$" "$VULN_CACHE/.kev.$$"
 
   _wf_ok=1
   _wf_refresh || _wf_ok=0
@@ -928,6 +946,11 @@ $(_wp theme list --fields=name,version,status --format=csv 2>/dev/null \
     } | tr -d '\r' > "$VULN_CACHE/.upd.$$" || true
   fi
 
+  if [ -n "$_feeds" ]; then
+    : > "$VULN_CACHE/.wf.$$"
+    printf '%s\n' "$_inv" | _wf_index \
+      || _incomplete "the Wordfence data could not be read, so nothing was checked against it"
+  fi
   if [ -n "$_src_list" ]; then
     printf '%s\n' "$_inv" | while IFS=, read -r _kind _slug _ver; do
       [ -n "$_slug" ] || continue
@@ -1045,7 +1068,7 @@ $(_wp theme list --fields=name,version,status --format=csv 2>/dev/null \
   rm -f "$VULN_CACHE/.incomplete.$$" "$VULN_CACHE/.seen.$$" "$VULN_CACHE/.hits.$$" \
         "$VULN_CACHE/.wpv-failed.$$" "$VULN_CACHE/.wpv-unknown.$$" "$VULN_CACHE/.wpv-stop.$$" \
         "$VULN_CACHE/.wpv-fetched.$$" "$VULN_CACHE/.wpv-deferred.$$" "$VULN_CACHE/.wpv-stale.$$" \
-        "$VULN_CACHE/.wpv-old.$$" "$VULN_CACHE/.upd.$$" "$VULN_CACHE/.fixable.$$" "$VULN_CACHE/.kev.$$"
+        "$VULN_CACHE/.wpv-old.$$" "$VULN_CACHE/.wf.$$" "$VULN_CACHE/.wfr.$$" "$VULN_CACHE/.upd.$$" "$VULN_CACHE/.fixable.$$" "$VULN_CACHE/.kev.$$"
 
   # Licensing obligation of the Wordfence feed, not decoration: MITRE
   # copyright claims must be displayed for MITRE records shown to end users.

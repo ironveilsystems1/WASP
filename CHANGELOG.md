@@ -6,6 +6,14 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.63 — Tested with real accounts
+
+10.62 was installed with a real mail relay, Wordfence and CrowdSec accounts, MaxMind, and an encrypted Cloudflare R2 backup.
+
+- **Fixed: the Wordfence check took about 12 seconds for every plugin.** The feed is now over 90 MB and was read again for each one, so a new site took two and a half minutes and one with thirty plugins would have taken far longer. It is read once for all of them: 144 seconds became 21 on the test VM, with the same findings. **A feed that could not be read used to count as "no known flaw"**; the scan now says it is incomplete.
+- **Fixed: `wasp-offsite-backup.sh remote-restore-drill` failed with "Access denied"** on a good backup. It started restoring before its temporary database had set its password, because `mariadb-admin ping` answers even when it is refused. The backups were never at fault.
+- **The installer tries the storage key when you type it.** A key that had been deleted at Cloudflare was accepted without a word, and would have shown up only when the first backup failed. Works with Cloudflare R2, Backblaze B2, Wasabi and AWS.
+
 ## 10.62 — What the second test install found
 
 10.61 was installed from GitHub on a new VM without country filtering, and a 10.60 VM was upgraded to it. Everything 10.61 set out to fix held. Four smaller things came out of it:

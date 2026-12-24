@@ -179,12 +179,12 @@ fi
 # that is silently wrong is worse than one that carries less information.
 #
 # If a build stamp is wanted again later, generate it rather than typing it.
-WASP_RELEASE="10.62"
-WASP_VERSION="10.62"
+WASP_RELEASE="10.63"
+WASP_VERSION="10.63"
 # One line, this release only (10.45): validate-wordpress.sh prints it under
 # its header, and it used to carry every release back to 10.12. CHANGELOG.md
 # holds the history.
-WASP_VERSION_NOTE="10.62: Lynis installs again, and the CrowdSec check no longer says all is well under a problem it lists"
+WASP_VERSION_NOTE="10.63: the Wordfence check reads its feed once, the off-site restore drill works, and a storage key is tried when typed"
 
 # Persist a durable record that this install skipped signature verification.
 # validate-wordpress.sh and wasp-testreport.sh surface it, so an unverified

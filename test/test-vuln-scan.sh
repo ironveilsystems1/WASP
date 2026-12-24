@@ -141,6 +141,10 @@ _reset; _conf 'WORDFENCE_API_KEY=t' 'WPVULNERABILITY=0'; printf 'not json' > "$T
 o=$(_scan); rc=$?
 [ "$rc" = 3 ] && _p "an unreadable feed is incomplete" || _f "bad feed" "exit $rc: $o"
 
+# 10.63: the feed was parsed again for every plugin (90 MB, 12 s each).
+grep -q '_wf_index' "$REPO/payload/bin/wp-plugins.sh" && [ "$(sed -n '/^_wf_match()/,/^}/p' "$REPO/payload/bin/wp-plugins.sh" | grep -c 'jq')" = 0 ] \
+  && _p "the feed is read once, not once per plugin" || _f "feed read per plugin" ""
+
 _reset; _conf 'WORDFENCE_API_KEY=t' 'WPVULNERABILITY=0'; wf '{}'
 o=$(_scan); rc=$?
 [ "$rc" = 0 ] && _p "a working source exits 0" || _f "clean" "exit $rc: $o"

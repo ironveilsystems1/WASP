@@ -62,6 +62,17 @@ for SH in sh "${BUSYBOX:+$BUSYBOX sh}"; do [ -n "$SH" ] || continue
   : > "$R/etc/runlevels/default/cs-firewall-bouncer"; WASP_ROOT="$R" $SH "$REPO/payload/upgrade/hooks/10.61.sh" >/dev/null; WASP_ROOT="$R" $SH "$REPO/payload/upgrade/hooks/10.61.sh" >/dev/null
   ok "$([ "$x" = mine=1 ] && grep -q '^mine=1' "$R/etc/conf.d/cs-firewall-bouncer" && [ "$(grep -c supervise-daemon "$R/etc/conf.d/cs-firewall-bouncer")" = 1 ] && echo 1)" "$(basename "${SH%% *}"): the upgrade does it once, keeps what was there, and leaves a VM that reports upstream alone"
 done
+# 10.63: the storage key is tried when it is typed. A curl that knows one key:
+mkdir -p "$T/cb"; cat > "$T/cb/curl" <<'C'
+#!/bin/sh
+echo "$*" >> "$CB/args"; k=$(cat)
+case "$k|$*" in *'"good:se\"cret/+="'*"aws:amz:$WANT:s3"*'/bkt?list-type=2'*) printf 200 ;; *) printf 401 ;; esac
+C
+chmod +x "$T/cb/curl"; fnS=$(sed -n '/^_s3_try()/,/^}/p' "$REPO/lib/01-interactive-setup.sh")
+S3() { CB="$T/cb" WANT="$4" PATH="$T/cb:$PATH" S3_KEY=$1 S3_SECRET=$2 S3_BUCKET=bkt S3_ENDPOINT=$3 S3_REGION=$5 bash -euc "$fnS; _s3_try"; }
+a="$(S3 good 'se"cret/+=' https://x.r2.cloudflarestorage.com auto auto) $(S3 dead x https://x.r2.cloudflarestorage.com auto auto) $(S3 good 'se"cret/+=' https://s3.us-west-004.backblazeb2.com us-west-004 '') $(S3 good 'se"cret/+=' '' eu-west-2 eu-west-2) $(S3 good 'se"cret/+=' https://minio.example.com x '')"
+ok "$([ "$a" = '200 401 200 200 000' ] && ! grep -q 'cret' "$T/cb/args" && echo 1)" "a storage key is tried at once, for R2, B2 and AWS, and its secret is never an argument" "$a"
+ok "$(sed -n '/^  remote-restore-drill)/,/Restoring the decrypted dump/p' "$REPO/payload/bin/wasp-offsite-backup.sh" | grep -v '^ *#' | { ! grep -q 'mariadb-admin'; } && grep -q "mariadb -h 127.0.0.1 -u root -p.*SELECT 1" "$REPO/payload/bin/wasp-offsite-backup.sh" && echo 1)" "the off-site restore drill waits for a database that accepts its password"
 # 10.62: Lynis left edge/testing for edge/community. An apk that knows it only there:
 mkdir -p "$T/lb" "$T/lv/etc/crontabs"; printf '#!/bin/sh\ncase "$*" in *edge/community*lynis*) printf "#!/bin/sh\\necho 3.1.7\\n" > "%s/lynis"; chmod +x "%s/lynis" ;; *) exit 1 ;; esac\n' "$T/lb" "$T/lb" > "$T/lb/apk"; chmod +x "$T/lb/apk"
 fnL=$(sed -n '/^LYNIS_OK=0/,/^cat .*lynis-audit.cron/p' "$REPO/payload/stages/10-security-tooling-and-validation.sh" | sed 's#/etc/crontabs/root#$CT#; s#/etc/lynis#$T/lv/etc/lynis#g')

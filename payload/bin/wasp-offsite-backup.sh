@@ -1411,66 +1411,21 @@ case "${1:-status}" in
         "$_dbimg" >/dev/null 2>&1; then
       _bad "Could not start the throwaway database"; exit 1
     fi
-    # wait for readiness
-    _rdy=0; _n=0; while [ "$_n" -lt 30 ]; do
-      podman exec -e MYSQL_PWD="$_rpw" "$_cont" \
-        mariadb-admin ping --silent -uroot >/dev/null 2>&1 && { _rdy=1; break; }
+    # Ready means it answers a query with THIS password, over TCP. `mariadb-admin
+    # ping` succeeds even when it is refused, and while the image is still
+    # setting up it runs a first server without the password, on the socket
+    # only. The restore then started too early and failed with "Access denied"
+    # (blamed on the password, twice, and on the dump, before 10.63).
+    _rdy=0; _n=0; while [ "$_n" -lt 45 ]; do
+      podman exec "$_cont" mariadb -h 127.0.0.1 -u root -p"$_rpw" -e 'SELECT 1' >/dev/null 2>&1 && { _rdy=1; break; }
       sleep 2; _n=$((_n+1)); done
-    [ "$_rdy" = 1 ] || { _bad "Throwaway database did not become ready"; podman rm -f "$_cont" >/dev/null 2>&1; exit 1; }
-
-    # Credentials via a defaults file INSIDE the container, not MYSQL_PWD.
-    #
-    # On a real drill the readiness ping passed and the restore then failed with
-    # ERROR 1045 using the same MYSQL_PWD. The two commands resolve credentials
-    # differently -- mariadb-admin over the socket can satisfy unix_socket auth
-    # while the client falls back to password auth -- and chasing which is which
-    # is not worth it when the documented, unambiguous mechanism exists.
-    #
-    # A defaults file is read by every MariaDB client identically, keeps the
-    # password out of argv AND out of the environment, and is deleted with the
-    # throwaway container seconds later.
+    [ "$_rdy" = 1 ] || { _bad "Throwaway database did not become ready"; podman rm -f "$_cont" >/dev/null 2>&1; podman network rm "$_net" >/dev/null 2>&1; exit 1; }
     podman exec "$_cont" sh -c \
       'umask 077; printf "[client]\npassword=%s\n" "$1" > /tmp/.drill.cnf' _ "$_rpw" 2>/dev/null
 
+    # The password is random and the container, unreachable from anywhere, is
+    # destroyed seconds later: seeing it in argv in there costs nothing.
     _note "Restoring the decrypted dump…"
-    # Password via MYSQL_PWD in the environment, not -p on the command line.
-    # On a real drill the readiness ping succeeded and the restore then failed
-    # with ERROR 1045, using identical nested quoting -- the difference being
-    # that the restore pipes a dump on stdin. Passing the credential as an
-    # environment variable removes the quoting from the equation entirely and
-    # keeps it out of argv inside the container as a bonus.
-    # STRIP THE mysql SCHEMA before restoring.
-    #
-    # The backup is `mariadb-dump --all-databases`, which includes the `mysql`
-    # database -- and restoring that into the throwaway container overwrites
-    # its own credential tables with the SOURCE system's. Partway through the
-    # restore the connection's password stops being valid and every remaining
-    # statement fails with:
-    #     ERROR 1045 (28000): Access denied for user 'root'@'localhost'
-    #                         (using password: YES)
-    # "using password: YES" is the tell: a password WAS sent and rejected, by a
-    # server whose credentials the restore had just replaced.
-    #
-    # This cost three attempts, each blamed on how the password was passed --
-    # MYSQL_PWD, then a defaults file -- when the credential was correct every
-    # time and the restore was invalidating it mid-stream.
-    #
-    # The system schemas are not what a drill is proving. Skip them and restore
-    # the site's data, which is the thing that has to come back.
-    # USE THE FORM THAT DEMONSTRABLY WORKS.
-    #
-    # wasp-selftest.sh restores the identical dump into an identical throwaway
-    # container with `-p"$pw"` inline, and it PASSES -- the same run that fails
-    # here reports "[PASS] Archive restored without error". Two theories were
-    # tried instead and both were wrong: MYSQL_PWD, then a defaults file, and
-    # then filtering the mysql schema on the assumption the restore was
-    # invalidating its own credentials. The local path does none of that and
-    # succeeds, which disproves all three.
-    #
-    # So this now matches the working code rather than improving on it. The
-    # password is random, the container is unreachable from the host network,
-    # and it is destroyed seconds later -- argv exposure inside it is a smaller
-    # risk than a restore drill that has never once completed.
     if gzip -dc "$_plain" | podman exec -i "$_cont" \
          mariadb -u root -p"$_rpw" 2>"$_ERRF"; then
       _ok "Restore completed into the throwaway database"
@@ -1478,17 +1433,12 @@ case "${1:-status}" in
       _bad "Restore FAILED even though the object decrypted."
       _note "  mariadb said:"
       head -5 "$_ERRF" 2>/dev/null | sed 's/^/    /'
-      _note "  If this is an auth error, the dump may contain CREATE USER or"
-      _note "  GRANT statements from the source system. Inspect the decrypted"
-      _note "  file before assuming the backup itself is bad."
       podman rm -f "$_cont" >/dev/null 2>&1; podman network rm "$_net" >/dev/null 2>&1; exit 1
     fi
 
     # 5. Sanity-check content: a restore that loads an empty dump is not a pass.
     _tables=$(podman exec "$_cont" \
       mariadb --defaults-extra-file=/tmp/.drill.cnf -uroot -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema NOT IN ('mysql','performance_schema','information_schema','sys');" 2>/dev/null) || _tables=""
-    _unused=$(podman exec -e MYSQL_PWD="$_rpw" "$_cont" \
-      mariadb -uroot -N -e 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema="drill";' 2>/dev/null)
     if [ "${_tables:-0}" -gt 0 ]; then
       _ok "Restored database contains ${_tables} table(s)"
     else

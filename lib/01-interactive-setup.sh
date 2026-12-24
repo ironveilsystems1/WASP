@@ -824,6 +824,20 @@ _v15_valid_cidr() {
   esac
 }
 # Prompt for a CIDR-or-blank value, re-asking until valid.
+# One listing with the key, signed by curl. The secret goes in on stdin, never in
+# the argument list. Prints the HTTP code; 000 where it cannot tell.
+_s3_try() {
+  local _rg="${S3_REGION:-}" _ep="${S3_ENDPOINT:-}" _k _s
+  if [[ -z "$_ep" ]]; then _ep="https://s3.${_rg}.amazonaws.com"; fi
+  # B2 and Wasabi carry the region in the address: s3.<region>.<provider>
+  if [[ -z "$_rg" ]]; then _rg=$(printf '%s' "$_ep" | sed -n 's#^https://s3\.\([a-z0-9-]*\)\..*#\1#p'); fi
+  if [[ -z "$_rg" ]]; then printf '000'; return 0; fi
+  _k=$(printf '%s' "$S3_KEY" | sed 's/[\\"]/\\&/g'); _s=$(printf '%s' "$S3_SECRET" | sed 's/[\\"]/\\&/g')
+  printf 'user = "%s:%s"\n' "$_k" "$_s" \
+    | curl -K - -s -o /dev/null -m 20 -w '%{http_code}' --aws-sigv4 "aws:amz:${_rg}:s3" \
+        "${_ep}/${S3_BUCKET}?list-type=2&max-keys=1" 2>/dev/null || true
+}
+
 _ask_cidr() {  # $1 prompt text ; echoes validated COMMA-separated list (may be empty)
   # Takes a LIST now, not a single value.
   #
@@ -2266,9 +2280,22 @@ case "${_OFF}" in
       echo -e "  ${YW}  granting s3:PutObject and s3:ListBucket but denying${CL}"
       echo -e "  ${YW}  s3:DeleteObject. That is what stops an attacker with root on${CL}"
       echo -e "  ${YW}  this VM deleting the backups as well as encrypting the site.${CL}"
-      read -rp "  Access key ID : " S3_KEY
-      read -rsp "  Secret access key : " S3_SECRET; echo
-      read -rp "  Bucket name : " S3_BUCKET
+      while :; do
+        read -rp "  Access key ID : " S3_KEY
+        read -rsp "  Secret access key : " S3_SECRET; echo
+        read -rp "  Bucket name : " S3_BUCKET
+        [[ -n "$S3_KEY" && -n "$S3_SECRET" && -n "$S3_BUCKET" ]] || break
+        # Tried here, while it can still be corrected (10.63). A deleted key was
+        # accepted without a word, and showed only when the first backup failed.
+        case "$(_s3_try)" in
+          200) msg_ok "The key opens ${S3_BUCKET}"; break ;;
+          401|403) msg_warn "  The provider refuses this key for ${S3_BUCKET}: deleted, expired, mistyped, not allowed to list this bucket, or no such bucket." ;;
+          404) msg_warn "  There is no bucket called ${S3_BUCKET} there." ;;
+          *) msg_info "  Could not try the key from here. After the install: wasp-offsite-backup.sh test"; break ;;
+        esac
+        read -rp "  Enter them again? [Y/n] (n = keep these) : " _s3r
+        case "$_s3r" in n|N|no|NO) break ;; esac
+      done
       read -rp "  Path inside the bucket [wasp/$(hostname -s 2>/dev/null || echo vm)] : " _S3PATH
       _S3PATH="${_S3PATH:-wasp/$(hostname -s 2>/dev/null || echo vm)}"
       OFFSITE_DEST="wasp-s3:${S3_BUCKET}/${_S3PATH}"
