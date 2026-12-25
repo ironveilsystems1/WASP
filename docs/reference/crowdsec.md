@@ -64,6 +64,10 @@ It is **off by default** and offered at install (or later with `wasp-appsec.sh o
 
 The **OWASP Core Rule Set is not loaded**, in band or out of band. The configuration is `payload/crowdsec/appsec/wasp-appsec-light.yaml`.
 
+> **Measured on 10.64:** 53 to 68 MB for the CrowdSec container on six live sites just after
+> switching AppSec on, about 4 ms more a page, and no fewer pages a second at 20 visitors at once
+> ([Measurements](../MEASUREMENTS.md#many-visitors-at-once)).
+>
 > **Memory: read this before switching it on.** CrowdSec 1.8.x has an **open report of AppSec memory growing without bound under load**: [crowdsecurity/crowdsec#4797](https://github.com/crowdsecurity/crowdsec/issues/4797). The cause is the coraza transformation cache. The reporter saw ~2.5 GB with the CRS out of band; the fix is milestoned for 1.8.3. The light ruleset runs far fewer transformations, but the same code is in the path. So:
 >
 > - **The cap.** The CrowdSec container stays capped at **512 MB**, as it always has been.

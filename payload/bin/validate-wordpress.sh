@@ -794,13 +794,25 @@ fi
 # serving a version with a known login-page CVE. Read the files, not the tag.
 _wpver=$(podman exec wordpress sh -c 'sed -n "s/^[[:space:]]*\\\$wp_version[[:space:]]*=[[:space:]]*[\x27\"]\\([^\x27\"]*\\)[\x27\"].*/\\1/p" /var/www/html/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null)
 _wptag=$(sed -n 's/^WP_TAG=//p' /etc/wp-install/pinned.env 2>/dev/null | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//' | head -1)
+# The version the image carries, from the image's own copy (10.65). A tag names
+# a release line ("7.1-php8.4-apache" holds 7.1.5), so comparing core with the
+# tag's text called an up-to-date site outdated.
+_wpimg=$(podman exec wordpress sh -c 'sed -n "s/^[[:space:]]*\\\$wp_version[[:space:]]*=[[:space:]]*[\x27\"]\\([^\x27\"]*\\)[\x27\"].*/\\1/p" /usr/src/wordpress/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null)
+case "$_wpimg" in [0-9]*) : ;; *) _wpimg="" ;; esac
 if [ -n "$_wpver" ] && [ -n "$_wptag" ]; then
-  case "$_wptag" in
-    "${_wpver}"*) pass "WordPress core ${_wpver} matches the pinned image" ;;
-    *) fail "WordPress core files (${_wpver}) do not match the pinned image (${_wptag})" \
+  _wpold=1
+  if [ -n "$_wpimg" ]; then
+    # Core as new as the image or newer (WordPress applies minor updates itself).
+    [ "$(printf '%s\n%s\n' "$_wpver" "$_wpimg" | sort -V | head -1)" = "$_wpimg" ] && _wpold=0
+  else
+    _wpline=${_wptag%%-*}
+    case "$_wpver" in "$_wpline"|"$_wpline".*) _wpold=0 ;; esac
+  fi
+  if [ "$_wpold" = 0 ]; then pass "WordPress core ${_wpver} matches the pinned image"
+  else fail "WordPress core files (${_wpver}) are older than the pinned image (${_wptag}${_wpimg:+, WordPress ${_wpimg}})" \
             "The image was updated but core was not, so the site is serving the OLDER version. Any CVE fixed in the newer release is still exploitable here." \
-            "update.sh wp ${_wptag}" ;;
-  esac
+            "update.sh wp ${_wptag}"
+  fi
 elif [ -n "$_wpver" ]; then
   info "WordPress core ${_wpver} (no pinned tag recorded to compare against)"
 fi

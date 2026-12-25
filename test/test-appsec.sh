@@ -246,6 +246,34 @@ printf 'enabled = 0\n' > "$T/as/secrets/appsec.ini"; printf '470MiB / 512MiB\n' 
 _as watchdog >/dev/null
 ! grep -q restart "$T/podman.log" && _p "with AppSec off the watchdog does nothing" || _f "watchdog while off" ""
 
+# Adding the mounts to an older VM recreates the container (10.65). rc-service
+# here behaves as OpenRC does: stopping fails when the container is gone, a
+# failed stop ends a restart, and `start` does nothing for a started service.
+mkdir -p "$T/rc"; echo started > "$T/rc/svc"; : > "$T/rc/ctr"
+cat > "$T/rc/podman" <<STUB
+#!/bin/sh
+case "\$1" in
+  rm) rm -f "$T/rc/ctr" ;;
+  container|inspect) [ -e "$T/rc/ctr" ] ;;
+esac
+STUB
+cat > "$T/rc/rc-service" <<STUB
+#!/bin/sh
+S=\$(cat "$T/rc/svc")
+_stop() { [ "\$S" = stopped ] && return 0; [ -e "$T/rc/ctr" ] || return 1; echo stopped > "$T/rc/svc"; S=stopped; }
+_start() { [ "\$S" = started ] && return 0; : > "$T/rc/ctr"; echo started > "$T/rc/svc"; }
+case "\$2" in stop) _stop ;; start) _start ;; zap) echo stopped > "$T/rc/svc" ;; restart) _stop && _start ;; esac
+STUB
+printf '#!/bin/sh\nexit 0\n' > "$T/rc/sleep"; chmod +x "$T/rc/podman" "$T/rc/rc-service" "$T/rc/sleep"
+{ sed -n '/^_wp_mounts_present()/p;/^_wp_mounts_ensure()/,/^}/p' "$REPO/payload/bin/wasp-appsec.sh"
+  printf '_note() { :; }; _bad() { echo "$1"; }\nRUN_EXTRA="%s"; MOUNTS="-v zz-wasp-appsec.ini"\n_wp_mounts_ensure\n' "$T/rc/extra.env"; } > "$T/rc/t.sh"
+for _s in started stopped; do
+  printf "WP_EXTRA_VOLS='-v /a:/b:ro'\n" > "$T/rc/extra.env"; echo "$_s" > "$T/rc/svc"; : > "$T/rc/ctr"
+  _o=$(PATH="$T/rc:$PATH" ${WASP_TEST_SH:-sh} "$T/rc/t.sh" 2>&1); _rc=$?
+  { [ "$_rc" = 0 ] && [ -e "$T/rc/ctr" ]; } && _p "adding the mounts brings WordPress back (service was ${_s})" \
+    || _f "WordPress stayed down after adding the mounts (service was ${_s})" "rc=$_rc $_o"
+done
+
 # The listener refuses the key: `on` must roll back and leave no AppSec files.
 rm -f "$T/as/secrets/appsec.ini"; : > "$T/fw.log"
 _o=$(_as on --yes); _rc=$?

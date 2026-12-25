@@ -134,10 +134,19 @@ _wp_mounts_ensure() {
     printf "WP_EXTRA_VOLS='%s'\n" "$_q" >> "$RUN_EXTRA"
   fi
   _note "Recreating the WordPress container with the forwarder mounts (a few seconds of downtime)…"
+  # Stopped through the service BEFORE the container is removed (10.65). It was
+  # removed first and the service "restarted": stopping a container that is gone
+  # fails, so OpenRC gave up on the restart, and `start` answered "already
+  # started". A live site was down until someone reset the service by hand.
+  rc-service wp-container stop >/dev/null 2>&1
   podman rm -f --depend wordpress >/dev/null 2>&1
-  rc-service wp-container restart >/dev/null 2>&1 || rc-service wp-container start >/dev/null 2>&1
+  rc-service wp-container start >/dev/null 2>&1
+  if ! podman container exists wordpress 2>/dev/null; then
+    rc-service wp-container zap >/dev/null 2>&1
+    rc-service wp-container start >/dev/null 2>&1
+  fi
   sleep 3
-  podman inspect wordpress >/dev/null 2>&1 || { _bad "WordPress did not come back — rc-service wp-container start"; return 1; }
+  podman container exists wordpress 2>/dev/null || { _bad "WordPress did not come back: doas rc-service wp-container zap; doas rc-service wp-container start"; return 1; }
 }
 
 _install_php_files() {

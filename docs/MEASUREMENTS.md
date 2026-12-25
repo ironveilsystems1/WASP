@@ -65,3 +65,53 @@ rules are Arnim Rupp's, from [signature-base](https://github.com/Neo23x0/signatu
   Apache. They show how a page grows with the site, not what a visitor will see.
 - Taken on a shared test machine, not a WASP VM. Compare two releases on one
   machine, or two machines on one release.
+
+## On live sites
+
+Six production sites on WASP 10.64, 2026-12-24. Each VM has 2 vCPU and 4 GB, on one
+Proxmox host. The full malware scans, and the vulnerability scans after them, ran on
+all six VMs at once.
+
+| Site | Files | PHP files | Size (MB) | Plugins | Upgrade (s) | Quick malware scan (s) | Full malware scan (s) | Vulnerability scan (s) | Page before AppSec (ms) | Page after (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A | 8,947 | 4,300 | 4,600 | 5 | 22 | 15 | 47 | 36 | 157 | 165 |
+| B | 12,512 | 6,658 | 293 | 9 | 21 | 19 | 26 | 37 | 388 | 355 |
+| C | 14,545 | 7,927 | 449 | 12 | 14 | 25 | 37 | 38 | 372 | 233 |
+| D | 16,185 | 5,262 | 431 | 4 | 12 | 24 | 28 | 35 | 206 | 187 |
+| E | 16,189 | 9,334 | 343 | 9 | 21 | 24 | 31 | 42 | 298 | 315 |
+| F | 16,455 | 9,121 | 600 | 15 | 22 | 29 | 41 | 50 | 688 | 531 |
+
+- **Page times** are the median of 25 uncached front pages asked for on the VM itself. The
+  sites were live, so they vary from run to run by more than AppSec costs: four of the six
+  were faster after it was on. Read them as "no slowdown to be seen", not as a gain.
+- **AppSec:** the CrowdSec container used 53 to 68 MB just after it was switched on (its limit is 512 MB).
+- **Wazuh agent:** 23 to 30 MB just after connecting. With both, each VM still had about 2.9 to 3.1 GB
+  of its 4 GB available, so no VM needed more memory.
+- **What the full scan reported and the quick one did not** was, on five sites, code inside
+  well-known plugins and themes that fetches files or creates users. Every flagged plugin file
+  that WordPress.org publishes checksums for matched them; the rest were read. All harmless. On site A it was 16 old
+  backup archives in the uploads folder, made before the site was cleaned, with the old
+  infection still inside. They were not downloadable. The quick scan does not search
+  file contents for signatures. With them in quarantine that site went from 33 CRITICAL to none.
+- **Restoring each site's newest backup** into a throwaway database (`wasp-selftest.sh
+  restore-test`, which every site runs weekly) passed on all six: 19 to 80 tables, and as many
+  posts as the live site.
+
+## Many visitors at once
+
+A WASP VM as built (2 vCPU, 4 GB, on a Xeon E5-2680 v4; WordPress in its own container, PHP
+8.5.14, MariaDB 11.4.14, three plugins), 2026-12-24. `ab`, 300 uncached front pages at each step,
+asked for inside the VM: no reverse proxy, no TLS, no page cache.
+
+| At once | Pages a second | Median (ms) | 95th percentile (ms) | With AppSec: pages a second | Median (ms) | 95th percentile (ms) |
+|---|---|---|---|---|---|---|
+| 1 | 7.6 | 134 | 146 | 7.6 | 138 | 148 |
+| 5 | 30.6 | 154 | 270 | 30.3 | 158 | 241 |
+| 10 | 31.7 | 306 | 414 | 31.8 | 309 | 378 |
+| 20 | 30.1 | 634 | 914 | 29.5 | 662 | 856 |
+
+- None of the 2,400 requests failed, and 2.9 GB of memory was still available afterwards.
+- **About 30 pages a second is what this VM does without a page cache.** Past five at once,
+  more visitors do not get more pages, they wait longer.
+- **AppSec added about 4 ms a page** at up to five at once, and changed the pages a second by
+  2% or less.

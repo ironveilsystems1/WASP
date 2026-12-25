@@ -9,6 +9,12 @@ It was written for a Wazuh deployment with one agent per WordPress VM, running
 as a podman container that mounts the VM's log folder read-only. Nothing in
 WASP depends on a SIEM being there.
 
+A Wazuh server built for this, with the rules below and an installer for the agent, is
+[tiswazuh](https://github.com/ironveilsystems1/tiswazuh). It was run with six live sites on
+2026-12-24: each was connected in about 65 seconds, every test event arrived, and the agent used
+23 to 30 MB of memory. Its other agent, for NPMplus, reports what the proxy refuses before a
+VM sees it.
+
 ## The short version
 
 1. **Read `/home/wpuser/wp/logs/wasp-events.log` with `log_format json`.** It

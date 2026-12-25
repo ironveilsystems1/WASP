@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.64 (2026-12-24).*
+*As of 10.65 (2026-12-24).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -41,6 +41,7 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | 10.61 installed from GitHub, and 10.60 upgraded to it | 2026-12-24, VMs 951 and 950 on tispve. New VM, no country filter, a root password starting with `-`: all ten stages, every tool, all scheduled jobs, blocker supervised, Trivy database present, password not in the log. On it: backup, self-test, password rotation with a job holding the container, CrowdSec live ban, AppSec on, tested through the site, and off, temporary access granted and ended without a country filter, egress test, host scan. The upgrade: signature checked, two hand-edited tools refused until put back, blocker moved under supervision and restarted after a kill. The menu run on the VM, in colour |
 | Every outside account, entered in the installer (10.62) | 2026-12-24, VM 952 on tispve. Mail: test message, test alert and real alerts (two-factor installed and switched on) in the inbox. MaxMind, US only: an American address 200; German, Chinese and Russian ones 403; the LAN 200. CrowdSec enrolled in the console, CTI lookup answered, Wordfence feed fetched. Off-site: database encrypted with a post-quantum age key (1,960 characters), sent to R2, fetched back, decrypted and restored, 12 tables, 16 s (with 10.63's fix). The Wordfence check: 144 s with 10.62, 21 s with 10.63, same output. Full check 63 passed, 1 warning, 0 failed |
 | Two Wordfence tokens, and a Wazuh server (10.63) | 2026-12-24, VM 953 on tispve. Tokens typed in the installer: both feeds fetched in 4 s with no wait, the second by its own token; scan of both 38 s, 2.6 GB memory free. An old Contact Form 7 was found with its fixes. Wazuh 4.14.12, with outbound traffic restricted: agent connected through `siem-allow`; file changes, the vulnerable plugin, a refused wp-admin visit, a dropped connection and an event written 14 s after boot all arrived |
+| Six production sites upgraded, joined to Wazuh and given the request filter (10.64) | 2026-12-24, VMs on 10.26, 10.44 and 10.48. Upgrades took 12 to 22 s and none was rolled back; the public pages compared before and after were the same. Agents connected in about 65 s each and every test event arrived. AppSec refused its test request through each site. One site was down for four minutes while AppSec was switched on: the fault fixed in 10.65. Figures in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md) |
 
 ## Proven in automated tests, not yet on hardware
 
@@ -114,7 +115,11 @@ ticked once.
 | The proxy settings on a real NPM and NPMplus | `nginx-snippet` (10.59) is run in a real nginx laid out like each, not in the products themselves | Print and paste it on a live NPMplus, then the five checks it lists |
 | No outside security audit, and one person publishes | The IronVeil Systems team works on WASP; one of them signs and posts each release. If that person is away, nothing can be released | A second person who can sign, with a key of their own; a review by someone outside the team, with a scope (the import, the update candidate and the egress boundary first) |
 | VMs built without Squid | `validate-wordpress.sh` fails them from 10.58; the firewall rules that make it a boundary come from the installer | Rebuild and import. A way to add it to a running VM would need the rules made on the VM, and the site's own list first (`wasp-egress discovery` needs Squid) |
-| Speed figures from a real VM | 10.58 measured on a test machine, without Apache, Squid or Podman | Run a scan and an import of known size on a WASP VM and record them beside the others in `docs/MEASUREMENTS.md` |
+| An import timed on a real VM | 10.65 has scans, upgrades and load from real VMs in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md); the import times are still from a test machine, without Squid or Podman | Import a site of known size on a WASP VM and record it. Then the same load test through a reverse proxy, with TLS |
+| The weekly restore test keeps no history | It runs on every VM and emails when it fails, but its result is in `/tmp` and gone after a reboot, so an auditor cannot be shown last month's | Write each result to a dated record, as the vulnerability exceptions are |
+| Old backup archives in the uploads folder | On a live site, 16 archives from before a clean-up still held the infection. The scan called them "near-certain backdoor", which is not what an archive nobody can run is | Report them as archives: what is inside, whether they can be downloaded, and that they belong outside the site |
+| Plugin files that WordPress.org vouches for are still listed | The full scan of five live sites listed 2 to 24 HIGH findings; nearly all were plugin files that match WordPress.org's checksums | Compare a flagged plugin file with WordPress.org's checksums before listing it, as core files are with the image |
+| A `security.txt` | An outside check of six sites asks for one: it tells a researcher where to report a flaw | An option in the menu that publishes a contact address |
 
 ## Not planned
 

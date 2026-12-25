@@ -6,6 +6,15 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.65 — Six live sites
+
+Six production sites were upgraded to 10.64, connected to a Wazuh server and given AppSec, CrowdSec's request filter.
+
+- **Fixed: switching AppSec on could leave the site down.** On a VM installed before 10.13 it has to recreate the WordPress container. It removed the container and then restarted the service, which refuses to restart when there is nothing to stop. One site answered 502 for four minutes. The service is now stopped first, and reset if WordPress is still missing.
+- **Fixed: an up-to-date site was told its WordPress core was old.** The check compared the version with the image tag's text, and `7.1-php8.4-apache` never contains `7.1.5`. It reads the version from the image itself now. Core that really is older still fails.
+- **Fixed: WPForms' own guard file was reported as a backdoor.** It answers 404 and does nothing else. Only that exact content is let through.
+- [Measurements](docs/MEASUREMENTS.md#on-live-sites) from the six sites: upgrade, checks, malware and vulnerability scans, and what AppSec and the Wazuh agent cost.
+
 ## 10.64 — Found by connecting a SIEM
 
 A 10.63 VM was installed with two Wordfence tokens and connected to a Wazuh server.
