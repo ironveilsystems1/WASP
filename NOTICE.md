@@ -93,8 +93,9 @@ Maintained by WordPress core contributors.
 | File | Upstream | Author | Licence |
 |---|---|---|---|
 | `payload/malware/signature-base-php.yar` | https://github.com/Neo23x0/signature-base (`yara/gen_webshells.yar`, commit a64d708) | Arnim Rupp, https://github.com/ruppde | Detection Rule License 1.1, text in `payload/malware/signature-base-LICENSE.md` |
+| `payload/malware/nsa-webshell-extended.yar` | https://github.com/nsacyber/Mitigating-Web-Shells (`extended.webshell_detection.yara`, 2021-07-07) | U.S. National Security Agency | Work of the United States Government; CC0 1.0 elsewhere |
 
-The PHP rules only, as their author wrote them. Findings name the author, as the
+Arnim Rupp's are the PHP rules only, as their author wrote them. Findings name the author, as the
 licence asks. Everything else in `payload/malware/` is WASP's own.
 
 ---

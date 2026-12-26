@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # Full history: test-upgrade-from-old.sh takes 10.26, the oldest
           # release on a field VM, from this repository's own history.
@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install QEMU and the image builder's tools
         run: |
           sudo apt-get update -qq
@@ -104,7 +104,7 @@ jobs:
             git ca-certificates curl jq python3 openssl unzip busybox mariadb-server mariadb-client >/dev/null
           php -v | head -1
           php -m | tr '\n' ' '; echo
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # Every deprecation, warning and notice from every PHP script the tests
       # start, recorded to one file by test/php-error-recorder.php. It goes in
       # the image's own ini directory, so a process started with a cleared
@@ -280,7 +280,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install yara
         run: |
           sudo apt-get update -qq
@@ -301,7 +301,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install minisign
         run: |
           sudo apt-get update -qq

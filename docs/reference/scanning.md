@@ -75,6 +75,12 @@ The first compromised site imported with WASP carried a hex-obfuscated SEO-spam 
 
 **The obfuscation threshold is measured, not guessed.** Across WordPress core, WooCommerce, Yoast SEO, Elementor, Jetpack, PhpSpreadsheet, TCPDF, phpseclib and wp-cli (about 21,000 PHP files) the densest legitimate file — phpseclib's DES S-box table — is 14%. Only escapes next to another escape count: WordPress core's HTML5 entity table is a quarter isolated `\x00` separators, which is how real code writes a byte, while hiding a name means escaping every letter in a row. A stand-in built like the field-test injector measures 48%. YARA carries the same rule (`wpvm_escape_density`) for the weekly signature scan.
 
+**`wasp-known-good.sh`** (10.66) answers another question: is this the file its author published? It gives every PHP and JavaScript file one status. `verified` files are left out of HIGH and SUSPICIOUS signature results; a CRITICAL match still counts, because a release can itself be poisoned. `added` files that match a signature are raised one level. The broad NSA rules run on everything that is not `verified`, and on nothing WordPress.org gave no answer for. The lists are in `/var/lib/wp-malware-scan/known-good`, out of the WordPress container's reach.
+
+- WordPress.org is told the name and version of each plugin and theme, as WordPress's own update check does.
+- Its list sometimes leaves out files that are in its own zip. Before a file is called added, WASP looks in the zip.
+- A folder where most files differ is another product with the same name. That is one line, not hundreds.
+
 **`wasp-threats.sh`** is where those patterns live: read-only, usable on its own against any tree or dump, and the one copy the importer, the scanner and the clean-up all call.
 
 ```sh

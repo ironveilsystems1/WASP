@@ -24,7 +24,7 @@ regardless. **If Monday's report does not come, that is the alert.**
 |---|---|---|
 | The site answers | 5 minutes | `doas wasp-alerts.sh status` |
 | Administrators added behind WordPress's back | Hourly | `doas wp-forensics.sh admins` |
-| Planted files, changed WordPress files, the database | Daily | `doas wp-malware-scan.sh quick` |
+| Planted files, changed WordPress, plugin and theme files, the database | Daily | `doas wp-malware-scan.sh quick` |
 | Malware signatures | Weekly | `doas wp-malware-scan.sh yara` |
 | Known flaws in plugins, themes, WordPress and PHP | Daily | `doas wp-plugins.sh vulns` |
 | **Alpine, the kernel, Podman and the container images** | Daily | `doas wasp-host-scan.sh` |
@@ -81,11 +81,37 @@ it stays quiet until the file changes:
 doas wp-malware-scan.sh accept <file> "why it is fine"
 ```
 
-**How much does it catch?** We measure it. On malware found on real WordPress sites
-between 2023 and 2026, none of which the rules were written from, the signature scan
-finds about 7 in 10. It called none of 20,947 files from published plugins CRITICAL.
-The other checks do not depend on signatures: a program in the uploads folder, a
-changed WordPress file and an extra administrator are found whatever they contain.
+### Is this the file its author published?
+
+The scan compares every program file with the copy its author published. A file that was
+added or changed is found **whatever is in it**, so this catches what no signature knows.
+
+| What | Compared with |
+|---|---|
+| WordPress | The signed image this VM runs |
+| Plugins and themes from WordPress.org | WordPress.org's own list, or its zip |
+| Paid and custom ones | The vendor's zip, if you give it one. If not, the files as WASP first saw them |
+
+`doas wasp-known-good.sh status` shows which applies to each. For a paid plugin, download
+the zip of the version you run and do this once per version:
+
+```sh
+doas wasp-known-good.sh vendor plugins/<folder> <file.zip>
+```
+
+Without the zip, WASP can tell you that a file changed later, not that it was bad on the first day.
+
+| It says | It means |
+|---|---|
+| Not part of the published copy | A file the author never shipped. Some plugins write files for themselves; ask which. Otherwise it was planted |
+| Changed from the published copy | Somebody edited it. You? `accept` it. Not you? Reinstall the plugin |
+| Changed without a new version | The same, for a paid plugin. Reviewed it? `doas wasp-known-good.sh record plugins/<folder>` |
+| Not part of WordPress | Treat it as a break-in |
+| Files of older WordPress versions | Harmless leftovers of an update. `doas wasp-known-good.sh leftovers --remove` moves them away |
+
+**How much do the signatures catch?** We measure it. On malware found on real WordPress
+sites between 2023 and 2026, none of which the rules were written from, about 3 in 4.
+Among 20,947 files from published plugins they called none CRITICAL.
 [Method and figures](../MEASUREMENTS.md). A clean scan is good news, not proof.
 
 ## When a plugin has a known flaw

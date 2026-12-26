@@ -98,6 +98,8 @@ Each event is one line in the file; it is wrapped here to fit the page.
 | `malware.finding` | `critical`, `high` | `wp-malware-scan` | `file` (full path), `detail`, `scan`. At most 50 a scan. Not written for a scan of a staged import. |
 | `malware.scan` | worst found: `critical`, `high`, `low` (suspicious only), `info` | `wp-malware-scan` | `scan` (`full`, `quick`, `yara`…), `critical`, `high`, `suspicious`, `accepted` |
 | `malware.accept` | `medium` | `wp-malware-scan` | `file`, `sha256`, `by`, `reason`, `critical` (`1` if accepted over a CRITICAL finding) |
+| `malware.baseline` | `medium` | `wasp-known-good` | `component`, `version`, `by`. Somebody decided what a paid plugin or theme should look like: its vendor's zip, or its files as they are (10.66) |
+| `selftest.result` | `info`, `high` when anything failed | `wasp-selftest` | `command`, `passed`, `failed`. Weekly: the newest backup restored, and the update candidate kept away from live data (10.66) |
 | `malware.revoke` | `info` | `wp-malware-scan` | `file`, `by` |
 | `vuln.finding` | `critical`, `high` | `wp-plugins` | `component`, `version`, `cve`, `cvss`, `exploited` (`yes`/`no`), `kev_date`, `fix` (`none` when no fix exists). Only HIGH and CRITICAL findings, and every finding on CISA's exploited list, which is always `critical`. |
 | `vuln.scan` | `critical` (anything exploited), `medium` (anything vulnerable), `low` (incomplete), `info` | `wp-plugins` | `vulnerable`, `exploited`, `result` (`complete`/`incomplete`), `reason` |

@@ -6,13 +6,13 @@ with the last time.
 
 ## Malware detection
 
-`sudo bash test/malware-rates.sh` (10.59, 2026-12-22). The signature scan alone:
+`sudo bash test/malware-rates.sh` (10.66, 2026-12-25). The signature scan alone:
 
 | What was scanned | Collected | Files | Found | CRITICAL or HIGH |
 |---|---|---|---|---|
-| **Infections from WordPress sites, never read** | **2023 to 2026** | **76** | **70%** | **66%** |
-| Webshells of every kind, never read | up to 2026 | 184 | 73% | 72% |
-| Malware the rules were written from | 2020 to 2022, and older | 1,545 | 90% | 89% |
+| **Infections from WordPress sites, never read** | **2023 to 2026** | **76** | **74%** | **66%** |
+| Webshells of every kind, never read | up to 2026 | 184 | 83% | 72% |
+| Malware the rules were written from | 2020 to 2022, and older | 1,545 | 92% | 89% |
 
 | Published WordPress code | Files | CRITICAL | HIGH |
 |---|---|---|---|
@@ -21,8 +21,29 @@ with the last time.
 
 **Read the first row.** Rules are written from older malware and marked on newer
 malware nobody here has opened, which is the position they are in on your site: the
-next infection is always newer than the rules. On the same files 10.58 found 66%, and
-69% of the webshells.
+next infection is always newer than the rules. On the same files 10.59 found 70%, and
+73% of the webshells.
+
+### With the published copies (10.66)
+
+A published file that matches a rule is not reported, because it is known to be what its
+author shipped. That makes room for broad rules (the NSA's) on the files nobody vouches for:
+
+| 18,658 clean PHP files | HIGH | SUSPICIOUS |
+|---|---|---|
+| Every plugin has a published copy | 0 | 0 |
+| No plugin has one, as if all were paid | 8 | 114 |
+
+A real site is in between. The broad rules find 4 more of the 76 infections and 17 more of
+the 184 webshells, all as SUSPICIOUS.
+
+- **A file planted in a published plugin or in WordPress is found every time**, whatever is
+  in it. No percentage applies: it is a comparison. It says nothing about a file in a paid
+  plugin that was already bad on the first day.
+- **Rulesets we tried and did not ship:** YARA Forge, YARA-Rules, lw-yara and Pressidium's.
+  Together they found one more webshell than this, and called 508 clean files bad.
+- **Comparing 20,500 plugin and theme files** took 1.5 s. The WordPress core check went from
+  9.0 s to 0.1 s, on the same test machine.
 
 - **The dates are when the sample was found on a site.** The newest are from 2026. The
   older years are what the rules were written from, not what they are judged by.
@@ -65,6 +86,11 @@ rules are Arnim Rupp's, from [signature-base](https://github.com/Neo23x0/signatu
   Apache. They show how a page grows with the site, not what a visitor will see.
 - Taken on a shared test machine, not a WASP VM. Compare two releases on one
   machine, or two machines on one release.
+
+**PHP's compiled-code cache.** The WordPress image's settings hold about 7,100 PHP files of
+ordinary plugins; from 10.66 it is about 10,000. Sites here have 4,300 to 9,300. A file that
+does not fit is compiled again on every request. A site whose files already fitted will not
+get faster from this.
 
 ## On live sites
 

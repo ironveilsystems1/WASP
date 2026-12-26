@@ -1453,6 +1453,18 @@ else
        "ls -l /usr/local/bin/wp-db-backup.sh    # re-run provisioning to reinstall"
 fi
 
+# 10.66: a backup counts once it has been restored. One line per weekly run.
+_str="${WASP_SELFTEST_RECORD:-/var/lib/wasp-records/selftest.jsonl}"
+if [ -s "$_str" ]; then
+  _std=$(tail -1 "$_str" | jq -r '.ran_at' 2>/dev/null | cut -c1-10); _stf=$(tail -1 "$_str" | jq -r '.failed' 2>/dev/null)
+  _sta=$(( ( $(date +%s) - $(date -r "$_str" +%s 2>/dev/null || echo 0) ) / 86400 ))
+  if [ "$_stf" != 0 ]; then
+    fail "The last self-test (${_std}) failed" "The newest backup did not restore, or an update candidate could read production." "wasp-selftest.sh history"
+  elif [ "$_sta" -gt 9 ]; then
+    warn "The last self-test was ${_sta} days ago" "It runs on Sundays at 05:30." "wasp-selftest.sh all"
+  else pass "The newest backup was restored and checked on ${_std}"; fi
+fi
+
 if [ -d "$BK" ]; then
   newest=$(ls -t "$BK"/wp-db-*.sql.gz 2>/dev/null | head -1)
   if [ -z "$newest" ]; then

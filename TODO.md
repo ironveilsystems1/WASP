@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.65 (2026-12-24).*
+*As of 10.66 (2026-12-25).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -111,15 +111,13 @@ ticked once.
 | The Trivy database pre-seed failed on the first 3.25 install | Image scans wait for the first refresh instead of running at install | 10.56 tries three times and logs the reason. Next: read `/var/log/wp-install.log` on the next install |
 | The 10.45 fixes on a real install | The container rebuild, the backup-job question and the background first boot are proven against stand-ins | The next install, then `wp-rotate-secrets.sh db` on it (the rebuild path) and a first Proxmox backup seen by `wasp-offsite-backup.sh verify` |
 | VMs older than 10.45 still carry the doubled backslash until upgraded | A database password rotation or a removed container takes the site down | The 10.45 upgrade step rewrites the service; until then, `doas grep -c 'htaccess:rw\\\\$' /etc/init.d/wp-container` (1 means affected) before rotating |
-| The malware scan misses about three samples in ten | 53 of 76 WordPress infections from 2023 to 2026 and 135 of 184 other webshells found (10.59), none of them used to write a rule. 76 is few. The other layers are not measured | More recent WordPress infections to score against, kept unread; then the same for the database and structural checks |
-| The proxy settings on a real NPM and NPMplus | `nginx-snippet` (10.59) is run in a real nginx laid out like each, not in the products themselves | Print and paste it on a live NPMplus, then the five checks it lists |
+| The signature scan misses about one infection in four | 56 of 76 WordPress infections from 2023 to 2026 and 152 of 184 other webshells found (10.66), none of them used to write a rule. 76 is few. A file planted in a published plugin is found without a signature; one in a paid plugin on the first day is not | More recent WordPress infections to score against, kept unread; then the same for the database checks. Vendor zips for the paid plugins in use (`wasp-known-good.sh vendor`) |
+| The generated proxy settings, pasted into a live NPMplus | NPMplus is in production in front of six WASP sites, with settings made by hand. The text `nginx-snippet` prints (10.59) is tested in a real nginx laid out like NPM and NPMplus, and has not been pasted into either product | Print it for one site, compare it with what that site uses, then the five checks it lists |
+| Files compared with their published copies (10.66), on a live site | `test/test-known-good.sh` has WordPress.org stood in. WordPress.org's real answers for a known, an unknown and a paid plugin or theme were looked up and are what the test assumes. Read-only on six live sites, 2026-12-25: no file in `wp-admin` or `wp-includes` that WordPress did not ship; one site had six left over from 7.1 | After the first upgrade: `wp-malware-scan.sh known`. How many files are vouched for, what is flagged, and whether each flag is right |
+| A software bill of materials | Images are pinned by digest, but there is no file an auditor can load | Trivy is already on the VM and can write CycloneDX: one file per image and one for Alpine, kept with each release or on the VM |
 | No outside security audit, and one person publishes | The IronVeil Systems team works on WASP; one of them signs and posts each release. If that person is away, nothing can be released | A second person who can sign, with a key of their own; a review by someone outside the team, with a scope (the import, the update candidate and the egress boundary first) |
 | VMs built without Squid | `validate-wordpress.sh` fails them from 10.58; the firewall rules that make it a boundary come from the installer | Rebuild and import. A way to add it to a running VM would need the rules made on the VM, and the site's own list first (`wasp-egress discovery` needs Squid) |
 | An import timed on a real VM | 10.65 has scans, upgrades and load from real VMs in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md); the import times are still from a test machine, without Squid or Podman | Import a site of known size on a WASP VM and record it. Then the same load test through a reverse proxy, with TLS |
-| The weekly restore test keeps no history | It runs on every VM and emails when it fails, but its result is in `/tmp` and gone after a reboot, so an auditor cannot be shown last month's | Write each result to a dated record, as the vulnerability exceptions are |
-| Old backup archives in the uploads folder | On a live site, 16 archives from before a clean-up still held the infection. The scan called them "near-certain backdoor", which is not what an archive nobody can run is | Report them as archives: what is inside, whether they can be downloaded, and that they belong outside the site |
-| Plugin files that WordPress.org vouches for are still listed | The full scan of five live sites listed 2 to 24 HIGH findings; nearly all were plugin files that match WordPress.org's checksums | Compare a flagged plugin file with WordPress.org's checksums before listing it, as core files are with the image |
-| A `security.txt` | An outside check of six sites asks for one: it tells a researcher where to report a flaw | An option in the menu that publishes a contact address |
 
 ## Not planned
 

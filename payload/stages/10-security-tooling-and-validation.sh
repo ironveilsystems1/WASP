@@ -311,6 +311,10 @@ install -m 0644 "${PAYLOAD_DIR}/malware/wp-malware-uploads.yar" /etc/wp-install/
 install -m 0644 "${PAYLOAD_DIR}/malware/wp-malware-php.yar" /etc/wp-install/malware/wp-malware-php.yar
 # Published webshell rules, copied into WASP with their author and license (10.59).
 install -m 0644 "${PAYLOAD_DIR}/malware/signature-base-php.yar" /etc/wp-install/malware/signature-base-php.yar
+# The NSA's broad webshell rules (10.66): run only over files that no published
+# copy vouches for, which wasp-known-good.sh decides.
+install -m 0644 "${PAYLOAD_DIR}/malware/nsa-webshell-extended.yar" /etc/wp-install/malware/nsa-webshell-extended.yar
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-known-good.sh" /usr/local/bin/wasp-known-good.sh
 mkdir -p /var/lib/wp-quarantine /var/lib/wp-malware-scan
 chmod 700 /var/lib/wp-quarantine
 ok "wp-malware-scan.sh installed (structural / core / yara / db / clamav)"

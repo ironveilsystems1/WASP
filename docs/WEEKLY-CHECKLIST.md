@@ -64,7 +64,7 @@ Ticket/Change #: ______________  Build on VM: ___________________
 - [ ] **Object-storage token expiry checked in the provider console.** A token
       with a TTL returns 403 while still displaying correct permissions, and
       the only symptom is backups quietly stopping. Note next expiry: _________
-- [ ] `doas wasp-selftest.sh all` passed this week
+- [ ] `doas wasp-selftest.sh history`: this week's run passed
 - [ ] **Monthly:** `remote-restore-drill` run, RTO recorded: ______ (vs RPO/RTO
       target: ______)
 - [ ] Destination immutability / versioning / delete-separation still enforced

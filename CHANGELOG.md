@@ -6,6 +6,17 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.66 — Is this the file its author published?
+
+- **New: every program file is compared with its published copy.** WordPress.org plugins and themes with WordPress.org, WordPress with the image, paid plugins with the vendor's zip or with how they first looked. An added or changed file is found whatever is in it. Part of the daily and full scans and of every import; alone: `wp-malware-scan.sh known`. See `wasp-known-good.sh`.
+- **Fixed: a file added to `wp-admin` or `wp-includes` was never reported.** The check looked for changed and missing files only, and at PHP only. Added files are CRITICAL now, and WordPress's own JavaScript is checked too.
+- **Fewer false alarms, more malware.** A signature match in a file that is exactly as published is counted, not listed. The NSA's broad webshell rules now run over the files nobody vouches for. On infections no rule was written from: 74%, up from 70%; other webshells 83%, up from 73%. HIGH and CRITICAL on clean code did not go up. [Measurements](docs/MEASUREMENTS.md).
+- **An infected old backup in the uploads folder is reported as that**, not as sixteen "near-certain backdoors". An import still leaves it out.
+- **Files that older WordPress versions left behind** are named in one line, and `wasp-known-good.sh leftovers --remove` moves them away.
+- **Every self-test is recorded.** The weekly restore test kept its result in `/tmp`. Now: `wasp-selftest.sh history`, a check in `validate-wordpress.sh`, and a `selftest.result` event.
+- **Faster.** The WordPress core check started six processes for each of 1,500 files; it took 9 seconds on the test machine and takes 0.1. PHP's compiled-code cache has room for the largest sites, from the next restart of WordPress.
+- **For an outside review:** [docs/AUDIT.md](docs/AUDIT.md) has the claims, how to test each, what a VM can prove, and what is missing. CI's one outside action is pinned to a commit instead of a tag. Publishing a `security.txt` is in the menu.
+
 ## 10.65 — Six live sites
 
 Six production sites were upgraded to 10.64, connected to a Wazuh server and given AppSec, CrowdSec's request filter.

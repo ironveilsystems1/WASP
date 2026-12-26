@@ -1676,10 +1676,13 @@ __scan)
   if [ -x /usr/local/bin/wp-malware-scan.sh ]; then
     _note "File scan (structural + signatures) …"
     # This said "signatures" for years while running only `structural`.
-    for _sc in structural yara; do
+    # `known` first (10.66): a file its author did not publish is the strongest
+    # sign there is, and the signature scan reads the same answer.
+    rm -f "${_st}/meta/known.tsv"
+    for _sc in structural known yara; do
       # Both at the site root: it is what apply copies, and the uploads-only
       # YARA rules look for wp-content/uploads beneath --path.
-      _so=$(WASP_FINDINGS_OUT="$_ff" /usr/local/bin/wp-malware-scan.sh --path "$_scanroot" "$_sc" 2>&1)
+      _so=$(WASP_KG_MAP="${_st}/meta/known.tsv" WASP_FINDINGS_OUT="$_ff" /usr/local/bin/wp-malware-scan.sh --path "$_scanroot" "$_sc" 2>&1)
       printf '%s\n' "$_so" | grep -v '^── Summary\|critical [0-9]* *high [0-9]* *suspicious\|^$' \
         | sed '/Action needed\./,$d; /Nothing critical found\./,$d; /Review the HIGH findings/,$d' | sed 's/^/  /'
     done

@@ -6,6 +6,7 @@
 #   wasp-selftest.sh candidate-isolation   prove the read-only account cannot write
 #   wasp-selftest.sh all                   both
 #   wasp-selftest.sh --json <file> all     machine-readable result as well
+#   wasp-selftest.sh history               every run so far, with its date
 #
 # WHY THESE TWO
 #
@@ -352,15 +353,32 @@ candidate_isolation() {
   _p "Test account and scratch database removed"
 }
 
+RECORD="${WASP_SELFTEST_RECORD:-/var/lib/wasp-records/selftest.jsonl}"
 case "$CMD" in
+  history)
+    [ -s "$RECORD" ] || { echo "  No recorded run yet. The first is on Sunday at 05:30, or: wasp-selftest.sh all"; exit 0; }
+    jq -r '"  \(.ran_at)  \(.command)\tpassed \(.passed)  failed \(.failed)" + (if .failed > 0 then "\n" + ([.checks[] | select(.status == "FAIL") | "      " + .check] | join("\n")) else "" end)' "$RECORD"
+    echo "  $(grep -c . "$RECORD") run(s), in ${RECORD}"; exit 0 ;;
   restore-test)        restore_test ;;
   candidate-isolation) candidate_isolation ;;
   all)                 restore_test; candidate_isolation ;;
-  *) sed -n '4,10p' "$0"; exit 1 ;;
+  *) sed -n '4,11p' "$0"; exit 1 ;;
 esac
 
 printf '\n\033[1m── Result\033[0m\n'
 printf '  passed %s   failed %s\n' "$PASS" "$FAIL"
+# One line per run, kept (10.66). The result used to be in /tmp only, so nobody
+# could show that last month's backup restored.
+mkdir -p "${RECORD%/*}" && chmod 700 "${RECORD%/*}"
+printf '%b' "$RESULTS" | jq -Rcn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "$(hostname)" --arg cmd "$CMD" \
+  --arg rel "${WASP_RELEASE:-unknown}" --argjson p "$PASS" --argjson f "$FAIL" \
+  '{ran_at: $at, host: $host, release: $rel, command: $cmd, passed: $p, failed: $f,
+    checks: [inputs | select(length > 0) | split("|") | {status: .[0], check: (.[1:] | join("|"))}]}' >> "$RECORD" \
+  || printf '  [warn] this run could not be recorded in %s\n' "$RECORD"
+if [ -x /usr/local/bin/wasp-event.sh ]; then
+  _sv=info; [ "$FAIL" = 0 ] || _sv=high
+  WASP_EVENT_SOURCE=wasp-selftest /usr/local/bin/wasp-event.sh selftest.result "$_sv" "Self-test (${CMD}): ${PASS} passed, ${FAIL} failed" command="$CMD" passed="$PASS" failed="$FAIL" >/dev/null 2>&1 || :
+fi
 if [ -n "$JSON_OUT" ]; then
   {
     printf '{\n  "ran_at": "%s",\n  "passed": %s,\n  "failed": %s,\n  "checks": [\n' \

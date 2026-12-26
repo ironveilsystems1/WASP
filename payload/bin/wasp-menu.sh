@@ -1028,6 +1028,30 @@ EOF
     open that page with Edit with Elementor, delete that widget, Update.
 EOF
     ;;
+  security.46) _card "46 — What plugins are compared to" <<'EOF'
+  WHAT IT DOES
+    Lists every plugin and theme, and what the malware scan compares its
+    files with: WordPress.org's published copy, a zip its vendor gave you, or
+    only the files as WASP first saw them. Changes nothing.
+
+  WHEN TO USE IT
+    After installing or updating a paid plugin. For those that say "as first
+    seen", give WASP the vendor's zip of that version:
+      doas wasp-known-good.sh vendor plugins/<folder> <file.zip>
+    From then on an added or changed file is found, whenever it appeared.
+EOF
+    ;;
+  security.47) _card "47 — Address for security reports" <<'EOF'
+  WHAT IT DOES
+    Publishes /.well-known/security.txt with an email address and a date a
+    year from now. It is where someone who finds a flaw in the site looks for
+    whom to tell. Security reviews ask for it.
+
+  WHEN TO USE IT
+    Once per site, and again each year: the file expires. Use a mailbox that
+    somebody reads. Everybody, spammers included, can see the address.
+EOF
+    ;;
   security.45) _card "45 — Where links to other sites go" <<'EOF'
   WHAT IT DOES
     Lists every other site the pages, menus, widgets and builder settings
@@ -3551,6 +3575,8 @@ menu_security() {
    43) SIEM: allow the manager only  ${DIM}wp-hardening.sh siem-allow <manager IP>${R}
    44) SIEM: send a test event       ${DIM}wasp-event.sh test${R}
    45) Where links to other sites go ${DIM}wp-links.sh destinations${R}
+   46) What plugins are compared to  ${DIM}wasp-known-good.sh status${R}
+   47) Address for security reports  ${DIM}wp-hardening.sh security-txt <email>${R}
     5) Plugin vulnerability scan     ${DIM}wp-plugins.sh vulns${R}
     6) Malware scan (quick)          ${DIM}wp-malware-scan.sh quick${R}
     7) Malware scan (full)           ${DIM}wp-malware-scan.sh full${R}
@@ -3658,6 +3684,13 @@ EOF
             fi
           else _missing wp-hardening.sh; fi ;;
       44) _have wasp-event.sh && run "SIEM test event" 0 wasp-event.sh test || _missing wasp-event.sh ;;
+      46) _have wasp-known-good.sh && run "What each plugin and theme is compared with" 0 wasp-known-good.sh status || _missing wasp-known-good.sh ;;
+      47) if _have wp-hardening.sh; then
+            echo ""
+            echo "  Publishes /.well-known/security.txt: where someone who finds a flaw in"
+            echo "  this site should write. Everybody can read the address."
+            ask "Email address for security reports" _st && run "Publish security.txt" 1 wp-hardening.sh security-txt "$_st"
+          else _missing wp-hardening.sh; fi ;;
       45) _have wp-links.sh && run "Where links to other sites lead now" 0 wp-links.sh destinations || _missing wp-links.sh ;;
       22) _have wp-vuln-cron.sh && run "Weekly security report (sent now)" 0 wp-vuln-cron.sh --digest || _missing wp-vuln-cron.sh ;;
       23) _have wasp-hive-report.sh && run "WASP Hive reporting" 0 wasp-hive-report.sh status || _missing wasp-hive-report.sh ;;

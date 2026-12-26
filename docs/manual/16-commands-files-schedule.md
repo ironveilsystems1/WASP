@@ -11,6 +11,8 @@ with `help` or with nothing.
 | See what is urgent | `doas wasp-triage.sh` |
 | Check Alpine, the kernel, Podman and the images | `doas wasp-host-scan.sh` |
 | Look for malware now | `doas wp-malware-scan.sh full` |
+| Compare every plugin file with the published copy | `doas wp-malware-scan.sh known` |
+| See what each plugin is compared with | `doas wasp-known-good.sh status` |
 | See known flaws in plugins | `doas wp-plugins.sh vulns` |
 | See where the list of flaws comes from | `doas wp-plugins.sh vuln-sources` |
 | Add a Wordfence token, or the optional second | `doas wp-plugins.sh set-key wordfence <token>`, `doas wp-plugins.sh set-key wordfence2 <token>` |
@@ -28,6 +30,8 @@ with `help` or with nothing.
 | Change the key backups are locked with | `doas wasp-offsite-backup.sh set-key <age1...>` |
 | Back up the database now | `doas wp-db-backup.sh` |
 | Prove a backup restores | `doas wasp-selftest.sh restore-test` |
+| Show that past backups restored | `doas wasp-selftest.sh history` |
+| Publish where to report a security flaw | `doas wp-hardening.sh security-txt <email>` |
 | Bring a site in | `doas wp-import.sh restore` |
 | Find broken or spam links | `doas wp-links.sh broken`, `doas wp-links.sh spam` |
 | Put up a maintenance page | `doas wasp-site.sh maintenance on` |
