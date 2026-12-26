@@ -223,8 +223,8 @@ EOF
     && [ ! -e "$S/stages" ] && [ -d "$S/upgrade" ]; } \
     && _p "$L: staged payload, manifest and version are the release's; the rest of vars.sh is kept" || _f "$L: staged" ""
   grep -q 'apache-conf' "$W/s0" && ! grep -q 'wp-security.conf' "$W/s0"; # (no installed apache conf in this root)
-  # 10.15 and 10.21 both run the remoteip check (and, here, the repair); 10.16 the alerts setup.
-  [ "$(grep -c 'remoteip-fix --check' "$W/hooks.log" 2>/dev/null)" = 2 ] && [ "$(grep -c '^wp-hardening.sh remoteip-fix$' "$W/hooks.log")" = 2 ] \
+  # 10.15, 10.21 and 10.69 run the remoteip check (and, here, the repair); 10.16 the alerts setup.
+  [ "$(grep -c 'remoteip-fix --check' "$W/hooks.log" 2>/dev/null)" = 3 ] && [ "$(grep -c '^wp-hardening.sh remoteip-fix$' "$W/hooks.log")" = 3 ] \
     && [ "$(grep -c 'wasp-alerts.sh setup --quiet' "$W/hooks.log")" = 1 ] \
     && _p "$L: the 10.15, 10.16 and 10.21 steps ran once each" || _f "$L: hooks ran" "$(cat "$W/hooks.log" 2>/dev/null)"
   { grep -qxF support.brainstormforce.com "$V/opt/squid/config/allowlist-runtime.txt" && grep -qxF .wordpress.org "$V/opt/squid/config/allowlist-runtime.txt" \

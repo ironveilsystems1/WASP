@@ -6,6 +6,12 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.69 — Submissions with an end date
+
+- **New: stored form submissions can expire.** Contact Form 7 with Flamingo keeps every message for ever. `wasp-site.sh forms keep 30` deletes messages and address book entries older than 30 days, once a day. No limit unless you set one.
+- **Fixed: turning the request filter on undid an older repair.** On a VM built before 10.6, `wasp-appsec.sh on` rewrote the line that masks the WordPress image's own proxy list. After the container was recreated, Apache took a visitor's address from any private machine, not only the proxy. The upgrade checks for this and repairs it; WordPress then restarts once. Newer VMs were not affected.
+- **Fixed: `validate-wordpress.sh` failed a correct VM.** After that repair it still counted a disabled file that Apache does not load.
+
 ## 10.68 — Measured on a heavy site
 
 A test VM was filled with six large plugins (17,984 PHP files) and put through every big job at 4 GB and at 2 GB. [Measurements](docs/MEASUREMENTS.md#how-much-memory-a-vm-needs).

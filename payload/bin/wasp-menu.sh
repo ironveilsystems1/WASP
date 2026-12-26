@@ -2847,7 +2847,7 @@ EOF
 
   # ── Site options ──────────────────────────────────────────────────────────
   site.menu) _card "Site options — comments, images, maintenance, statistics" <<'EOF'
-  Four things a site usually gets from four plugins, here one setting each.
+  Things a site usually gets from a plugin each, here one setting each.
   They are saved on the VM (secrets/site.ini, read-only inside WordPress), so
   nobody signed in to wp-admin can change them: not a client, and not someone
   with a stolen administrator password.
@@ -2860,11 +2860,12 @@ EOF
     Spam comments .................. 2
     Taking the site down for work .. 6, then 7
     Visitor numbers ................ 9
+    Old form submissions ........... 11
 EOF
     ;;
   site.1) _card "1 — What is set now" <<'EOF'
   WHAT IT DOES
-    Shows all four: comments, WebP, the maintenance page (with its message
+    Shows all of them: comments, WebP, stored form submissions, the maintenance page (with its message
     and expected time back) and Umami statistics, and whether this site has
     the WASP plugin that applies them.
 
@@ -3035,6 +3036,38 @@ EOF
 
   EXAMPLE
     "Analytics is OFF: pages no longer load the Umami tracker."
+EOF
+    ;;
+  site.11) _card "11 — Delete stored form submissions after some days" <<'EOF'
+  WHAT IT DOES
+    Contact Form 7 with the Flamingo plugin keeps every submission on the
+    site for ever. This deletes messages and address book entries older than
+    the number of days you give, once a day. They do not go to the trash.
+
+  WHEN TO USE IT
+    A form that asks for anything personal. 30 days is enough to find a
+    message whose email got lost.
+
+  WHAT IT ASKS YOU
+    How many days. Then it asks you to type yes, because what is already
+    older than that is deleted within a day.
+
+  EXAMPLE
+    "Stored form submissions are deleted after 30 day(s)."
+EOF
+    ;;
+  site.12) _card "12 — Keep form submissions until deleted by hand" <<'EOF'
+  WHAT IT DOES
+    Removes the time limit. What was already deleted does not come back.
+
+  WHEN TO USE IT
+    A client who needs the submissions longer and deletes them himself.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  EXAMPLE
+    "Stored form submissions are kept until somebody deletes them."
 EOF
     ;;
 
@@ -3505,6 +3538,9 @@ menu_site() {
   ${B}Visitor statistics${R}
     9) ${RED}[!]${R} Send statistics to Umami        ${DIM}wasp-site.sh analytics umami${R}
    10) Stop sending statistics             ${DIM}wasp-site.sh analytics off${R}
+  ${B}Stored form submissions${R}
+   11) ${RED}[!]${R} Delete them after some days      ${DIM}wasp-site.sh forms keep DAYS${R}
+   12) Keep them until deleted by hand     ${DIM}wasp-site.sh forms keep forever${R}
     b) back
 EOF
     _sel site
@@ -3531,6 +3567,11 @@ EOF
       8) _have wasp-site.sh && run "Preview the maintenance page" 0 wasp-site.sh maintenance preview || _missing wasp-site.sh ;;
       9) _have wasp-site.sh && _umami_setup || _missing wasp-site.sh ;;
       10) _have wasp-site.sh && run "Statistics off" 1 wasp-site.sh analytics off || _missing wasp-site.sh ;;
+      11) if _have wasp-site.sh; then
+            printf '  Delete submissions older than how many days? [30]: '; read -r _fd
+            run "Delete old form submissions" 1 wasp-site.sh forms keep "${_fd:-30}"
+          else _missing wasp-site.sh; fi ;;
+      12) _have wasp-site.sh && run "Keep form submissions" 0 wasp-site.sh forms keep forever || _missing wasp-site.sh ;;
       b|B) return ;;
     esac
   done

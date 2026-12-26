@@ -173,6 +173,35 @@ cat "$T/site.good" > "$T/secrets/site.ini"
 S analytics off
 _get "$SITE/" >/dev/null; ! grep -q 'bakery.example/script' "$T/body" && _p "umami off: the tag is gone" || _f "umami off" ""
 
+# ── stored form submissions ──
+cat > "$T/forms.php" <<'PHP'
+<?php
+function mk($type, $status, $days, $last = null) {
+    $d = gmdate('Y-m-d H:i:s', time() - $days * 86400);
+    $id = wp_insert_post(array('post_type' => $type, 'post_status' => $status, 'post_title' => "$type $status $days", 'post_date' => get_date_from_gmt($d), 'post_date_gmt' => $d));
+    add_post_meta($id, '_field_your-name', 'Someone');
+    if ($last !== null) { add_post_meta($id, '_last_contacted', get_date_from_gmt(gmdate('Y-m-d H:i:s', time() - $last * 86400))); }
+}
+mk('flamingo_inbound', 'publish', 40); mk('flamingo_inbound', 'flamingo-spam', 40); mk('flamingo_inbound', 'trash', 40);
+mk('flamingo_inbound', 'publish', 20);
+mk('flamingo_contact', 'publish', 40, 40); mk('flamingo_contact', 'publish', 41, 5); mk('flamingo_contact', 'publish', 42);
+mk('page', 'publish', 400);
+PHP
+W eval-file "$T/forms.php" >/dev/null 2>&1
+_left() { W db query "SELECT GROUP_CONCAT(post_title ORDER BY post_title SEPARATOR '|') FROM wp_posts WHERE post_title REGEXP '^(flamingo|page publish)'" --skip-column-names 2>/dev/null \
+  || mariadb --no-defaults -S "$T/m.sock" -u root -N wp -e "SELECT GROUP_CONCAT(post_title ORDER BY post_title SEPARATOR '|') FROM wp_posts WHERE post_title REGEXP '^(flamingo|page publish)'"; }
+W eval 'do_action("wasp_site_forms_expire");' >/dev/null 2>&1; n=$(_left | tr '|' '\n' | grep -c .)
+{ [ "$n" = 8 ] && ! W cron event list --fields=hook 2>/dev/null | grep -q wasp_site_forms; } \
+  && _p "forms: with no limit set nothing is deleted or scheduled" || _f "forms, no limit" "$n left"
+S forms keep 30
+W eval 'echo 1;' >/dev/null 2>&1
+W cron event list --fields=hook,recurrence 2>/dev/null | grep -q 'wasp_site_forms_expire.*1 day' && _p "forms keep 30: a daily job is scheduled" || _f "forms cron" "$(W cron event list 2>&1 | head -5)"
+W cron event run wasp_site_forms_expire >/dev/null 2>&1; o=$(_left)
+[ "$o" = "flamingo_contact publish 41|flamingo_inbound publish 20|page publish 400" ] \
+  && _p "forms keep 30: old messages go (spam and trash too), a recent one, a contact who wrote again and ordinary pages stay" || _f "forms expiry" "$o"
+S forms keep forever; W eval 'echo 1;' >/dev/null 2>&1
+! W cron event list --fields=hook 2>/dev/null | grep -q wasp_site_forms && _p "forms keep forever: the job is gone" || _f "forms forever" ""
+
 grep -qiE 'PHP (Fatal|Warning|Deprecated|Notice)' "$T/web.log" && _f "PHP warnings in the server log" "$(grep -iE 'PHP (Fatal|Warning|Deprecated|Notice)' "$T/web.log" | head -3)" \
   || _p "no PHP warnings, notices or deprecations ($(php -r 'echo PHP_VERSION;'), WordPress $(W core version 2>/dev/null))"
 echo ""

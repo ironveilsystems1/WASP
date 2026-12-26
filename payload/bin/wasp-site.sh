@@ -1,11 +1,12 @@
 #!/bin/sh
 # =============================================================================
-# wasp-site.sh — comments, WebP images, the maintenance page and analytics
+# wasp-site.sh — comments, WebP, form submissions, maintenance page, analytics
 # =============================================================================
 #
-#   wasp-site.sh status                         all four, as they are now
+#   wasp-site.sh status                         all of them, as they are now
 #   wasp-site.sh comments off|on|status         comments and pingbacks
 #   wasp-site.sh webp on|off|status             new images saved as WebP
+#   wasp-site.sh forms keep DAYS|forever        delete stored form submissions after DAYS
 #   wasp-site.sh maintenance on [--message TEXT] [--until WHEN]
 #   wasp-site.sh maintenance off|status|preview
 #   wasp-site.sh analytics umami <script-url> <website-id> [--host-url URL] [--track-editors]
@@ -14,7 +15,7 @@
 #                                               install and import: set what
 #                                               is not set yet, change nothing else
 #
-# Four things a WordPress site usually gets from four plugins. Here they are
+# Things a WordPress site usually gets from a plugin each. Here they are
 # one WASP mu-plugin (10-wasp-site.php) reading one settings file,
 #
 #   /home/wpuser/wp/secrets/site.ini   (WordPress: /var/www/private/site.ini)
@@ -28,6 +29,12 @@
 # WHEN      --until accepts a duration (90m, 2h, 1d) or a time on this VM's
 #           clock ("2026-12-10 18:00"). It sets the "expected back" line and
 #           the Retry-After header; maintenance stays on until you turn it off.
+#
+# FORMS     Contact Form 7 mails a submission and forgets it; with the Flamingo
+#           plugin beside it, submissions are also stored on the site. Flamingo
+#           keeps them for ever. `forms keep 30` deletes messages and address
+#           book entries older than 30 days, once a day, for good (not to the
+#           trash). Database backups keep what they held until they expire.
 #
 # ANALYTICS Umami counts visits without cookies or personal data. The visitor's
 #           browser fetches the tracker from the Umami server and reports to it
@@ -56,7 +63,7 @@ _warn() { printf '  \033[33m⚠\033[0m  %s\n' "$1"; }
 _note() { printf '     %s\n' "$1"; }
 _die()  { _bad "$1"; exit 1; }
 
-_usage() { sed -n '6,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+_usage() { sed -n '6,18p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 # ── the settings file ────────────────────────────────────────────────────────
 _get() { [ -r "$SITE_FILE" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SITE_FILE" | tail -1 | tr -d '\r'; }
@@ -156,6 +163,34 @@ _webp() {
     status)
       if [ "$(_webp_state)" = on ]; then echo "webp: on (new JPEG and PNG uploads saved as WebP)"
       else echo "webp: off (uploads keep their own format)"; fi ;;
+    *) _usage ;;
+  esac
+}
+
+# ── form submissions ─────────────────────────────────────────────────────────
+_forms_days() { _fd=$(_get forms_keep_days); case "$_fd" in ''|*[!0-9]*|0*) return 0 ;; esac; printf '%s' "$_fd"; }
+_forms() {
+  case "${1:-status}" in
+    keep)
+      case "${2:-}" in
+        forever)
+          _set forms_keep_days ""
+          _ok "Stored form submissions are kept until somebody deletes them." ;;
+        ''|*[!0-9]*|0*|?????*) _die "forms keep DAYS (1 to 3650), or: forms keep forever" ;;
+        *)
+          [ "$2" -le 3650 ] || _die "forms keep DAYS (1 to 3650), or: forms keep forever"
+          _set forms_keep_days "$2"
+          _ok "Stored form submissions are deleted after ${2} day(s)."
+          _note "Once a day, for good. This applies to what the Flamingo plugin stores: messages and its address book."
+          _note "Database backups keep what they held until they expire."
+          [ -d "${HTML}/wp-content/plugins/flamingo" ] \
+            || _note "Flamingo is not installed here, so nothing is stored yet: Contact Form 7 only sends mail." ;;
+      esac
+      _mu_note ;;
+    status)
+      _fd=$(_forms_days)
+      if [ -n "$_fd" ]; then echo "forms: stored submissions deleted after ${_fd} day(s)"
+      else echo "forms: stored submissions kept until deleted by hand"; fi ;;
     *) _usage ;;
   esac
 }
@@ -360,6 +395,7 @@ _status() {
   echo "━━━━━━━━━━━━"
   _comments status | sed 's/^/  /'
   _webp status | sed 's/^/  /'
+  _forms status | sed 's/^/  /'
   _maint_show | sed 's/^/  /'
   _analytics_show | sed 's/^/  /'
   echo ""
@@ -367,6 +403,7 @@ _status() {
   else _mu_note; fi
   echo ""
   echo "  Change:  wasp-site.sh comments off|on   webp on|off   maintenance on|off"
+  echo "           wasp-site.sh forms keep DAYS|forever"
   echo "           wasp-site.sh analytics umami <script-url> <website-id>   (or: wasp-menu, Site options)"
 }
 
@@ -374,6 +411,7 @@ case "${1:-status}" in
   status) _status ;;
   comments)    shift; _comments "$@" ;;
   webp)        shift; _webp "$@" ;;
+  forms)       shift; _forms "$@" ;;
   maintenance) shift; _maintenance "$@" ;;
   analytics)   shift; _analytics "$@" ;;
   defaults)

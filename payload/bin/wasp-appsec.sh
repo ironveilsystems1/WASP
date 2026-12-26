@@ -125,14 +125,10 @@ _wp_mounts_present() { grep -qF "zz-wasp-appsec.ini" "$RUN_EXTRA" 2>/dev/null; }
 _wp_mounts_ensure() {
   _wp_mounts_present && return 0
   [ -r "$RUN_EXTRA" ] || { _bad "No ${RUN_EXTRA} — cannot add the forwarder mounts"; return 1; }
-  _cur=$(sed -n "s/^WP_EXTRA_VOLS='\(.*\)'$/\1/p" "$RUN_EXTRA")
-  _new="${_cur:+$_cur }${MOUNTS}"
-  _q=$(printf '%s' "$_new" | sed "s/'/'\\\\''/g")
-  if grep -q '^WP_EXTRA_VOLS=' "$RUN_EXTRA"; then
-    sed -i "s|^WP_EXTRA_VOLS=.*|WP_EXTRA_VOLS='${_q}'|" "$RUN_EXTRA"
-  else
-    printf "WP_EXTRA_VOLS='%s'\n" "$_q" >> "$RUN_EXTRA"
-  fi
+  # Added as a line of its own; the file is sourced, so it extends whatever is
+  # there. Up to 10.68 every WP_EXTRA_VOLS line was rewritten, and that lost the
+  # one `wp-hardening.sh remoteip-fix` had added to mask the image's proxy list.
+  printf 'WP_EXTRA_VOLS="${WP_EXTRA_VOLS:-} %s"\n' "$MOUNTS" >> "$RUN_EXTRA"
   _note "Recreating the WordPress container with the forwarder mounts (a few seconds of downtime)…"
   # Stopped through the service BEFORE the container is removed (10.65). It was
   # removed first and the service "restarted": stopping a container that is gone

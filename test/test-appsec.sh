@@ -273,6 +273,13 @@ for _s in started stopped; do
   { [ "$_rc" = 0 ] && [ -e "$T/rc/ctr" ]; } && _p "adding the mounts brings WordPress back (service was ${_s})" \
     || _f "WordPress stayed down after adding the mounts (service was ${_s})" "rc=$_rc $_o"
 done
+# The file as remoteip-fix leaves it: its line must survive (lost up to 10.68).
+printf "WP_EXTRA_VOLS='-v /a:/b:ro'\nWP_EXTRA_VOLS=\"\${WP_EXTRA_VOLS} -v /m:/etc/apache2/conf-enabled/remoteip.conf:ro\"\n" > "$T/rc/extra.env"
+echo started > "$T/rc/svc"; : > "$T/rc/ctr"
+PATH="$T/rc:$PATH" ${WASP_TEST_SH:-sh} "$T/rc/t.sh" >/dev/null 2>&1
+_o=$(sh -c ". '$T/rc/extra.env'; printf '%s' \"\$WP_EXTRA_VOLS\"")
+[ "$_o" = "-v /a:/b:ro -v /m:/etc/apache2/conf-enabled/remoteip.conf:ro -v zz-wasp-appsec.ini" ] \
+  && _p "adding the mounts keeps every mount already recorded, the remoteip mask included" || _f "a recorded mount was lost" "$_o"
 
 # The listener refuses the key: `on` must roll back and leave no AppSec files.
 rm -f "$T/as/secrets/appsec.ini"; : > "$T/fw.log"

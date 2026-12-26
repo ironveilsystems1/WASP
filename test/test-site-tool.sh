@@ -58,6 +58,15 @@ _suite() { # label shell PATH
   { [ "$(_k webp)" = on ] && printf '%s' "$o2" | grep -q "PHP can write WebP" && printf '%s' "$o2" | grep -q 'not converted'; } \
     && _p "$L: webp on/off, with the PHP check and the note about old images" || _f "$L: webp" "$o2"
 
+  # ── forms ─────────────────────────────────────────────────────────────────
+  o=$(_s forms keep 30); o2=$(_s forms status)
+  { [ "$(_k forms_keep_days)" = 30 ] && printf '%s' "$o" | grep -q 'after 30 day' && printf '%s' "$o2" | grep -q 'after 30 day'; } \
+    && _p "$L: forms keep 30 is saved and shown" || _f "$L: forms keep" "$o $o2"
+  bad=0; for v in "" 0 07 -1 3651 99999 "3 0" abc '1;id'; do _s forms keep "$v" >/dev/null && bad=1; done
+  { [ "$bad" = 0 ] && [ "$(_k forms_keep_days)" = 30 ]; } && _p "$L: forms keep refuses anything but 1 to 3650" || _f "$L: forms values" "$(_k forms_keep_days)"
+  _s forms keep forever >/dev/null; o=$(_s forms status)
+  { [ -z "$(_k forms_keep_days)" ] && printf '%s' "$o" | grep -q 'kept until'; } && _p "$L: forms keep forever removes the limit" || _f "$L: forms forever" "$o"
+
   # ── maintenance ───────────────────────────────────────────────────────────
   o=$(_s maintenance on --message "Back at 5; \"new\" menu & prices <b>soon</b>" --until 2h); rc=$?
   m=$(_k maintenance_message_b64 | base64 -d); u=$(_k maintenance_until); now=$(date +%s)

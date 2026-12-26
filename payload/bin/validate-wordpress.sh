@@ -673,11 +673,12 @@ fi
 # overlay is seen as the proxy and refused at wp-admin, while every internet
 # visitor is substituted correctly and the site looks healthy. Asked of the
 # running container: the 10.14 hand fix looked right on disk and did not take
-# effect until the second file was masked too. The END marker separates "the
+# effect until the second file was masked too. Only the files Apache loads are
+# read (10.69): the image keeps a disabled copy in conf-available. The END marker separates "the
 # exec ran and found nothing" from "the exec failed".
 if [ -n "${PROXY_IP:-}" ]; then
   _rid_raw=$(podman exec wordpress sh -c \
-    "grep -rhE '^[[:space:]]*RemoteIP(Internal|Trusted)Proxy[[:space:]]' /etc/apache2/ 2>/dev/null; echo END" \
+    'grep -hE "^[[:space:]]*RemoteIP(Internal|Trusted)Proxy[[:space:]]" $(apache2ctl -t -D DUMP_INCLUDES 2>/dev/null | sed -n "s/^[[:space:]]*([0-9*]*)[[:space:]]*//p") /dev/null; echo END' \
     2>/dev/null | tr -d '\r') || _rid_raw=""
   _rid=$(printf '%s\n' "$_rid_raw" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^END$' | grep -v '^$' | sort -u)
   if ! printf '%s\n' "$_rid_raw" | grep -q '^END$'; then

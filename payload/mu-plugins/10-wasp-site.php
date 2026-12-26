@@ -1,11 +1,11 @@
 <?php
 /**
  * Plugin Name:  WASP — Site Options
- * Description:  Comments off, WebP images, a maintenance page and Umami analytics. Each is switched on the VM with wasp-site.sh (or wasp-menu, Site options), never from wp-admin.
- * Version:      1.0
+ * Description:  Comments off, WebP images, a time limit for stored form submissions, a maintenance page and Umami analytics. Each is switched on the VM with wasp-site.sh (or wasp-menu, Site options), never from wp-admin.
+ * Version:      1.1
  *
  * =========================================================================
- * WHY THESE FOUR, AND WHY HERE
+ * WHY THESE, AND WHY HERE
  * =========================================================================
  *
  * Each is something a site normally gets from a plugin: Disable Comments, an
@@ -34,6 +34,8 @@
  *                               comments hidden (kept in the database)
  *   webp = on                   new JPEG and PNG uploads saved as WebP (the
  *                               uploaded file is kept as the original)
+ *   forms_keep_days = 30        stored form submissions (Flamingo) older than
+ *                               this are deleted, once a day; no key: kept
  *   maintenance = on            visitors get the maintenance page (503)
  *   maintenance_message_b64     the page's message, base64 (any punctuation)
  *   maintenance_until           when it should be over, unix time (optional)
@@ -174,6 +176,53 @@ if (wasp_site_is('webp', 'on')) {
         return $formats;
     });
 }
+
+/* =========================================================================
+ * STORED FORM SUBMISSIONS: A TIME LIMIT
+ * =========================================================================
+ * Flamingo stores what Contact Form 7 receives and keeps it for ever: names,
+ * addresses, whatever a form asks. With forms_keep_days set, messages (spam and
+ * trash too) and address book entries older than that are deleted once a day,
+ * for good. Asked of the table by type, so it still works when Flamingo has
+ * been switched off and its data left behind.
+ */
+function wasp_site_forms_days() {
+    $d = wasp_site_opt('forms_keep_days');
+    return preg_match('/^[1-9][0-9]{0,3}$/', $d) ? (int) $d : 0;
+}
+add_action('init', function () {
+    $next = wp_next_scheduled('wasp_site_forms_expire');
+    if (wasp_site_forms_days() > 0) {
+        if (!$next) {
+            wp_schedule_event(time(), 'daily', 'wasp_site_forms_expire');
+        }
+    } elseif ($next) {
+        wp_clear_scheduled_hook('wasp_site_forms_expire');
+    }
+});
+add_action('wasp_site_forms_expire', function () {
+    global $wpdb;
+    $days = wasp_site_forms_days();
+    if ($days < 1) {
+        return;
+    }
+    $cut = gmdate('Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS);
+    // A contact's entry is dated by its first message; _last_contacted (site
+    // time) says when it last wrote.
+    $cut_local = get_date_from_gmt($cut);
+    $ids = $wpdb->get_col($wpdb->prepare(
+        "SELECT p.ID FROM {$wpdb->posts} p
+         LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_last_contacted'
+         WHERE (p.post_type = 'flamingo_inbound' AND p.post_date_gmt < %s)
+            OR (p.post_type = 'flamingo_contact' AND p.post_date_gmt < %s
+                AND (m.meta_value IS NULL OR m.meta_value < %s))
+         ORDER BY p.ID LIMIT 2000",
+        $cut, $cut, $cut_local
+    ));
+    foreach (array_unique($ids) as $id) {
+        wp_delete_post((int) $id, true);
+    }
+});
 
 /* =========================================================================
  * 3. MAINTENANCE PAGE

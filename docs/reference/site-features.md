@@ -266,7 +266,7 @@ reverse proxy that is only the real client if `mod_remoteip` is working — chec
 with `wp-hardening.sh proxy-check`. If it is not, every visitor shares one
 bucket and a single submission blocks everyone for five minutes.
 
-## Site options: comments, WebP, a maintenance page, statistics
+## Site options: comments, WebP, form submissions, a maintenance page, statistics
 
 Four things a WordPress site usually gets from four plugins (Disable Comments,
 an image converter, a maintenance-mode plugin, an analytics plugin): four
@@ -339,6 +339,20 @@ links to it as "Original image"), so nothing is lost.
 - If the site's PHP cannot write WebP, uploads stay JPEG/PNG and nothing
   breaks. `webp on` asks WordPress and says which.
 - Images already in the Media Library are not converted.
+
+### A time limit for stored form submissions
+
+Contact Form 7 only sends mail. With its companion plugin Flamingo, every submission is also stored on
+the site, which saves you when a mail is lost. Flamingo keeps them for ever.
+
+```sh
+doas wasp-site.sh forms keep 30         # delete what is older than 30 days, once a day
+doas wasp-site.sh forms keep forever    # no limit
+```
+
+It deletes messages (spam and trash included) and Flamingo's address book entries, for good. Somebody who
+wrote again within the limit keeps the address book entry. Database backups keep what they held until they
+expire. With no limit set, WASP deletes nothing.
 
 ### The maintenance page
 

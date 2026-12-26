@@ -35,6 +35,7 @@ with `help` or with nothing.
 | Bring a site in | `doas wp-import.sh restore` |
 | Find broken or spam links | `doas wp-links.sh broken`, `doas wp-links.sh spam` |
 | Put up a maintenance page | `doas wasp-site.sh maintenance on` |
+| Delete stored form submissions after 30 days | `doas wasp-site.sh forms keep 30` |
 | Run a WP-CLI command | `doas wasp-wp <command>` |
 | Make a file to send for help | `doas wasp-capture.sh report` |
 
