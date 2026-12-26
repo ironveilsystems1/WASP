@@ -192,7 +192,10 @@ if command -v php >/dev/null 2>&1; then
   cat > "$T/scan/router.php" <<'PHP'
 <?php
 $p = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH); $mode = file_get_contents(__DIR__ . '/mode');
-if ($mode === 'down') { http_response_code(500); return; }
+if ($mode === 'down') { http_response_code(500); echo 'oops'; return; }
+if ($mode === 'moved') { header('Location: https://shop.example/'); http_response_code(301); echo '<a href="/">here</a>'; return; }
+// As WASP's own Apache rule does; the scan took this page for the site (10.70).
+if (($_SERVER['HTTP_USER_AGENT'] ?? '') === '') { http_response_code(403); echo '<h1>Forbidden</h1>'; return; }
 $csp = $mode === 'maps' ? "default-src 'self'; script-src 'self' 'unsafe-inline'; frame-src https://www.google.com"
      : ($mode === 'all' ? "default-src 'self'; script-src 'self' https://*.google.com; frame-src https:" : "default-src 'self'; script-src 'self' 'unsafe-inline'");
 header(($mode === 'report' ? 'Content-Security-Policy-Report-Only: ' : 'Content-Security-Policy: ') . $csp);
@@ -218,7 +221,9 @@ PHP
     { [ "$rc" = 1 ] && ! printf '%s' "$o" | grep -q 'frame-src' && printf '%s' "$o" | grep -q 'recaptcha'; } && _p "$L: scan: what is allowed is not reported" || _f "$L: scan maps" "$o"
     o=$(sc all); rc=$?; { [ "$rc" = 0 ] && printf '%s' "$o" | grep -q '2 page(s) read'; } && _p "$L: scan: wildcards and https: count as allowed" || _f "$L: scan all" "$o"
     o=$(sc report); rc=$?; [ "$rc" = 0 ] && _p "$L: scan: a report-only header blocks nothing" || _f "$L: scan report" "$o"
-    o=$(sc down); rc=$?; [ "$rc" = 3 ] && _p "$L: scan: a site that cannot be read is said to be, not passed" || _f "$L: scan down" "$rc $o"
+    for m in down moved; do
+      o=$(sc $m); rc=$?; [ "$rc" = 3 ] && _p "$L: scan: a site that answers with an error or a redirect ($m) is said to be unread, not passed" || _f "$L: scan $m" "$rc $o"
+    done
   done
 fi
 

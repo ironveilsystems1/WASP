@@ -7,8 +7,8 @@
 Before provisioning anything onto a host you did not set up yesterday, read it:
 
 ```sh
-tools/wasp-topology.sh              # the map, and what is wrong with it
-tools/wasp-topology.sh --plan       # plus a proposed stack that collides with nothing
+payload/host/wasp-topology.sh              # the map, and what is wrong with it
+payload/host/wasp-topology.sh --plan       # plus a proposed stack that collides with nothing
 ```
 
 It runs on the Proxmox host, reads only, and reports the bridges — **and
@@ -38,7 +38,7 @@ second octet per site, `.1` gateway and `.10`–`.49` for static servers.
 rather than being retyped:
 
 ```sh
-eval "$(tools/wasp-topology.sh --plan --vars)"
+eval "$(payload/host/wasp-topology.sh --plan --vars)"
 ```
 
 **It reads Proxmox configuration — it does not scan the network.** An appliance

@@ -8,6 +8,7 @@ already know is missing. Report what you find to **hello@ironveil.systems**
 
 | Part | Files | Why it is worth your time |
 |---|---|---|
+| On the Proxmox host | `install.sh`, `lib/`, `payload/host/wasp-topology.sh` | Runs as root on the machine every VM depends on |
 | Import of a site | `payload/bin/wp-import.sh`, `payload/lib/` | Runs as root on files an attacker may have written |
 | Upgrade and signature check | `payload/bin/wasp-upgrade.sh`, `install.sh` | Whoever passes this runs as root on every VM |
 | Outbound filter | `payload/bin/wasp-egress.sh`, the firewall part of `lib/03-dynamic-configs.sh` | What stops a broken-into site from calling home |
@@ -53,6 +54,11 @@ All of them: `bash test/run-all-checks.sh`, as root on a throwaway machine.
 - **No software bill of materials as a file.** Images are pinned by digest and listed in
   `/etc/wp-install/pinned.env` on the VM. Alpine's packages are not pinned: they update nightly.
 - **Containers run as root** on the VM (rootful Podman), with capabilities dropped. Rootless was tried and taken out.
+  Worth your time: what a broken-into WordPress process can reach through its capabilities, mounts, devices and
+  namespaces. `podman inspect wordpress` on a test VM shows them all.
+- **An update candidate still sees some of production**: the site's files, with the salts in them, and the same way out.
+- **`embeds scan` is a check, not a browser.** It reads the scripts and frames written in up to 15 pages, not what a script adds later.
+- **The signature covers the code, not the Git history**: [what is signed](SIGNING.md#what-the-signature-covers-and-what-it-does-not).
 - **Paid plugins have no published checksum.** WASP compares them with the files it first
   saw, or with the vendor's zip if somebody gives it one.
 - **Signatures miss malware**: [about one in four](MEASUREMENTS.md) recent WordPress infections.

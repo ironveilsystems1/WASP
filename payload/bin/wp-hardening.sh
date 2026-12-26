@@ -322,7 +322,8 @@ _emb_live() {
 # to complain; an old browser, or nobody looking, leaves it empty. Found on two
 # sites that had gone unnoticed: a footer map, and a contact form whose
 # reCAPTCHA never loaded, so that every message was taken for spam. The front
-# page and up to 14 pages it links to. Exit 0 nothing blocked, 1 something is,
+# page and up to 14 pages it links to, as a browser: Apache refuses a request
+# without a User-Agent. Exit 0 nothing blocked, 1 something is,
 # 3 the site could not be read.
 _emb_scan() {
   _es_out=$(PRUN exec -i --user www-data -e "WASP_HOST=${WP_DOMAIN:-localhost}" -e "WASP_BASE=${WASP_SCAN_BASE:-http://127.0.0.1:80}" wordpress php <<'EMBSCAN'
@@ -331,10 +332,12 @@ error_reporting(0);
 $host = getenv('WASP_HOST'); $base = getenv('WASP_BASE'); $bare = preg_replace('/^www\./', '', $host);
 function wasp_get($base, $host, $path) {
     $c = stream_context_create(['http' => ['timeout' => 20, 'follow_location' => 0, 'ignore_errors' => true,
-        'header' => "Host: $host\r\nX-Forwarded-Proto: https\r\n"]]);
+        'header' => "Host: $host\r\nX-Forwarded-Proto: https\r\nUser-Agent: Mozilla/5.0 (WASP embeds scan)\r\n"]]);
     $b = file_get_contents($base . $path, false, $c);
     $h = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?: []) : ($http_response_header ?? []);
-    return [$b, $h];
+    // Only a page counts. A refusal or a redirect has nothing in it to block,
+    // and would pass for a clean site (10.71).
+    return [preg_match('#^HTTP/\S+ 200\b#', $h[0] ?? '') ? $b : '', $h];
 }
 function wasp_allows($csp, $dir, $origin) {
     $d = [];

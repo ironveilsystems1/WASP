@@ -6,6 +6,12 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.71 — It read the wrong page
+
+- **Fixed: `embeds scan` passed every site without looking.** WASP's own Apache refuses a request that names no browser, and the scan sent none: it read the "403 Forbidden" page, found nothing blocked in it and said so. Seen within minutes on six sites, each reporting "1 page(s) read". It names itself now, only a page answered with 200 counts, and a site it cannot read is a warning in `validate-wordpress.sh`, not silence. Anything 10.70's scan said is worth nothing: run it again.
+- **The last host script outside the signature is inside it.** `wasp-topology.sh` runs as root on the Proxmox host and was in `tools/`, which is not signed. It is `payload/host/wasp-topology.sh` now.
+- **Said plainly:** nobody outside has audited WASP (one page still spoke of "independent security review"), Git commits are not signed, and [what the signature does cover](docs/SIGNING.md#what-the-signature-covers-and-what-it-does-not). Two outside readers pointed these out.
+
 ## 10.70 — What six live sites showed
 
 Six production sites were moved to WordPress 7.2, PHP 8.5 and Alpine 3.25 in one night, every page compared before and after. [Measurements](docs/MEASUREMENTS.md#six-sites-brought-up-to-date-in-one-night). It also turned up four faults.

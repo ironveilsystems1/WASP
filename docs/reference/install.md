@@ -154,6 +154,12 @@ cd WASP
 ./install.sh
 ```
 
+> **A clone is not a verified release.** Git commits here are not signed, and `main` is whatever was uploaded
+> last. What makes a copy trustworthy is the minisign signature, which `install.sh` checks before it runs
+> anything else. The key it checks against is in the same copy, so compare that key once with the one published
+> in DNS: `dig +short TXT minisign._wasp.ironveil.systems`. Running a script out of a clone directly, without
+> `install.sh` or `wasp-upgrade.sh`, skips the check.
+
 Either way, there are no command-line flags — everything is prompted for interactively, with sensible defaults shown in brackets that you can accept by pressing Enter. Resource sizing (2 vCPU / 4096 MB / 20G by default) is set in `lib/00-preflight.sh` in `CORES`, `RAM`, and `DISK` if you want different defaults before running it.
 
 ### Verifying what you run

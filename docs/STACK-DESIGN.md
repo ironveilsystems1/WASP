@@ -1,7 +1,7 @@
 # Stack design — WASP, NPMplus and OPNsense from one installer
 
 A design document, not a description of shipped behaviour. What exists today is
-`tools/wasp-topology.sh`; everything below it is the plan that tool was built to
+`payload/host/wasp-topology.sh`; everything below it is the plan that tool was built to
 serve, written down before the orchestration so the sequencing argument can be
 had before the code exists rather than after.
 
@@ -161,7 +161,7 @@ for someone planning before they have host access.
 
 ## 4. Topology discovery — shipped
 
-`tools/wasp-topology.sh`. Runs on the Proxmox host, reads only.
+`payload/host/wasp-topology.sh`. Runs on the Proxmox host, reads only.
 
 ```sh
 wasp-topology.sh                  the map, and what is wrong with it
@@ -369,15 +369,8 @@ be sequencing between three things that do not.
   `bridge-vlan-aware` is a network change on the interface Proxmox is
   administered through. The topology tool flags it and says to wrap it in a
   revert timer; it should not try to make the change.
-- **`tools/` is outside the signed manifest.** `MANIFEST.sha256` covers
-  `install.sh`, `lib/` and `payload/` — the files that execute during an
-  install or land on the VM (the Hive, `hive/` until 10.50, is WASP-Hive's
-  own signed release now) — and
-  `check-manifest-coverage.py` enforces exactly that set. `wasp-topology.sh`
-  runs as root on the Proxmox host and is not signed. (`wasp-sign-release.sh`
-  is not in the repository at all: it lives with the key; see SIGNING.md.) The topology tool reads only and changes
-  nothing, which lowers the stakes without removing them: an attacker who can
-  edit it can make a plan propose an address they control.
+- **`tools/` is outside the signed manifest** (settled in 10.71). `wasp-topology.sh`, the one host-side tool in it,
+  moved to `payload/host/`, which is signed. What is left in `tools/` builds the manual on a developer's machine.
 
   This gap narrowed in 10.5 for an unrelated reason. The external pentest
   harness used to live here too, and it was the one that mattered: executable
@@ -398,7 +391,7 @@ be sequencing between three things that do not.
 
 | Piece | State |
 |---|---|
-| `tools/wasp-topology.sh` | shipped, 30 tests, 2 fixtures |
+| `payload/host/wasp-topology.sh` | shipped, 30 tests, 2 fixtures |
 | WASP preset contract (`WASP_*`) | shipped in 10.4, validated before build |
 | WASP upstream CrowdSec mode | shipped in 10.4 |
 | npmplus VM installer | exists, same architecture, own test suite |

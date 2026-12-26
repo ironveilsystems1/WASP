@@ -1014,6 +1014,7 @@ if [ -x /usr/local/bin/wp-hardening.sh ]; then
     1) warn "The security header blocks what the site's own pages load" \
             "$(printf '%s\n' "$_ebs" | sed -n '2,7p' | sed 's/^ *//' | tr '\n' ' ') A blocked reCAPTCHA means a contact form loses every message." \
             "wp-hardening.sh embeds scan ; then embeds allow <service>" ;;
+    *) warn "Could not read the site's own pages to check them against the security header" "" "wp-hardening.sh embeds scan" ;;
   esac
 fi
 

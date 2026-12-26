@@ -302,7 +302,7 @@ echo -e "  ${BLD}Network addressing${CL}"
 # Read from Proxmox's own guest configuration, which means a VM carrying its
 # address internally is invisible — so this informs a choice rather than
 # validating one. The standalone tool does the full map and proposes a
-# non-colliding stack:  tools/wasp-topology.sh --plan
+# non-colliding stack:  payload/host/wasp-topology.sh --plan
 _T_TAGS=$(_vlan_tags_in_use | tr '\n' ' ')
 _T_ADDRS=$(_guest_addrs_in_use | tr '\n' ' ')
 if [ -n "${_T_TAGS// /}" ] || [ -n "${_T_ADDRS// /}" ]; then

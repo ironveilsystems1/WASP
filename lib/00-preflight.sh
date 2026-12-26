@@ -95,11 +95,9 @@ _ssv() {    # ...and the reverse, for Apache's Require ip
 # could have rejected at the prompt. The list of real storages was even printed
 # above that prompt, except it printed nothing (see _pve_storages).
 #
-# These live in lib/ rather than being read from tools/wasp-topology.sh on
-# purpose: lib/ is inside the signed manifest and tools/ is not. An installer
-# that depends on an unsigned file has a verification gap, so the standalone
-# tool keeps its richer reporting and the installer carries the few predicates
-# it needs to refuse a wrong answer.
+# These live here rather than being read from payload/host/wasp-topology.sh: that
+# tool prints a report for a person, and the installer needs only the few
+# predicates that refuse a wrong answer.
 
 _pve_storages() {   # active storages that can hold VM images: "name type"
   # The previous one-liner filtered on $2=="active" and printed $4 as the type.

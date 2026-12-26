@@ -338,16 +338,12 @@ which releases are affected.
 
 ---
 
-## Known gap
+## What the signature covers, and what it does not
 
-**`tools/` is not in the signed manifest.** The manifest covers `install.sh`,
-`lib/` and `payload/` — what executes during an install or lands on the VM —
-and `test/check-manifest-coverage.py` enforces exactly that set.
-`tools/wasp-topology.sh` runs as root on the Proxmox host and is unsigned. (The
-signing tool no longer ships, and the external pentest harness moved to its
-own project, so it is the last one.)
-
-Widening the set is a change to the release trust boundary: the manifest, the
-check, and `verify_release()` all have to move together. Recorded in
-[STACK-DESIGN.md](STACK-DESIGN.md) for a decision rather than changed as a side
-effect of adding a tool.
+- **Covered:** `install.sh`, `lib/` and `payload/`: everything that runs on the Proxmox host during an
+  install, or lands on a VM. From 10.71 that includes `payload/host/wasp-topology.sh`, which runs as root on
+  the Proxmox host and sat unsigned in `tools/` before. `test/check-manifest-coverage.py` enforces the set.
+- **Not covered:** `tools/`, `test/` and `docs/`. They build the manual and test the code, on a developer's
+  machine. Nothing in them is needed on a Proxmox host or a VM: do not run them there.
+- **Git commits are not signed.** GitHub shows them as unverified, and that is expected. A commit, a tag or
+  a green tick on GitHub proves nothing about a release: only the minisign signature on `MANIFEST.sha256` does.

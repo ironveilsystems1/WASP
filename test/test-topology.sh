@@ -32,7 +32,7 @@
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TOOL="$REPO/tools/wasp-topology.sh"
+TOOL="$REPO/payload/host/wasp-topology.sh"
 SITEB="$REPO/test/fixtures/topology-siteb"
 FLAT="$REPO/test/fixtures/topology-flat"
 PASS=0; FAIL=0
