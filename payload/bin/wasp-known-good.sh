@@ -257,7 +257,12 @@ _classify() {
 
   # The first record of what has no published copy. Only for this site itself:
   # an import being checked is not a state to remember.
+  # A theme that ships with WordPress was just compared with the image: nothing
+  # to record and nothing to say (10.68).
+  awk -F '\t' -v r="$ROOT/wp-content/" '$1 != "component" && index($2, r) == 1 { split(substr($2, length(r) + 1), a, "/"); k = a[1] "/" a[2]; n[k]++; if ($1 == "verified") v[k]++ }
+    END { for (k in n) if (v[k] == n[k]) print k }' "$W/s" > "$W/whole"
   while IFS="$TAB" read -r _t _s _v _w; do
+    case "$_w" in /*) ;; *) grep -qxF "$_t/$_s" "$W/whole" && continue ;; esac
     case "$_w" in other) ;; none|unpublished|noanswer|orphan) printf 'component\t%s %s\t%s\t%s\n' "$_s" "$_v" "$_w" "$_t/$_s" ;; *) continue ;; esac
     [ "${2:-}" = --live ] && [ "$_v" != - ] || continue
     case "$_w" in none|unpublished|other) ;; *) continue ;; esac

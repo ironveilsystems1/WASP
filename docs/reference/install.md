@@ -267,7 +267,7 @@ In order, the script asks about:
 
 1. **VM ID** — auto-suggested from `pvesh get /cluster/nextid`.
 2. **Root password** (for local/console access — this is *not* used for SSH; see step 7).
-3. **Hostname**, **storage target**, **bridge**, and an optional **VLAN tag**.
+3. **Hostname**, **memory** (2, 3 or 4 GB; `WASP_RAM` presets it), **storage target**, **bridge**, and an optional **VLAN tag**.
 4. **Network mode** — DHCP, or static IPv4 (address, prefix, gateway, DNS servers).
 5. **SSH public keys** — paste one, press Enter, paste another; blank line when done. A path loads every key in the file, so `~/.ssh/authorized_keys` works as a single answer. `del N` removes one before you commit. At least one is required: SSH is key-only. See [Multiple SSH keys](#multiple-ssh-keys) for what is validated and why.
 6. **Admin account username** (default `wpadmin`) — this becomes the `wheel`+`doas` account; its `doas` password is generated, and password SSH login is off.

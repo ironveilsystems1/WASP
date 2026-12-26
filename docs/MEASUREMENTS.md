@@ -101,12 +101,45 @@ machine, 240 uncached front pages:
 | Workers allowed | Visitors at once | Pages a second | Lost pages | Workers killed for memory |
 |---|---|---|---|---|
 | 150 (Apache's default, until 10.66) | 60 | 13.3 | 39 | 39 |
-| 16 (from 10.67) | 60 | 15.1 | 0 | 0 |
+| 16 (10.67) | 60 | 15.1 | 0 | 0 |
 | 16 | 150 | 14.8 | 0 | 0 |
 
 On six live sites a worker holds 6 to 18 MB of its own between requests, and one site's
 container had touched its limit. None had lost a worker. All six VMs used 580 to 690 MB of
 their 4 GB at the time.
+
+## How much memory a VM needs
+
+One test VM on Proxmox, 2026-12-25 (10.67, 2 vCPU on a Xeon E5-2680 v4), made heavier than any
+live site here: WooCommerce, Elementor, Jetpack, Yoast, The Events Calendar and GiveWP, 17,984
+PHP files, the Wazuh agent running. The lowest free memory during each job, sampled every second:
+
+| Job | 4 GB: free, time | 2 GB: free, time |
+|---|---|---|
+| Nothing | 3,056 MB | 1,239 MB |
+| Full malware scan | 2,461 MB, 70 s | 695 MB, 96 s |
+| Scan of Alpine and the images | 2,445 MB, 43 s | 816 MB, 13 s |
+| Known flaws in plugins | 2,203 MB, 85 s | 413 MB, 84 s |
+| Newest backup restored | 2,443 MB, 23 s | 618 MB, 24 s |
+| The site imported: unpacked and scanned | 2,188 MB, 193 s | 351 MB, 241 s |
+| WordPress moved to another image | not measured | 821 MB, 87 s |
+| Both scans with 20 visitors at once | 2,371 MB, 71 s | 589 MB, 93 s |
+
+- **2 GB was enough for everything**, on a site heavier than most. The least left was 351 MB.
+  The request filter (AppSec) was on, using about 60 MB. It has a known memory leak and is
+  restarted at 448 MB; on a bad day that would take what was left, so a VM with it is safer at 3 GB.
+- 3 GB was not measured. It has 1 GB more to spare than the 2 GB column.
+- Two big jobs at once, an import during a malware scan for example, were not tried.
+
+**Workers on that VM.** 240 uncached front pages with 60 visitors at once:
+
+| Workers, container limit | Pages a second | Lost | Most memory in the container |
+|---|---|---|---|
+| 16, 768 MB (10.67), just after a start | 3.0 | 1 | 768 MB, one worker killed |
+| 10, 768 MB (from 10.68) | 8.1 | 0 | 436 MB |
+| 16, 1024 MB | 7.9 | 0 | 579 MB |
+
+Two processors are busy with fewer than ten pages at once, so more workers only cost memory.
 
 ## On live sites
 

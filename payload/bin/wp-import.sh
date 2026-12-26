@@ -255,8 +255,17 @@ _cleanup_set() {   # <id>
 # already ban on. They are set aside in the staging set, not deleted, and
 # taken out of the imported active_plugins. --keep-plugin <slug> keeps one.
 IMPORT_WITHHOLD="wordfence wps-hide-login rename-wp-login hide-my-wp wp-hide-security-enhancer limit-login-attempts-reloaded limit-login-attempts"
+# Comment spam filters, only where this VM keeps comments off (10.68), which is
+# how a new one starts: there is nothing for them to filter, and Akismet sends
+# each comment and visitor's address to an outside service.
+IMPORT_WITHHOLD_COMMENTS="akismet antispam-bee disable-comments disable-comments-rb anti-spam wp-spamshield"
+case "$("${WASP_SITE_TOOL:-/usr/local/bin/wasp-site.sh}" comments status 2>/dev/null)" in
+  "comments: off"*) IMPORT_WITHHOLD="$IMPORT_WITHHOLD $IMPORT_WITHHOLD_COMMENTS" ;;
+esac
 _withhold_why() {
   case "$1" in
+    akismet|antispam-bee|disable-comments|disable-comments-rb|anti-spam|wp-spamshield)
+      echo "comments are off on this VM (wasp-site.sh comments status), so there is nothing to filter" ;;
     wordfence) echo "WASP's malware and vulnerability scans, CrowdSec and its login guard cover it; its firewall cannot install here" ;;
     wps-hide-login|rename-wp-login|hide-my-wp|wp-hide-security-enhancer)
       echo "WASP moves the login to its own address, reachable only from the admin networks; a second rewrite fights it" ;;

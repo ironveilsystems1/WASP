@@ -7,7 +7,15 @@ to these decisions.
 
 - Proxmox VE 9, updated, and root on it. The installer warns about a host kernel that
   is open to CVE-2026-98432; Proxmox VE 8 no longer gets fixes for it
-- 2 CPU cores, 4 GB of memory and 20 GB of disk free for each site
+- 2 CPU cores, 2 to 4 GB of memory and 20 GB of disk free for each site:
+
+  | Memory | For |
+  |---|---|
+  | 2 GB | One ordinary site: pages, a blog, forms |
+  | 3 GB | A shop, or the request filter (AppSec). The installer's suggestion |
+  | 4 GB | A large or busy site |
+
+  You can change it later in Proxmox: shut the VM down, set the memory, start it
 - `minisign` on the Proxmox host, to check that the release is really ours:
   `apt install -y minisign`. Proxmox does not come with it
 - `rsync`, `fdisk` and `e2fsprogs` on the host too. The installer names any that is missing

@@ -65,7 +65,7 @@ done
 [ -n "$IMAGE" ] || { echo "wasp-wp-run.sh: --image is required" >&2; exit 2; }
 
 # The base wp-config extras, as stage 06 and the service have always used.
-WP_CONFIG_EXTRA='define("WP_DEBUG",false);define("DISALLOW_FILE_EDIT",true);define("WP_POST_REVISIONS",10);define("WP_AUTO_UPDATE_CORE","minor");define("WP_MEMORY_LIMIT","256M");define("WP_MAX_MEMORY_LIMIT","512M");define("DISABLE_WP_CRON",true);'
+WP_CONFIG_EXTRA='define("DISALLOW_FILE_EDIT",true);define("WP_POST_REVISIONS",10);define("WP_AUTO_UPDATE_CORE","minor");define("WP_MEMORY_LIMIT","256M");define("WP_MAX_MEMORY_LIMIT","512M");define("DISABLE_WP_CRON",true);'
 WP_EXTRA_VOLS=""
 if [ -r "$EXTRA_ENV" ]; then
   # shellcheck disable=SC1090
@@ -74,6 +74,10 @@ elif [ "$MODE" = run ]; then
   echo "⚠  $EXTRA_ENV is missing: the site address, the SMTP credential and the" >&2
   echo "   remoteip mask recorded at install are NOT in this container." >&2
 fi
+
+# WordPress's own image defines WP_DEBUG from WORDPRESS_DEBUG, before these are
+# read (10.68). A second define was a warning in the log for every page.
+WP_CONFIG_EXTRA=$(printf '%s' "$WP_CONFIG_EXTRA" | sed 's/define("WP_DEBUG",false);//')
 
 # Mounts as "host:container[:opts]" words, one per line. None contains a space.
 _mounts() {

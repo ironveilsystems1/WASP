@@ -172,8 +172,11 @@ show_status() {
   # permits turns a silent outage into a line of output.
   _relay_now=$(getent ahostsv4 "${SMTP_HOST:-}" 2>/dev/null | awk '{print $1}' | sort -u)
   if [ -n "$_relay_now" ]; then
+    # The mail rule itself (10.68). The first "ip daddr" in the ruleset is
+    # another rule's on a VM with restricted egress: a relay that worked was
+    # called DRIFTED. One address is printed without braces.
     _pinned=$(nft list ruleset 2>/dev/null \
-              | grep -oE 'ip daddr \{[^}]*\}' | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+')
+              | grep -E 'ip daddr .*tcp dport .*(587|465).* accept' | sed 's/.*ip daddr//; s/tcp dport.*//' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+')
     if [ -n "$_pinned" ]; then
       _drift=0
       for _a in $_relay_now; do

@@ -172,6 +172,12 @@ S="$T/staging/$(_latest)"
 echo ""
 echo "── keeping one"
 _reset; _mk
+# Comment spam filters stay out only where comments are off (10.68).
+printf '#!/bin/sh\necho "comments: off (closed everywhere, existing ones hidden)"\n' > "$T/site-off"; chmod +x "$T/site-off"
+o=$(WASP_SITE_TOOL="$T/site-off" _imp extract site-files.tar.gz); S=$(ls -dt "$T"/staging/*/ | head -1); S=${S%/}
+[ -d "$S/withheld/plugins/akismet" ] && grep -q '^akismet|comments are off' "$S/meta/withheld-plugins.txt" \
+  && _p "comments off on this VM: Akismet is not imported, and it says why" || _f "akismet" "$o"
+_reset; _mk; sleep 1
 o=$(_imp extract site-files.tar.gz --keep-plugin wordfence); rc=$?
 S="$T/staging/$(_latest)"
 [ -d "$S/files/public_html/wp-content/plugins/wordfence" ] && ! grep -q '^wordfence|' "$S/meta/withheld-plugins.txt" \

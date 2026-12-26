@@ -6,6 +6,19 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.68 — Measured on a heavy site
+
+A test VM was filled with six large plugins (17,984 PHP files) and put through every big job at 4 GB and at 2 GB. [Measurements](docs/MEASUREMENTS.md#how-much-memory-a-vm-needs).
+
+- **New: the installer asks how much memory.** 2, 3 or 4 GB, 3 suggested. It was 4 for every site. 2 GB was enough for every job, imports and updates included. `WASP_RAM` presets it.
+- **Ten Apache workers instead of sixteen.** On that site sixteen reached the container's limit and one was killed. Ten served more pages in half the memory.
+- **Fixed: a genuine plugin file was called CRITICAL.** GiveWP carries a barcode library that lists control characters by number, and a rule took that for a hidden word. An import would have taken the file out. The rule now asks for characters that print.
+- **A file identical to its published copy is never CRITICAL now**, whichever rule it matches. It is still reported, at HIGH, because a release can itself be poisoned; an import keeps it.
+- **An import leaves comment spam filters out** (Akismet, Antispam Bee and the like) when comments are off on the VM, as they are on a new one. `--keep-plugin akismet` brings it.
+- **Fixed: mail that worked was reported as about to stop.** `wp-mail.sh status` compared the relay with the first address list in the firewall, which is another rule's on some VMs. It reads the mail rule now.
+- **Fixed: a PHP warning in the log for every page view**, "Constant WP_DEBUG already defined". From the next time the WordPress container is created (`update.sh wp` does that).
+- Themes that ship with WordPress are no longer said to have no published copy.
+
 ## 10.67 — A crowd is not a disguise
 
 A review of 10.66 found the first two.

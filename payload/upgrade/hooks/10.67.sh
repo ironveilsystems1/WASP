@@ -12,9 +12,9 @@ cat >> "$F" <<'CONF'
 
 # Requests worked on at once (WASP 10.67). The others wait their turn.
 <IfModule mpm_prefork_module>
-    MaxRequestWorkers 16
+    MaxRequestWorkers 10
 </IfModule>
 KeepAliveTimeout 2
 CONF
-echo "Apache works on 16 requests at once from the next restart of WordPress (doas wp-hardening.sh restart-wp)"
+echo "Apache works on 10 requests at once from the next restart of WordPress (doas wp-hardening.sh restart-wp)"
 exit 0

@@ -161,17 +161,18 @@ emit_answers_template() {
 #   Line 2   Root password for the VM
 #   Line 3   Confirm root password
 #   Line 4   Hostname
-#   Line 5   Storage (e.g. local-lvm)
-#   Line 6   Bridge (e.g. vmbr0)
-#   Line 7   VLAN tag            (blank = none)
-#   Line 8   Network mode: 1 = DHCP
-#   Line 9   SSH public key      (blank = set an admin password instead)
-#   Line 10  ...or path to a .pub file (blank = admin password)
-#   Line 11  Admin account username
-#   Line 12  Admin account password
-#   Line 13  Confirm admin password
-#   Line 14  wp-admin custom slug (blank = default /wp-admin)
-#   Line 15  CrowdSec enrolment key (blank = skip)
+#   Line 5   Memory in GB        (blank = 3)
+#   Line 6   Storage (e.g. local-lvm)
+#   Line 7   Bridge (e.g. vmbr0)
+#   Line 8   VLAN tag            (blank = none)
+#   Line 9   Network mode: 1 = DHCP
+#   Line 10  SSH public key      (blank = set an admin password instead)
+#   Line 11  ...or path to a .pub file (blank = admin password)
+#   Line 12  Admin account username
+#   Line 13  Admin account password
+#   Line 14  Confirm admin password
+#   Line 15  wp-admin custom slug (blank = default /wp-admin)
+#   Line 16  CrowdSec enrolment key (blank = skip)
 #
 # Recommended for a throwaway test VM: DHCP networking, an admin password (not an
 # SSH key), the default admin slug. Replace every CHANGE-ME value below. The
@@ -180,6 +181,7 @@ emit_answers_template() {
 CHANGE-ME-ROOT-PW
 CHANGE-ME-ROOT-PW
 wp-test
+
 local-lvm
 vmbr0
 

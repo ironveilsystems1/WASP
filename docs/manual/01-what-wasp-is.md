@@ -42,7 +42,7 @@ Only Squid can reach out, and only to addresses on a list.
 - It does not make a bad plugin good. It limits the damage.
 - It does not run on anything but Proxmox VE.
 - It does not put two sites in one VM. One Proxmox server runs as many WASP VMs as it
-  has memory for, at 4 GB each by default: 50 sites need about 200 GB. That is what
+  has memory for, at 2 to 4 GB each: 50 ordinary sites need about 100 GB. That is what
   keeps one client's problem from being everybody's.
 - It does not protect against someone who controls the Proxmox server, or who is root
   on the VM.

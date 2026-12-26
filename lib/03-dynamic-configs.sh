@@ -852,12 +852,13 @@ ${WP_ADMIN_BLOCK}
 # (Apache warning AH00558). ServerName must be set — use the container hostname.
 ServerName wordpress
 
-# How many requests Apache works on at once (10.67). Its default, 150, does not
-# fit in this container's 768 MB: sixty visitors at once had workers killed and
-# pages lost. Two processors serve no more pages with more workers; the others
-# wait their turn. KeepAliveTimeout: an idle browser holds a worker that long.
+# How many requests Apache works on at once. Its default, 150, does not fit in
+# this container's 768 MB: a burst of visitors had workers killed and pages lost
+# (10.67). Ten, measured on a VM with two processors (10.68): more workers served
+# fewer pages and left no room for WordPress's scheduled jobs beside them.
+# KeepAliveTimeout: an idle browser holds a worker that long.
 <IfModule mpm_prefork_module>
-    MaxRequestWorkers 16
+    MaxRequestWorkers 10
 </IfModule>
 KeepAliveTimeout 2
 

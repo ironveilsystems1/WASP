@@ -181,6 +181,19 @@ while [[ -z "$ROOT_PASS" ]]; do
 done
 
 read -rp "  Hostname       [wordpress] : " HN; HN="${HN:-wordpress}"
+# Memory (10.68). It was 4 GB for every site; live sites use 0.6 to 0.7 GB of it.
+# What each size was tested with: docs/MEASUREMENTS.md. Presettable: WASP_RAM=<MB>.
+echo   "  Memory: 2) 2 GB, one ordinary site   3) 3 GB, a shop or the request filter"
+echo   "          4) 4 GB, large or busy, or several big jobs at once"
+_mem="${WASP_RAM:-}"
+if [[ -z "$_mem" ]]; then read -rp "  Memory in GB   [3] : " _mem; fi
+case "${_mem:-3}" in
+  2|2048) RAM=2048 ;; 3|3072) RAM=3072 ;; 4|4096) RAM=4096 ;;
+  *) if [[ "$_mem" =~ ^[0-9]+$ ]] && (( _mem >= 2048 && _mem <= 65536 )); then RAM="$_mem"
+     elif [[ "$_mem" =~ ^[0-9]+$ ]] && (( _mem >= 5 && _mem <= 64 )); then RAM=$((_mem * 1024))
+     else msg_error "Memory is a number of GB, 2 or more (WASP_RAM takes MB too)."; fi ;;
+esac
+unset _mem
 
 echo ""
 # ── Storage: listed correctly, defaulted to what exists, and validated ───────

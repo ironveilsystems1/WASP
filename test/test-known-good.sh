@@ -27,6 +27,7 @@ printf '<?php\n// load\n' > "$T/pristine/wp-includes/load.php"; printf '<?php\n/
 printf '<?php\n// admin\n' > "$T/pristine/wp-admin/admin.php"
 mkdir -p "$T/pristine/wp-admin/includes" "$T/pristine/wp-includes/js"; echo 'jq()' > "$T/pristine/wp-includes/js/jquery.js"
 printf '<?php\n$_old_files = array(\n\t%s,\n\t%s,\n);\n' "'wp-includes/class-old.php'" "'wp-includes/js/form/'" > "$T/pristine/wp-admin/includes/update-core.php"
+mkdir -p "$T/pristine/wp-content/themes/bundled"; printf '<?php\n// b\n' > "$T/pristine/wp-content/themes/bundled/functions.php"; printf '/*\nTheme Name: B\nVersion: 1.6\n*/\n' > "$T/pristine/wp-content/themes/bundled/style.css"
 cp -r "$T/pristine/." "$H/"
 
 _pl() {  # <folder> <name> <version>
@@ -92,6 +93,7 @@ _scan known
 _not "plugins/shop"   "a plugin that is as published says nothing, with one sum per file or several"
 _not "plugins/gappy"  "a file the list omits but the zip holds is not called planted"
 _not "themes/sea"     "a theme is compared with its zip"
+grep -q "bundled 1.6" "$T/log" && _f "a theme that ships with WordPress is called unpublished" || _p "a theme that ships with WordPress is compared with the image, and nothing is said"
 _not "paid"           "a paid plugin is not a finding"
 grep -q "recorded from today" "$T/log" && _p "...it is recorded, and the report says so" || _f "no word about the first record"
 _is  "Version its author never published: $W/plugins/liar" "a version WordPress.org never published"
@@ -148,6 +150,13 @@ _is "CRITICAL	malware_inside_an_archive: $W/uploads/old/backup.zip" "...and kept
 WASP_KG_MAP="$T/map" $SH "$T/scan.sh" --path "$H" yara > /dev/null 2>&1
 [ -s "$T/map" ] && [ ! -s "$T/curl.log" ] && _p "the signature scan reads the answer already made" || _f "compared twice"
 rm -rf "$W/uploads/old"
+
+# A rule can be wrong about a published file (TCPDF inside GiveWP, 10.67).
+echo '<?php eval(base64_decode($_POST["x"]));' > "$W/plugins/gappy/inc/own.php"; rm -f "$T/kg/lists/plugins_gappy"*; _publish gappy 1.1
+rm -f "$T/out"; WASP_FINDINGS_OUT="$T/out" PATH="$P2" $SH "$T/scan.sh" --path "$H" yara > /dev/null 2>&1
+grep "^CRITICAL" "$T/out" | grep -q "gappy" && _f "an import would take a published file out of its plugin" || _p "a published file is never CRITICAL, so an import keeps it"
+grep "^HIGH" "$T/out" | grep -q "gappy/inc/own.php" && _p "...and a match of the strongest rules is still said" || _f "a poisoned release would be silent"
+rm "$W/plugins/gappy/inc/own.php"; rm -f "$T/kg/lists/plugins_gappy"*; _publish gappy 1.1 inc/omitted.php
 
 # Deciding what a paid plugin should look like.
 $SH "$KNOWN" record plugins/paid > /dev/null && _scan known; _not "plugins/paid" "a reviewed change, recorded, is quiet"

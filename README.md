@@ -71,7 +71,7 @@ When a check cannot finish, WASP stops or says so. It never reports a guess as a
 | | |
 |---|---|
 | Time to a working site | About 15 minutes, most of it waiting |
-| Real WordPress malware found by signatures alone, on 2023 to 2026 samples the rules had never seen | 70% (53 of 76) |
+| Real WordPress malware found by signatures alone, on 2023 to 2026 samples the rules had never seen | 74% (56 of 76) |
 | Files of published plugins wrongly called CRITICAL | 0 of 20,947 |
 | Moving in a 920 MB site, unpacked, scanned and imported | About a minute |
 | Checking a live site of 16,000 files for malware, every file | 28 to 41 seconds |
@@ -87,14 +87,14 @@ How each was measured, and why not to read too much into it: [Measurements](docs
 |---|---|---|---|
 | Best at | Sites where a break-in would be expensive | Many sites, quickly, with a web interface | Trying something out |
 | Runs on hardware you control | Yes: your own Proxmox server. Nothing depends on ours | The server can be yours. The panel that runs it is theirs | Yes, your own Proxmox server |
-| How many sites | One in each VM, and as many VMs as your server has memory for: 50 sites need about 200 GB | Many together on one server | One in each container |
+| How many sites | One in each VM, and as many VMs as your server has memory for: 50 ordinary sites need about 100 GB | Many together on one server | One in each container |
 | If one site is hacked | The others are separate VMs, each with its own system, database and firewall | They share a server, kept apart by user accounts | Up to you |
 | What a hacked site can contact | Only its list | Up to you | Anything |
 | Looks after itself later | Updates, scans, restore tests, alerts | Yes, and somebody to call | Mostly up to you |
 | Web interface | No: a menu over SSH, and a read-only page for many sites | Yes | No |
 | Page cache | No: put one in front | Yes | No |
 | Runs on | Proxmox only | Most cloud servers | Proxmox |
-| Costs | Free. About 4 GB of memory a site | [SpinupWP](https://spinupwp.com/pricing/) from $12 a month; [GridPane](https://gridpane.com/pricing) has a free plan | Free |
+| Costs | Free. 2 to 4 GB of memory a site | [SpinupWP](https://spinupwp.com/pricing/) from $12 a month; [GridPane](https://gridpane.com/pricing) has a free plan | Free |
 
 *Compared from their public pages in December 2026. Tell us if something is wrong.*
 
@@ -153,7 +153,7 @@ It's also honest about where it stops. Every control here states its own limits,
 
 ---
 
-WASP is currently `10.67`. What changed: [CHANGELOG.md](CHANGELOG.md).
+WASP is currently `10.68`. What changed: [CHANGELOG.md](CHANGELOG.md).
 [MIT licence](LICENSE), © 2026 IronVeil Systems. It stands on other people's work, above
 all Alpine Linux, Podman, CrowdSec, Squid, Trivy and Jeff Starr's
 [8G Firewall](https://perishablepress.com/8g-firewall/): all credited in [NOTICE.md](NOTICE.md).
