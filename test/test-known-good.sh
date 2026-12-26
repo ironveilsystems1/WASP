@@ -81,10 +81,11 @@ chmod +x "$T/bin/"*
 sed -e "s#^WP_ROOT=.*#WP_ROOT=$H#" -e "s#^RULES=.*#RULES=$T/rules/wp-malware.yar#" -e "s#^RULES_UPLOADS=.*#RULES_UPLOADS=$T/rules/wp-malware-uploads.yar#" \
     -e "s#^RULES_PHP=.*#RULES_PHP=$T/rules/wp-malware-php.yar#" -e "s#^STATE=.*#STATE=$T/state#" -e "s#^QUARANTINE=.*#QUARANTINE=$T/q#" \
     "$REPO/payload/bin/wp-malware-scan.sh" > "$T/scan.sh"
-export WASP_KG_ROOT="$H" WASP_KG_STATE="$T/kg" WASP_STAGED_PAYLOAD="$T/staged" KNOWN="$REPO/payload/bin/wasp-known-good.sh" PATH="$T/bin:$PATH"
-_scan() { rm -f "$T/out"; WASP_FINDINGS_OUT="$T/out" $SH "$T/scan.sh" "$@" > "$T/log" 2>&1; touch "$T/out"; }
+export WASP_KG_ROOT="$H" WASP_KG_STATE="$T/kg" WASP_STAGED_PAYLOAD="$T/staged" KNOWN="$REPO/payload/bin/wasp-known-good.sh"
+P2="$T/bin:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH"; export PATH="$T/bin:$PATH"
+_scan() { rm -f "$T/out"; WASP_FINDINGS_OUT="$T/out" PATH="$P2" $SH "$T/scan.sh" "$@" > "$T/log" 2>&1; touch "$T/out"; }
 _has() { grep -qF "$1" "$T/out"; }
-_is()  { _has "$1" && _p "$2" || _f "$2" "$(cut -f1,2 "$T/out" | tr '\n' ';')"; }
+_is()  { _has "$1" && _p "$2" || _f "$2" "$(cut -f1,2 "$T/out" | sed "s#$W/##" | tr '\n' ';' | cut -c1-900)"; }
 _not() { _has "$1" && _f "$2" "$(grep -F "$1" "$T/out" | head -2)" || _p "$2"; }
 
 _scan known
@@ -176,5 +177,29 @@ rm -f "$T/org/offline"
 rm -rf "$T/kg/seen"; mkdir "$T/kg/seen"; $SH "$T/scan.sh" --path "$H" known >/dev/null 2>&1
 [ -z "$(ls "$T/kg/seen")" ] && _p "a scan of another tree records nothing" || _f "an import was recorded as this site" "$(ls "$T/kg/seen")"
 $SH "$KNOWN" status | grep -q "plugins/shop 2.0 .*wordpress.org's published copy" && _p "status names what each is compared with" || _f "status" "$($SH "$KNOWN" status | head -3)"
+
+# Many planted files are not "another product" (a gap a review found in 10.66).
+_pl five Five 1.0; for i in 1 2; do echo "<?php // $i" > "$W/plugins/five/$i.php"; done; _publish five 1.0
+for i in $(seq 11); do echo "<?php // words $i" > "$W/plugins/five/inc/class-p$i.php"; done; _scan known
+[ "$(grep -c "^HIGH	Not part of the published copy: $W/plugins/five/inc/class-p" "$T/out")" = 11 ] && _p "eleven files planted in a five-file plugin are eleven HIGH findings" || _f "a crowd of planted files is played down" "$(grep five "$T/out" | cut -f1,2 | head -3)"
+for f in 1.php 2.php inc/a.php; do echo '<?php // other' > "$W/plugins/five/$f"; done; _scan known
+_is "HIGH	Not the plugin or theme its folder is named after: $W/plugins/five" "most of the published files replaced: said at HIGH"
+_scan known; echo '<?php // later' > "$W/plugins/five/later.php"; _scan known
+_is "HIGH	Changed without a new version: $W/plugins/five/later.php" "...and held against its first record from then on"
+$SH "$KNOWN" record plugins/five >/dev/null; _scan known; _not "plugins/five" "...until somebody approves it"
+echo '<?php // after' > "$W/plugins/five/after.php"; _scan known; _is "Not part of the published copy: $W/plugins/five/after.php" "...and a file added after that is found"
+
+# WASP's own files: by what they are, not by what they are called.
+cp "$REPO"/payload/mu-plugins/*.php "$T/staged/mu-plugins/"; cp "$REPO"/payload/mu-plugins/*.php "$W/mu-plugins/"
+sed -i 's|WPVM_SLUG_PLACEHOLDER|team-door|g' "$W/mu-plugins/00-wpvm-login-slug.php"
+sed -i -e 's|WPVM_MFA_ENFORCE_PLACEHOLDER|1|g' -e 's|WPVM_MFA_GRACE_PLACEHOLDER|7|g' "$W/mu-plugins/03-wpvm-mfa-enforce.php"
+mkdir -p "$W/plugins/wasp-transfer"; unzip -p "$REPO/payload/lib/wasp-transfer.zip" wasp-transfer/wasp-transfer.php > "$W/plugins/wasp-transfer/wasp-transfer.php"
+export THREATS="$REPO/payload/bin/wasp-threats.sh" WASP_TRANSFER_PLUGIN="$REPO/payload/lib/wasp-transfer.zip"
+_scan full; grep -qE "mu-plugins/|wasp-transfer" "$T/out" && _f "the scan reports WASP's own files" "$(grep -E 'mu-plugins/|wasp-transfer' "$T/out" | cut -f1,2 | head -5)" || _p "nothing WASP ships is reported by any layer, this VM's settings filled in"
+sed -i "s|'team-door'|'team-door'.eval(\$_GET[1])|" "$W/mu-plugins/00-wpvm-login-slug.php"; echo '// one more line' >> "$W/mu-plugins/05-wasp-contact.php"; echo '<?php // x' > "$W/mu-plugins/09-wasp-event.php"; echo '// y' >> "$W/plugins/wasp-transfer/wasp-transfer.php"
+_scan quick
+_is "HIGH	WASP's own plugin was changed: $W/mu-plugins/00-wpvm-login-slug.php" "code where the sign-in address goes is a change"
+_is "HIGH	WASP's own plugin was changed: $W/mu-plugins/05-wasp-contact.php" "...and so is one more line in another"
+_is "mu-plugin not installed by WASP: $W/mu-plugins/09-wasp-event.php" "a name that only looks like ours"
 echo "  known-good: ${PASS} passed, ${FAIL} failed"
 [ "$FAIL" = 0 ]

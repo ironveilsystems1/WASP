@@ -57,6 +57,7 @@ fi
 WP_ROOT="${WASP_KG_ROOT:-/home/wpuser/wp/html}"
 KG="${WASP_KG_STATE:-/var/lib/wp-malware-scan/known-good}"
 ORG="${WASP_KG_ORG:-https://downloads.wordpress.org}"
+TRANSFER="${WASP_TRANSFER_PLUGIN:-/usr/local/lib/wasp/wasp-transfer.zip}"
 STAGED="${WASP_STAGED_PAYLOAD:-/etc/wp-install/payload}"
 TAB="$(printf '\t')"
 umask 077
@@ -93,6 +94,20 @@ _main() {
   done
 }
 _ver() { head -c 8192 "$1" 2>/dev/null | tr '\r' '\n' | sed -n 's/^[[:space:]*\/#@]*[Vv]ersion:[[:space:]]*//p' | head -1 | sed 's/[[:space:]]*\(\*\/.*\)\{0,1\}$//'; }
+
+# _own <mu-plugin>: is it the release's, with this VM's own sign-in address and
+# two-factor settings filled in? Only plain values count: anything else written
+# there is a change like any other.
+_own() {
+  cp "$STAGED/mu-plugins/${1##*/}" "$W/mu" || return 1
+  if grep -q '_PLACEHOLDER' "$W/mu"; then
+    _sl=$(sed -n "s/^ *define( 'WPVM_LOGIN_SLUG', '\([a-z0-9-]*\)' );\$/\1/p" "$1" | head -1)
+    _en=$(sed -n "s/^ *define( 'WPVM_MFA_ENFORCE', \([01]\) );\$/\1/p" "$1" | head -1)
+    _gr=$(sed -n "s/^ *define( 'WPVM_MFA_GRACE_DAYS', \([0-9]*\) );\$/\1/p" "$1" | head -1)
+    sed -i -e "s|WPVM_SLUG_PLACEHOLDER|${_sl}|g" -e "s|WPVM_MFA_ENFORCE_PLACEHOLDER|${_en}|g" -e "s|WPVM_MFA_GRACE_PLACEHOLDER|${_gr}|g" "$W/mu"
+  fi
+  cmp -s "$1" "$W/mu"
+}
 
 # _published <plugins|themes> <slug> <version>: prints the list to compare with,
 # or none | unpublished | noanswer.
@@ -148,7 +163,7 @@ _join() {
     FILENAME == ARGV[1] {
       k = $1 "/" $2; ver[k] = $3; basis[k] = $4
       if (substr($4, 1, 1) == "/") { while ((getline l < $4) > 0) { i = index(l, "\t"); p = substr(l, i + 1); ok[k "/" p, substr(l, 1, i - 1)] = 1; name[k "/" p] = 1 } close($4) }
-      else if ($4 == "none" || $4 == "unpublished") {
+      else if ($4 == "none" || $4 == "unpublished" || $4 == "other") {
         f = kg $1 "_" $2 "_" $3 ".tsv"
         while ((getline l < f) > 0) { i = index(l, "\t"); seen[k] = 1; was[k "/" substr(l, i + 1)] = substr(l, 1, i - 1) } close(f) }
       next }
@@ -184,6 +199,22 @@ _classify() {
     awk -F '\t' -v OFS='\t' 'FILENAME == ARGV[1] { n[$0] = 1; next } $1 == "added" && ($3 in n) { $1 = "unknown" } { print }' "$W/nozip" "$W/s" > "$W/s2" && mv "$W/s2" "$W/s"
   fi
 
+  # Another product under a published name (10.67): most of the PUBLISHED files
+  # are missing or different. Counting what was added instead let eleven planted
+  # files in a five-file plugin pass as "another product", one mild line. Such a
+  # folder is then held against its first record, like a paid one.
+  awk -F '\t' -v OFS='\t' '
+    pass == 1 { if ($3 != "-") { n[$3]++; if ($1 == "verified") v[$3]++; if ($1 == "modified" || $1 == "added") d[$3]++ } next }
+    { k = $2 " " $3; if (substr($4, 1, 1) == "/" && d[k] > 10) {
+        p = 0; split("", seen)
+        while ((getline l < $4) > 0) { f = substr(l, index(l, "\t") + 1); if (f ~ /\.(php[0-9]?|phtml|phar|inc|js)$/ && !(f in seen)) { seen[f] = 1; p++ } } close($4)
+        if (v[k] * 2 < p) { print k, d[k] " of " n[k] > out; $4 = "other" } }
+      print }' out="$W/other" pass=1 "$W/s" pass=2 "$W/c" > "$W/c2" && mv "$W/c2" "$W/c"
+  if [ -s "$W/other" ]; then
+    _join "$W/c" "$W/h" > "$W/s"
+    awk -F '\t' -v OFS='\t' '{ print "component", $1, "other-product", $2 }' "$W/other" >> "$W/s"
+  fi
+
   # Core, and what WordPress ships in wp-content, against the pinned image.
   # Its list is MD5 and names .php and .js files, so only those are judged by it.
   if [ -s "${WASP_KG_PRISTINE:-}" ]; then
@@ -207,27 +238,29 @@ _classify() {
         if (r ~ /^wp-(admin|includes)\// || (r in name)) $3 = "WordPress core"
         print $1 "\t" $2 "\t" $3 "\t" $4 }' "$WASP_KG_PRISTINE" "$W/m" "$W/s" > "$W/s2" && mv "$W/s2" "$W/s"
   fi
-  # WASP's own must-use plugins, against the copies of the signed release.
+  # What WASP itself put in the site: its must-use plugins and the plugin a site
+  # is pulled with. By content, against the signed release, never by name: a name
+  # is the first thing malware would borrow (10.67).
+  : > "$W/own"; : > "$W/fake"
   awk -F '\t' -v r="$ROOT/wp-content/mu-plugins/" '$1 == "outside" && index($2, r) == 1 { print $2 }' "$W/s" | while IFS= read -r _f; do
-    cmp -s "$_f" "$STAGED/mu-plugins/${_f##*/}" && printf '%s\n' "$_f"
-  done > "$W/own"
+    [ -f "$STAGED/mu-plugins/${_f##*/}" ] && [ "${_f%/*}" = "$ROOT/wp-content/mu-plugins" ] || continue
+    if _own "$_f"; then printf '%s\n' "$_f" >> "$W/own"; else printf '%s\n' "$_f" >> "$W/fake"; fi
+  done
+  _tp="$ROOT/wp-content/plugins/wasp-transfer/wasp-transfer.php"
+  [ -f "$_tp" ] && unzip -p "$TRANSFER" wasp-transfer/wasp-transfer.php 2>/dev/null | cmp -s - "$_tp" && printf '%s\n' "$_tp" >> "$W/own"
+  if [ -s "$W/fake" ]; then
+    awk -F '\t' -v OFS='\t' 'FILENAME == ARGV[1] { o[$0] = 1; next } ($2 in o) { $1 = "modified"; $3 = "WASP" } { print }' "$W/fake" "$W/s" > "$W/s2" && mv "$W/s2" "$W/s"
+  fi
   if [ -s "$W/own" ]; then
     awk -F '\t' -v OFS='\t' 'FILENAME == ARGV[1] { o[$0] = 1; next } ($2 in o) { $1 = "verified"; $3 = "WASP" } { print }' "$W/own" "$W/s" > "$W/s2" && mv "$W/s2" "$W/s"
   fi
 
-  # A folder whose files mostly differ is another product under that name, not
-  # a plugin with hundreds of planted files. One line, and no published copy.
-  awk -F '\t' -v OFS='\t' '
-    pass == 1 { if ($3 != "-" && $3 != "WordPress core" && $3 != "WASP") { n[$3]++; if ($1 == "modified" || $1 == "added") d[$3]++ } next }
-    ($1 == "modified" || $1 == "added") && d[$3] > 10 && d[$3] * 2 > n[$3] { if (!($3 in told)) { told[$3] = 1; print "component", $3, "other-product", d[$3] " of " n[$3] } $1 = "recorded" }
-    { print }' pass=1 "$W/s" pass=2 "$W/s" > "$W/s2" && mv "$W/s2" "$W/s"
-
   # The first record of what has no published copy. Only for this site itself:
   # an import being checked is not a state to remember.
   while IFS="$TAB" read -r _t _s _v _w; do
-    case "$_w" in none|unpublished|noanswer|orphan) printf 'component\t%s %s\t%s\t%s\n' "$_s" "$_v" "$_w" "$_t/$_s" ;; *) continue ;; esac
+    case "$_w" in other) ;; none|unpublished|noanswer|orphan) printf 'component\t%s %s\t%s\t%s\n' "$_s" "$_v" "$_w" "$_t/$_s" ;; *) continue ;; esac
     [ "${2:-}" = --live ] && [ "$_v" != - ] || continue
-    case "$_w" in none|unpublished) ;; *) continue ;; esac
+    case "$_w" in none|unpublished|other) ;; *) continue ;; esac
     _o="$KG/seen/${_t}_${_s}_${_v}.tsv"; [ -e "$_o" ] && continue
     if ls "$KG/seen/${_t}_${_s}_"[0-9]*.tsv >/dev/null 2>&1; then printf 'component\t%s %s\tnew-version\t%s\n' "$_s" "$_v" "$_t/$_s"
     else printf 'component\t%s %s\tfirst-seen\t%s\n' "$_s" "$_v" "$_t/$_s"; fi
@@ -236,8 +269,9 @@ _classify() {
   awk -F '\t' -v OFS='\t' '$1 == "component" { print; next } { print $1, $2, $3 }' "$W/s"
 }
 _record() {
+  mkdir -p "$KG/${4:-seen}"
   awk -v d="$ROOT/wp-content/$1/$2/" 'substr($0, 67, length(d)) == d { print substr($0, 1, 64) "\t" substr($0, 67 + length(d)) }' "$W/h" > "$W/r" \
-    && mv "$W/r" "$KG/seen/$1_$2_$3.tsv"
+    && mv "$W/r" "$KG/${4:-seen}/$1_$2_$3.tsv"
 }
 
 _named() {   # plugins/<dir> -> T S V, or say why not
@@ -254,7 +288,7 @@ classify) [ $# -ge 2 ] || { sed -n '5,7p' "$0"; exit 2; }
 status)
   ROOT="$WP_ROOT"; _components "$ROOT" | while IFS="$TAB" read -r _t _s _v _w; do
     case "$_w" in
-      "$KG/vendor/"*) _x="the vendor's zip you gave it" ;;
+      "$KG/vendor/"*) _x="the vendor's zip, or the files, you approved" ;;
       /*) _x="wordpress.org's published copy" ;;
       none) _x="no published copy: the files as first seen$( [ -e "$KG/seen/${_t}_${_s}_${_v}.tsv" ] && printf ' on %s' "$(date -r "$KG/seen/${_t}_${_s}_${_v}.tsv" +%Y-%m-%d 2>/dev/null)")" ;;
       unpublished) _x="on wordpress.org, but not this version: the files as first seen" ;;
@@ -283,7 +317,10 @@ vendor|record)
   [ $# -ge 2 ] && _named "$2" || { echo "✗  Name a plugin or theme folder of this site, such as plugins/elementor-pro" >&2; exit 1; }
   ROOT="$WP_ROOT"
   if [ "$1" = record ]; then
-    _files "$ROOT/wp-content/$T/$S" > "$W/h"; _record "$T" "$S" "$V"
+    _files "$ROOT/wp-content/$T/$S" > "$W/h"
+    # One that has a published copy is compared with that first, so what you
+    # reviewed takes its place, as a vendor's zip does.
+    case "$(_published "$T" "$S" "$V")" in /*) _record "$T" "$S" "$V" vendor ;; *) _record "$T" "$S" "$V" ;; esac
     echo "✔ $S $V: compared with its files as they are now, from now on"
   else
     [ -f "${3:-}" ] && _ziplist "$3" "$W/l" || { echo "✗  ${3:-(no zip named)} is not a zip with a plugin or theme in it" >&2; exit 1; }

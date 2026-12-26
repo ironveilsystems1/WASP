@@ -79,7 +79,8 @@ The first compromised site imported with WASP carried a hex-obfuscated SEO-spam 
 
 - WordPress.org is told the name and version of each plugin and theme, as WordPress's own update check does.
 - Its list sometimes leaves out files that are in its own zip. Before a file is called added, WASP looks in the zip.
-- A folder where most files differ is another product with the same name. That is one line, not hundreds.
+- When most of the *published* files are missing or different, the folder is another product with the same name, or was replaced. That is one HIGH line, and the files are held against their first record from then on. What was added does not count towards this (10.67): eleven planted files used to be enough to pass as another product.
+- WASP's own must-use plugins and its transfer plugin are compared with the signed release, this VM's sign-in address and two-factor settings filled in. A file with one of those names and other content is HIGH.
 
 **`wasp-threats.sh`** is where those patterns live: read-only, usable on its own against any tree or dump, and the one copy the importer, the scanner and the clean-up all call.
 

@@ -792,12 +792,12 @@ fi
 # WordPress image only extracts core when the docroot is empty. An image update
 # alone leaves the OLD core in place, so a VM can report a patched tag while
 # serving a version with a known login-page CVE. Read the files, not the tag.
-_wpver=$(podman exec wordpress sh -c 'sed -n "s/^[[:space:]]*\\\$wp_version[[:space:]]*=[[:space:]]*[\x27\"]\\([^\x27\"]*\\)[\x27\"].*/\\1/p" /var/www/html/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null)
+_wpver=$(podman exec wordpress sh -c 'sed -n "s/^[[:space:]]*\\\$wp_version[[:space:]]*=[^0-9]*\\([0-9][0-9A-Za-z.-]*\\).*/\\1/p" /var/www/html/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null)
 _wptag=$(sed -n 's/^WP_TAG=//p' /etc/wp-install/pinned.env 2>/dev/null | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//' | head -1)
 # The version the image carries, from the image's own copy (10.65). A tag names
 # a release line ("7.1-php8.4-apache" holds 7.1.5), so comparing core with the
 # tag's text called an up-to-date site outdated.
-_wpimg=$(podman exec wordpress sh -c 'sed -n "s/^[[:space:]]*\\\$wp_version[[:space:]]*=[[:space:]]*[\x27\"]\\([^\x27\"]*\\)[\x27\"].*/\\1/p" /usr/src/wordpress/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null)
+_wpimg=$(podman exec wordpress sh -c 'sed -n "s/^[[:space:]]*\\\$wp_version[[:space:]]*=[^0-9]*\\([0-9][0-9A-Za-z.-]*\\).*/\\1/p" /usr/src/wordpress/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null)
 case "$_wpimg" in [0-9]*) : ;; *) _wpimg="" ;; esac
 if [ -n "$_wpver" ] && [ -n "$_wptag" ]; then
   _wpold=1

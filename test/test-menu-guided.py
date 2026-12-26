@@ -155,7 +155,7 @@ def main():
             scr = drive(shell, menu, env, ["a", "b", "zz", "?", "", "q"])
             ok("All tools" in scr and "The lights at the top" in scr, "All tools, back, a wrong key and help", scr)
             col = drive(shell, menu, dict(env, TERM="xterm"), ["q"], raw=True)
-            ok("\x1b[36m" in col and "\x1b[" not in drive(shell, menu, dict(env, TERM="xterm", NO_COLOR="1"), [], raw=True).replace("\x1b[H\x1b[2J", "").replace("\x1b[3J", ""),
+            ok("\x1b[36m" in col and "\x1b[" not in re.sub(r"\x1b\[(H|[23]?J)", "", drive(shell, menu, dict(env, TERM="xterm", NO_COLOR="1"), [], raw=True)),   # clear: ncurses sends 2J, BusyBox J
                "colour without tput, and none with NO_COLOR", repr(col[:300]))
         finally:
             shutil.rmtree(t, ignore_errors=True)

@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.66 (2026-12-25).*
+*As of 10.67 (2026-12-25).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -115,6 +115,9 @@ ticked once.
 | The generated proxy settings, pasted into a live NPMplus | NPMplus is in production in front of six WASP sites, with settings made by hand. The text `nginx-snippet` prints (10.59) is tested in a real nginx laid out like NPM and NPMplus, and has not been pasted into either product | Print it for one site, compare it with what that site uses, then the five checks it lists |
 | Files compared with their published copies (10.66), on a live site | `test/test-known-good.sh` has WordPress.org stood in. WordPress.org's real answers for a known, an unknown and a paid plugin or theme were looked up and are what the test assumes. Read-only on six live sites, 2026-12-25: no file in `wp-admin` or `wp-includes` that WordPress did not ship; one site had six left over from 7.1 | After the first upgrade: `wp-malware-scan.sh known`. How many files are vouched for, what is flagged, and whether each flag is right |
 | A software bill of materials | Images are pinned by digest, but there is no file an auditor can load | Trivy is already on the VM and can write CycloneDX: one file per image and one for Alpine, kept with each release or on the VM |
+| An opt-in page cache at the proxy | About 30 uncached pages a second is what a VM does. A cached page never reaches the VM, so neither do its country filter, its CrowdSec ban list, its access log and its maintenance page: each needs an answer first | Anonymous GET only, one to five minutes, the old copy served while a new one is made; never with a cookie, a cart, a password-protected post or a preview. Tests that try to be shown another visitor's page, then a live NPMplus |
+| Smaller VMs | Six live sites use 580 to 690 MB of their 4 GB. The peaks are the scans, an import, a restore and an image rebuild, and none has been measured on less than 4 GB | A test VM at 2 GB and at 3 GB through each of those, then a size to choose in the installer |
+| Images already in the Media Library | WebP is for new uploads only, and is off on VMs built before 10.38 until switched on: `wasp-site.sh webp on` | A one-time conversion that keeps the originals and changes the addresses in pages, with a way back |
 | No outside security audit, and one person publishes | The IronVeil Systems team works on WASP; one of them signs and posts each release. If that person is away, nothing can be released | A second person who can sign, with a key of their own; a review by someone outside the team, with a scope (the import, the update candidate and the egress boundary first) |
 | VMs built without Squid | `validate-wordpress.sh` fails them from 10.58; the firewall rules that make it a boundary come from the installer | Rebuild and import. A way to add it to a running VM would need the rules made on the VM, and the site's own list first (`wasp-egress discovery` needs Squid) |
 | An import timed on a real VM | 10.65 has scans, upgrades and load from real VMs in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md); the import times are still from a test machine, without Squid or Podman | Import a site of known size on a WASP VM and record it. Then the same load test through a reverse proxy, with TLS |

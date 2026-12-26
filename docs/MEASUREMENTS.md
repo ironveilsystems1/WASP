@@ -37,9 +37,12 @@ author shipped. That makes room for broad rules (the NSA's) on the files nobody 
 A real site is in between. The broad rules find 4 more of the 76 infections and 17 more of
 the 184 webshells, all as SUSPICIOUS.
 
-- **A file planted in a published plugin or in WordPress is found every time**, whatever is
-  in it. No percentage applies: it is a comparison. It says nothing about a file in a paid
-  plugin that was already bad on the first day.
+- **A file planted in a published plugin or in WordPress is found by comparison**, whatever
+  is in it, so no percentage applies. The limits: WordPress.org has to answer; most of the
+  plugin's own files must still be as published (if not, the whole folder is one HIGH
+  finding); and it says nothing about a paid plugin that was already bad on the first day.
+  In 10.66 eleven or more planted files in a small plugin were shown as one mild line.
+  10.67 lists every one.
 - **Rulesets we tried and did not ship:** YARA Forge, YARA-Rules, lw-yara and Pressidium's.
   Together they found one more webshell than this, and called 508 clean files bad.
 - **Comparing 20,500 plugin and theme files** took 1.5 s. The WordPress core check went from
@@ -91,6 +94,19 @@ rules are Arnim Rupp's, from [signature-base](https://github.com/Neo23x0/signatu
 ordinary plugins; from 10.66 it is about 10,000. Sites here have 4,300 to 9,300. A file that
 does not fit is compiled again on every request. A site whose files already fitted will not
 get faster from this.
+
+**Workers (10.67).** WordPress 7.2 with nine plugins under the container's 768 MB, on the test
+machine, 240 uncached front pages:
+
+| Workers allowed | Visitors at once | Pages a second | Lost pages | Workers killed for memory |
+|---|---|---|---|---|
+| 150 (Apache's default, until 10.66) | 60 | 13.3 | 39 | 39 |
+| 16 (from 10.67) | 60 | 15.1 | 0 | 0 |
+| 16 | 150 | 14.8 | 0 | 0 |
+
+On six live sites a worker holds 6 to 18 MB of its own between requests, and one site's
+container had touched its limit. None had lost a worker. All six VMs used 580 to 690 MB of
+their 4 GB at the time.
 
 ## On live sites
 

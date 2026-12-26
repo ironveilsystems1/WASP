@@ -106,8 +106,13 @@ Without the zip, WASP can tell you that a file changed later, not that it was ba
 | Not part of the published copy | A file the author never shipped. Some plugins write files for themselves; ask which. Otherwise it was planted |
 | Changed from the published copy | Somebody edited it. You? `accept` it. Not you? Reinstall the plugin |
 | Changed without a new version | The same, for a paid plugin. Reviewed it? `doas wasp-known-good.sh record plugins/<folder>` |
+| Not the plugin or theme its folder is named after | Most of its files are not the published ones. A paid plugin with the same name? Give WASP the vendor's zip. Otherwise it was replaced |
+| WASP's own plugin was changed | A file with one of WASP's names that is not WASP's. Treat it as a break-in |
 | Not part of WordPress | Treat it as a break-in |
 | Files of older WordPress versions | Harmless leftovers of an update. `doas wasp-known-good.sh leftovers --remove` moves them away |
+
+WASP's own files in the site are recognised by their content, compared with the signed
+release, so they are never reported and nothing can hide behind their names.
 
 **How much do the signatures catch?** We measure it. On malware found on real WordPress
 sites between 2023 and 2026, none of which the rules were written from, about 3 in 4.

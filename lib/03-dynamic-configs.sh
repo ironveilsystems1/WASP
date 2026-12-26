@@ -852,6 +852,15 @@ ${WP_ADMIN_BLOCK}
 # (Apache warning AH00558). ServerName must be set — use the container hostname.
 ServerName wordpress
 
+# How many requests Apache works on at once (10.67). Its default, 150, does not
+# fit in this container's 768 MB: sixty visitors at once had workers killed and
+# pages lost. Two processors serve no more pages with more workers; the others
+# wait their turn. KeepAliveTimeout: an idle browser holds a worker that long.
+<IfModule mpm_prefork_module>
+    MaxRequestWorkers 16
+</IfModule>
+KeepAliveTimeout 2
+
 # Disable directory listing and enable symlink following.
 # BUG FIX (v7-5): the custom wp-admin slug and the author=N enumeration block
 # both live INSIDE this <Directory> container now, not bare in server/global

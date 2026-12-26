@@ -6,6 +6,17 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.67 — A crowd is not a disguise
+
+A review of 10.66 found the first two.
+
+- **Fixed: planting many files lowered the alarm.** More than ten added files, if they were more than half of the plugin, made WASP take the folder for another product with the same name: one mild line instead of a HIGH finding for each. Now only the plugin's own published files decide that. If most of them are missing or changed, the folder is one HIGH finding and every later change to it is reported.
+- **Fixed: CI had failed since 10.61, on Alpine only.** Two of WASP's tests expected GNU tools where Alpine has BusyBox; the tools they test were right. Both now pass with either.
+- **WASP's own files are never reported by its scanners.** Its must-use plugins with this VM's sign-in address and two-factor settings in them, and the plugin a site is pulled with, are recognised by content against the signed release.
+- **Fixed: a changed WASP plugin passed the daily scan.** The check for foreign must-use plugins went by file name, so a file with one of WASP's names was taken for WASP's. It is HIGH now.
+- **Fixed: a burst of visitors could run WordPress out of memory.** Apache was allowed 150 workers in a container that holds about 30. Sixty visitors at once on a test site: 39 workers killed, 39 pages lost. Now 16 work and the rest wait: none lost, and as many pages a second. From the next restart of WordPress.
+- The comparison's own tests also run with BusyBox underneath, as on a VM.
+
 ## 10.66 — Is this the file its author published?
 
 - **New: every program file is compared with its published copy.** WordPress.org plugins and themes with WordPress.org, WordPress with the image, paid plugins with the vendor's zip or with how they first looked. An added or changed file is found whatever is in it. Part of the daily and full scans and of every import; alone: `wp-malware-scan.sh known`. See `wasp-known-good.sh`.
