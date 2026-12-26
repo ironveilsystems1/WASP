@@ -1185,6 +1185,8 @@ EOF
   WHAT IT ASKS YOU
     Nothing. Covers the last 7 days; from the console, another window:
       doas wp-hardening.sh embeds report 48      (hours)
+    Nobody has visited yet? This reads the site's pages itself:
+      doas wp-hardening.sh embeds scan
 
   EXAMPLE
     "frame  https://www.google.com  14 times on /contact-us/ /

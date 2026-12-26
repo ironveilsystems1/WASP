@@ -765,8 +765,9 @@ trivy_exception() {
   return 0
 }
 
+# scan_image <image> [the image running now]
 scan_image() {
-  local img="$1" rc
+  local img="$1" cur="${2:-}" rc
   if ! command -v trivy >/dev/null 2>&1; then
     # Never apply an image whose security state is unknown.
     echo "  ✗  Trivy is not available, and an image is only applied after a completed" >&2
@@ -835,6 +836,35 @@ scan_image() {
         10)
           echo "  ⚠  $(printf '%s\n' "$_fix" | grep -c .) HIGH/CRITICAL finding(s) in ${img} have a fix released that this image does not carry:"
           printf '%s\n' "$_fix" | head -20 | sed 's/^/       /'
+          # 10.70: refusing an image is only safer when the one that keeps
+          # running is better. Found on six sites: CrowdSec 1.8.3 was refused for
+          # 11 findings while 1.8.1, with 31, stayed. If every finding is in the
+          # running image too, the update can only take risk away. One finding of
+          # its own, or a running image that cannot be scanned, and it is argued.
+          if [ -n "$cur" ]; then
+            local _cj _crc _cfix _new=""
+            _cj=$(mktemp)
+            set +e
+            trivy image --cache-dir "${TRIVY_CACHE_DIR}" --exit-code 10 --ignore-unfixed \
+                 --severity HIGH,CRITICAL --scanners vuln --no-progress --quiet \
+                 --format json --output "${_cj}" "${cur}" 2>/dev/null
+            _crc=$?
+            set -e
+            _cfix=$(sed -n 's/.*"VulnerabilityID": *"\([^"]*\)".*/\1/p' "${_cj}" 2>/dev/null | sort -u)
+            rm -f "${_cj}"
+            if [ "$_crc" = 10 ] && [ -n "$_cfix" ]; then
+              local _v
+              for _v in $_fix; do
+                printf '%s\n' "$_cfix" | grep -qxF "$_v" || _new="${_new} ${_v}"
+              done
+              if [ -z "$_new" ]; then
+                echo "  ✔  The image running now has every one of them, $(printf '%s\n' "$_cfix" | grep -c .) in all."
+                echo "     The update adds none, so it goes ahead without an exception."
+                return 0
+              fi
+              echo "     Not in the image running now:${_new}"
+            fi
+          fi
           echo "     A newer image may carry the fix. Review the findings above before updating."
           _TRIVY_FIXABLE=$(printf '%s ' $_fix) trivy_exception "$img" || {
             echo "  Update aborted. Check for a newer image version."
@@ -1315,7 +1345,7 @@ do_wp_update() {
   esac
 
   setup_trivy
-  scan_image "${_UPD_PULL_REF}" || return 1
+  scan_image "${_UPD_PULL_REF}" "${WP_DIGEST:+${WP_REGISTRY}@${WP_DIGEST}}" || return 1
 
   # v7-7 (item 40): fail fast, before the pull + candidate-boot +
   # candidate-validate sequence below even begins, if wordpress-old already
@@ -1689,6 +1719,13 @@ do_wp_update() {
         else
           echo "  ✔  WordPress core files ${_core_before} → ${_core_after}"
         fi
+        # 10.70: copying the new files leaves the ones the new version dropped.
+        # WordPress's own updater deletes those, from a list it ships; WASP moves
+        # them to quarantine by the same list.
+        if [ -x /usr/local/bin/wasp-known-good.sh ]; then
+          _lo=$(/usr/local/bin/wasp-known-good.sh leftovers --remove 2>/dev/null) || _lo=""
+          case "$_lo" in *" moved to "*) echo "  ${_lo}" ;; esac
+        fi
         # A core update may need database migrations. wp-cli applies them; if
         # it is unavailable, WordPress prompts an admin on next login instead,
         # so this is a convenience rather than a correctness requirement.
@@ -1910,7 +1947,7 @@ do_db_update() {
   esac
 
   setup_trivy
-  scan_image "${_UPD_PULL_REF}" || return 1
+  scan_image "${_UPD_PULL_REF}" "${DB_DIGEST:+${DB_REGISTRY}@${DB_DIGEST}}" || return 1
 
   # v7-7 (item 39): fail fast, before the backup/pull/stop sequence below
   # even begins, if mariadb-old already exists (a stale leftover from an
@@ -2224,7 +2261,7 @@ do_squid_update() {
   esac
 
   setup_trivy
-  scan_image "${_UPD_PULL_REF}" || return 1
+  scan_image "${_UPD_PULL_REF}" "${SQUID_DIGEST:+${SQUID_REGISTRY}@${SQUID_DIGEST}}" || return 1
 
   require_clean_container_state squid squid-old || return 1
 
@@ -2299,7 +2336,7 @@ do_cs_update() {
   esac
 
   setup_trivy
-  scan_image "${_UPD_PULL_REF}" || return 1
+  scan_image "${_UPD_PULL_REF}" "${CS_DIGEST:+${CS_REGISTRY}@${CS_DIGEST}}" || return 1
 
   # v7-7 (item 39): fail fast, before the pull/stop sequence below, if
   # crowdsec-old already exists (a stale leftover from an update that was

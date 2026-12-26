@@ -157,6 +157,8 @@ case "$1" in
     [ -d "$C/$n" ] && [ "$(cat "$C/$n/state")" = running ] || exit 125
     [ "$1" = getent ] && { grep -qx wp-db "$C/$n/nets"; exit $?; }
     [ "$1" = chown ] && exit 0
+    # Copying WordPress's files out of the image: there is no image here.
+    case "$*" in *"cd /usr/src/wordpress"*) exit 0 ;; esac
     # The container's view: its env, its own address to MariaDB, Apache on :80.
     http=$WEB; sock=""
     if [ "$n" = wordpress-candidate ]; then
@@ -243,6 +245,7 @@ _suite() { # label shell PATH
   TAG=7.2-php8.5-apache
 
   # ── a good update ──
+  printf '#!/bin/sh\necho "$*" >> /tmp/kg.log\necho "✔ 6 file(s) of older WordPress versions moved to /var/lib/wp-quarantine/old-core-x"\n' > "$T/ulb/wasp-known-good.sh"; chmod +x "$T/ulb/wasp-known-good.sh"; rm -f "$T/tmp/kg.log"
   o=$(upd wp $TAG); rc=$?
   ce="$S/env-at-run.wordpress-candidate"
   { [ "$rc" = 0 ] && printf '%s' "$o" | grep -q "reads this database, was refused a write, and is refused" \
@@ -258,6 +261,9 @@ _suite() { # label shell PATH
     || _f "$L: candidate env" "$(cat "$ce" 2>/dev/null) / $(grep -n 'PASSWORD\|private' "$S/log" | head -3)"
   [ "$(Q "SELECT option_value FROM wordpress.wp_options WHERE option_id=1")" = live ] && _p "$L: ... production's data unchanged" || _f "$L: data" ""
 
+  { grep -qx 'leftovers --remove' "$T/tmp/kg.log" 2>/dev/null && printf '%s' "$o" | grep -q '6 file(s) of older WordPress versions moved'; } \
+    && _p "$L: files the new WordPress dropped are moved to quarantine (10.70)" || _f "$L: leftovers" "$(printf '%s' "$o" | tail -8)"
+  rm -f "$T/ulb/wasp-known-good.sh"
   printf '%s' "$o" | grep -q "It sees a filtered view" && grep -q '^WORDPRESS_DB_NAME=wp_cand_[0-9]*$' "$ce" && [ "$(grep -c '^WORDPRESS_DB_NAME=' "$ce")" = 1 ] \
     && _p "$L: the candidate is pointed at its filtered view, not the live database (10.57)" || _f "$L: view" "$(cat "$ce") $o"
   o=$(PRE=view_fails upd wp $TAG); rc=$?

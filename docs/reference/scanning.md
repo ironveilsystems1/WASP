@@ -511,6 +511,7 @@ Accepting a finding requires a written justification of at least 15 characters, 
 
 | Field | Why |
 |---|---|
+| **Only what the update would add** (10.70) | If the image running now has every one of the findings too, the update takes risk away and goes ahead without an exception. One finding of its own, or a running image that cannot be scanned, and it is argued |
 | **Image digest** | The exception applies to *that image only*. A different image has different vulnerabilities; a blanket "yes" outliving its subject is how exceptions become policy by accident |
 | **The CVE list** | So a reviewer can tell whether the reason still applies — the only question a review actually asks |
 | **Who accepted it** | |

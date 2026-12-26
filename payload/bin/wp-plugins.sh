@@ -855,7 +855,7 @@ _wf_match() {  # kind slug version
       else _ver_le "$_tv" "$3" && _in=0; fi
     fi
     [ "$_in" = 1 ] || continue
-    _xfix="wp-plugins.sh update-plugins $2"
+    _xfix="wp-plugins.sh update-${1}s $2"
     if [ -n "$_xup" ]; then
       # The same range test, against the version an update would install.
       _uin=1
@@ -961,7 +961,7 @@ $(_wp theme list --fields=name,version,status --format=csv 2>/dev/null \
       [ -z "$_feeds" ] || _wf_match "$_kind" "$_slug" "$_ver"
       if [ "${WPVULNERABILITY:-1}" = 1 ]; then
         case " ${WPV_SKIP:-} " in *" ${_slug} "*) continue ;; esac
-        _wpv_check "$_kind" "$_slug" "$_slug" "$_ver" "wp-plugins.sh update-plugins $_slug"
+        _wpv_check "$_kind" "$_slug" "$_slug" "$_ver" "wp-plugins.sh update-${_kind}s $_slug"
       fi
     done
   fi

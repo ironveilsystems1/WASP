@@ -172,6 +172,30 @@ all six VMs at once.
   restore-test`, which every site runs weekly) passed on all six: 19 to 80 tables, and as many
   posts as the live site.
 
+## Six sites brought up to date in one night
+
+2026-12-26: six production sites, each VM with 3 GB. 31 plugin and theme updates, WordPress 7.2 on PHP 8.5.14,
+and Alpine 3.24 to 3.25 (kernel 7.3, Podman 6.2) on the five that were not on it yet. After each step every
+published page (at most 80 a site) was fetched again and compared with the start: status, visible words,
+error messages.
+
+| Site | Pages | Differ at the end | Front page before (ms) | After (ms) | Pages a second before | After |
+|---|---|---|---|---|---|---|
+| 1 | 13 | 0 | 181 | 234 | 15.4 | 14.3 |
+| 2 | 23 | 0 | 651 | 374 | 6.7 | 11.8 |
+| 3 | 17 | 0 | 377 | 311 | 10.0 | 10.5 |
+| 4 | 6 | 0 | 160 | 146 | 20.0 | 22.2 |
+| 5 | 80 | 0 | 386 | 386 | 11.1 | 11.1 |
+| 6 | 23 | 0 | 381 | 381 | 11.8 | 11.8 |
+
+- **Front page:** median of 25, asked for on the VM. **Pages a second:** 200 front pages, 10 at a time, timed in
+  whole seconds. Live sites; differences under about 30 % are noise. Site 2 is clearly faster, and no site clearly slower.
+- **Alpine 3.24 to 3.25** took 147 to 161 seconds a VM, reboot included. Every after-reboot check passed.
+- **Files against their published copies** (`wp-malware-scan.sh known`), before the updates: 46,463 of 50,750 PHP and
+  JavaScript files identical, 4,260 in paid or bespoke plugins and themes, no planted or changed file.
+- **Restores:** each site's new backup restored into a throwaway database, 17 checks passed on every site.
+- `validate-wordpress.sh` afterwards: 0 failed on all six.
+
 ## Many visitors at once
 
 A WASP VM as built (2 vCPU, 4 GB, on a Xeon E5-2680 v4; WordPress in its own container, PHP

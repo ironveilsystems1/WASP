@@ -186,6 +186,42 @@ else
   _f "BusyBox not found: the Alpine-shell pass did not run" "set BUSYBOX=/path/to/busybox"
 fi
 
+# ── embeds scan (10.70): the tool's own PHP against a small site ─────────────
+if command -v php >/dev/null 2>&1; then
+  mkdir -p "$T/scan/bin"; PT=$(( 21000 + RANDOM % 9000 ))
+  cat > "$T/scan/router.php" <<'PHP'
+<?php
+$p = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH); $mode = file_get_contents(__DIR__ . '/mode');
+if ($mode === 'down') { http_response_code(500); return; }
+$csp = $mode === 'maps' ? "default-src 'self'; script-src 'self' 'unsafe-inline'; frame-src https://www.google.com"
+     : ($mode === 'all' ? "default-src 'self'; script-src 'self' https://*.google.com; frame-src https:" : "default-src 'self'; script-src 'self' 'unsafe-inline'");
+header(($mode === 'report' ? 'Content-Security-Policy-Report-Only: ' : 'Content-Security-Policy: ') . $csp);
+if ($_SERVER['HTTP_HOST'] !== 'shop.example') { http_response_code(404); return; }
+echo '<script src="https://shop.example/a.js"></script><script src="/b.js"></script><script>var x="https://evil.example"</script>';
+echo '<iframe loading="lazy" src="https://www.google.com/maps/embed?pb=1"></iframe>';
+if ($p === '/') echo '<a href="https://shop.example/contact/">c</a><a href="/contact/">c</a><a href="//else.example/x">e</a><a href="/doc.pdf">d</a><a href="/wp-admin/">w</a>';
+if ($p === '/contact/') echo '<script id="g" src="https://www.google.com/recaptcha/api.js?render=k"></script>';
+PHP
+  printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -e) export "$2"; shift ;; php) exec php ;; esac; shift; done\n' > "$T/scan/bin/podman"; chmod +x "$T/scan/bin/podman"
+  printf '' > "$T/scan/mode"; cp "$REPO/payload/apache-conf/wp-security-fallback.conf" "$T/scan/conf"
+  php -S "127.0.0.1:$PT" "$T/scan/router.php" >/dev/null 2>&1 & SP=$!
+  trap 'kill $SP 2>/dev/null; rm -rf "$T"' EXIT; sleep 1
+  for SH in "${WASP_TEST_SH:-sh}" "${BB:+$BB sh}"; do
+    [ -n "$SH" ] || continue; L=$(printf '%s' "$SH" | awk '{print $1}' | sed 's|.*/||')
+    sc() { printf '%s' "$1" > "$T/scan/mode"; env PATH="$T/scan/bin:$PATH" WP_DOMAIN=shop.example WASP_SCAN_BASE="http://127.0.0.1:$PT" WASP_APACHE_CONF="$T/scan/conf" WASP_EMBEDS_STATE="$T/scan/st" \
+             $SH "$REPO/payload/bin/wp-hardening.sh" embeds scan 2>&1; }
+    o=$(sc strict); rc=$?
+    { [ "$rc" = 1 ] && printf '%s' "$o" | grep -q 'frame-src) on 2 of 2 page' && printf '%s' "$o" | grep -q 'script-src) on 1 of 2 page(s): /contact/' \
+      && printf '%s' "$o" | grep -q 'embeds allow recaptcha' && printf '%s' "$o" | grep -q 'embeds allow google-maps' && ! printf '%s' "$o" | grep -q 'evil\|else\|shop.example'; } \
+      && _p "$L: scan: a blocked map and a blocked reCAPTCHA on a linked page are named, with the command" || _f "$L: scan strict" "$o"
+    o=$(sc maps); rc=$?
+    { [ "$rc" = 1 ] && ! printf '%s' "$o" | grep -q 'frame-src' && printf '%s' "$o" | grep -q 'recaptcha'; } && _p "$L: scan: what is allowed is not reported" || _f "$L: scan maps" "$o"
+    o=$(sc all); rc=$?; { [ "$rc" = 0 ] && printf '%s' "$o" | grep -q '2 page(s) read'; } && _p "$L: scan: wildcards and https: count as allowed" || _f "$L: scan all" "$o"
+    o=$(sc report); rc=$?; [ "$rc" = 0 ] && _p "$L: scan: a report-only header blocks nothing" || _f "$L: scan report" "$o"
+    o=$(sc down); rc=$?; [ "$rc" = 3 ] && _p "$L: scan: a site that cannot be read is said to be, not passed" || _f "$L: scan down" "$rc $o"
+  done
+fi
+
 echo ""
 printf '  passed %d   failed %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

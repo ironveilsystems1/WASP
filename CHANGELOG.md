@@ -6,6 +6,15 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.70 — What six live sites showed
+
+Six production sites were moved to WordPress 7.2, PHP 8.5 and Alpine 3.25 in one night, every page compared before and after. [Measurements](docs/MEASUREMENTS.md#six-sites-brought-up-to-date-in-one-night). It also turned up four faults.
+
+- **New: `wp-hardening.sh embeds scan`** reads the site's own pages and names every script or frame its security header blocks. Two sites had gone unnoticed: a footer map, and a contact form whose reCAPTCHA never loaded, so that WordPress took every message for spam and nobody was told. `validate-wordpress.sh` runs it and warns.
+- **Fixed: the image check refused updates that only removed risk.** CrowdSec 1.8.3 has 11 HIGH or CRITICAL findings with a fix; 1.8.1, which it would replace, has 31. The update was refused and the worse image stayed. Now, if the running image has every finding too, the update goes ahead. One finding of its own and a written reason is asked for, as before.
+- **Fixed: files that a new WordPress drops stayed behind** after `update.sh wp`. WordPress's own updater deletes them. They are moved to quarantine now, by WordPress's own list.
+- **Fixed: a vulnerable theme was reported with the command for plugins.** It says `update-themes` now.
+
 ## 10.69 — Submissions with an end date
 
 - **New: stored form submissions can expire.** Contact Form 7 with Flamingo keeps every message for ever. `wasp-site.sh forms keep 30` deletes messages and address book entries older than 30 days, once a day. No limit unless you set one.

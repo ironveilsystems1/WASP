@@ -541,6 +541,7 @@ doas wp-hardening.sh embeds allow google-maps recaptcha
 doas wp-hardening.sh embeds deny youtube
 doas wp-hardening.sh embeds add frame-src https://player.vimeo.com   # anything else
 doas wp-hardening.sh embeds mode report            # block nothing, report everything
+doas wp-hardening.sh embeds scan                   # read the site's own pages: what does the header block?
 doas wp-hardening.sh embeds report [hours]         # what browsers reported blocking (default 168)
 doas wp-hardening.sh embeds mode enforce
 ```
@@ -554,7 +555,7 @@ doas wp-hardening.sh embeds mode enforce
 
 Each change rewrites the public and wp-admin lines of `wp-security.conf` together, in place (the container is given that one file), and keeps the previous copy. Apache must accept it, or the old file goes back. Then WordPress restarts, which a graceful reload did not do for this header, and the live header is read back. A header edited by hand before 10.28 is adopted on first use, so a site fixed by hand keeps working.
 
-**Not sure what a site needs?** `embeds mode report` sends the policy as `Content-Security-Policy-Report-Only`. Nothing is blocked, and each page view that would have been blocked sends a report to the `08-wasp-csp-report.php` mu-plugin. That logs one line per report: the directive, the blocked origin (scheme and host only) and the page's path. It logs no visitor address, no query string and none of the code sample a browser may send, at most 300 lines an hour. `embeds report` groups those lines by host, names the service to allow, or prints the exact `embeds add` line. Browse the site, read the report, allow what it names, then `embeds mode enforce`. The enforcing header carries the same report address, so a later blocked embed shows up there as well.
+**Not sure what a site needs?** `embeds scan` reads the front page and up to 14 pages it links to, and names every script or frame the header would block, with the command that allows it. It needs no visitor. `validate-wordpress.sh` runs it too. What a page loads later, from a script, it cannot see; for that, `embeds mode report` sends the policy as `Content-Security-Policy-Report-Only`. Nothing is blocked, and each page view that would have been blocked sends a report to the `08-wasp-csp-report.php` mu-plugin. That logs one line per report: the directive, the blocked origin (scheme and host only) and the page's path. It logs no visitor address, no query string and none of the code sample a browser may send, at most 300 lines an hour. `embeds report` groups those lines by host, names the service to allow, or prints the exact `embeds add` line. Browse the site, read the report, allow what it names, then `embeds mode enforce`. The enforcing header carries the same report address, so a later blocked embed shows up there as well.
 
 `validate-wordpress.sh` checks that the live header matches the setting, warns while report-only mode is on, and says so when a Google embed was added by hand without the setting. Menu: Security, 35 to 37.
 

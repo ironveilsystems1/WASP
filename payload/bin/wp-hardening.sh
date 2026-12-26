@@ -107,7 +107,7 @@ show_status() {
   echo "          web-list | web-allow <ip> | web-deny <ip>"
   echo "          cti [ip|--status] | cti-key <key> [budget] | cti-watch"
   echo "          lynis [run] | disk | disk-check | tls [domain]"
-  echo "          embeds [status|allow <what>|deny <what>|add <directive> <origin>|"
+  echo "          embeds [status|scan|allow <what>|deny <what>|add <directive> <origin>|"
   echo "                  remove <directive> <origin>|mode report|enforce|report [hours]|apply]"
   echo "          headers [status|coop on|off|hotlink on|off|apply|check]"
   echo "          siem-allow <manager-ip> [ports] | siem-deny | siem-status"
@@ -316,6 +316,76 @@ _emb_live() {
     foreach ($hdr as $h) {
       if (stripos($h, "Content-Security-Policy") === 0) { echo $h, "\n"; }
     }' 2>/dev/null
+}
+# embeds scan (10.70): the scripts and frames the site's own pages load, against
+# the header they are served with. `embeds report` waits for a visitor's browser
+# to complain; an old browser, or nobody looking, leaves it empty. Found on two
+# sites that had gone unnoticed: a footer map, and a contact form whose
+# reCAPTCHA never loaded, so that every message was taken for spam. The front
+# page and up to 14 pages it links to. Exit 0 nothing blocked, 1 something is,
+# 3 the site could not be read.
+_emb_scan() {
+  _es_out=$(PRUN exec -i --user www-data -e "WASP_HOST=${WP_DOMAIN:-localhost}" -e "WASP_BASE=${WASP_SCAN_BASE:-http://127.0.0.1:80}" wordpress php <<'EMBSCAN'
+<?php
+error_reporting(0);
+$host = getenv('WASP_HOST'); $base = getenv('WASP_BASE'); $bare = preg_replace('/^www\./', '', $host);
+function wasp_get($base, $host, $path) {
+    $c = stream_context_create(['http' => ['timeout' => 20, 'follow_location' => 0, 'ignore_errors' => true,
+        'header' => "Host: $host\r\nX-Forwarded-Proto: https\r\n"]]);
+    $b = file_get_contents($base . $path, false, $c);
+    $h = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?: []) : ($http_response_header ?? []);
+    return [$b, $h];
+}
+function wasp_allows($csp, $dir, $origin) {
+    $d = [];
+    foreach (explode(';', $csp) as $p) { $t = preg_split('/\s+/', trim($p)); $n = strtolower(array_shift($t)); if ($n !== '' && !isset($d[$n])) $d[$n] = $t; }
+    $src = $d[$dir] ?? ($dir === 'frame-src' ? ($d['child-src'] ?? null) : null) ?? $d['default-src'] ?? null;
+    if ($src === null) return true;
+    $h = parse_url($origin, PHP_URL_HOST);
+    foreach ($src as $s) {
+        $s = strtolower($s);
+        if ($s === '*' || $s === 'https:' || $s === $origin || $s === $h) return true;
+        if (strpos($s, $origin . '/') === 0) return true;
+        $w = preg_replace('#^https?://#', '', $s);
+        if (strpos($w, '*.') === 0 && substr($h, -strlen(substr($w, 1))) === substr($w, 1)) return true;
+    }
+    return false;
+}
+$todo = ['/']; $seen = []; $bad = []; $read = 0;
+while ($todo && count($seen) < 15) {
+    $p = array_shift($todo); if (isset($seen[$p])) continue; $seen[$p] = 1;
+    [$b, $hdr] = wasp_get($base, $host, $p);
+    if (!is_string($b) || $b === '') continue;
+    $read++; $csp = '';
+    foreach ($hdr as $l) if (stripos($l, 'Content-Security-Policy:') === 0) $csp = trim(substr($l, 24));
+    if ($csp !== '' && preg_match_all('#<(script|iframe)\b[^>]*?\ssrc=["\']((?:https?:)?//([^/"\'?]+))#i', $b, $m, PREG_SET_ORDER)) {
+        foreach ($m as $x) {
+            $eh = strtolower($x[3]); if (preg_replace('/^www\./', '', $eh) === $bare) continue;
+            $dir = strtolower($x[1]) === 'script' ? 'script-src' : 'frame-src'; $o = 'https://' . $eh;
+            if (!wasp_allows($csp, $dir, $o)) $bad["$dir $o"][$p] = 1;
+        }
+    }
+    if ($p === '/' && preg_match_all('#<a\b[^>]*?\shref=["\'](?:https?://' . preg_quote($host, '#') . ')?(/[^"\'\#?]*)#i', $b, $m))
+        foreach (array_unique($m[1]) as $l) if (!preg_match('#^//|/wp-|\.[a-z0-9]{2,5}$#i', $l)) $todo[] = $l;
+}
+echo "read $read\n";
+foreach ($bad as $k => $ps) echo "blocked $k ", count($ps), ' ', implode(' ', array_slice(array_keys($ps), 0, 3)), "\n";
+EMBSCAN
+) || _es_out=""
+  case "$_es_out" in "read 0"*|"") echo "✗  The site's pages could not be read." >&2; return 3 ;; esac
+  _es_n=$(printf '%s\n' "$_es_out" | sed -n 's/^read //p')
+  _es_bad=$(printf '%s\n' "$_es_out" | sed -n 's/^blocked //p')
+  if [ -z "$_es_bad" ]; then echo "✔  ${_es_n} page(s) read: the security header blocks no script or frame they load"; return 0; fi
+  echo "⚠  The security header blocks what the site's own pages load:"
+  printf '%s\n' "$_es_bad" | while read -r _es_d _es_o _es_c _es_p; do
+    echo "   ${_es_o} (${_es_d}) on ${_es_c} of ${_es_n} page(s): ${_es_p}"
+    case "${_es_d} ${_es_o}" in
+      "frame-src https://www.google.com"|"frame-src https://maps.google.com") echo "      a Google map, usually:  doas wp-hardening.sh embeds allow google-maps" ;;
+      "script-src https://www.google.com"|"script-src https://www.recaptcha.net") echo "      reCAPTCHA, usually. Without it a form takes every message for spam:  doas wp-hardening.sh embeds allow recaptcha" ;;
+      *) echo "      if you know it:  doas wp-hardening.sh embeds add ${_es_d} ${_es_o}" ;;
+    esac
+  done
+  return 1
 }
 # Write both header lines from the settings, check Apache accepts them, restart
 # WordPress (a graceful reload did not apply a changed header on a field VM),
@@ -529,7 +599,8 @@ _embeds() {
         echo "report-only since $(sed -n 's/^report_since=//p' "$EMBEDS_STATE" | tail -1); allows: ${_what}"; return 2
       fi
       echo "allows: ${_what}"; return 0 ;;
-    *) echo "Usage: wp-hardening.sh embeds [status|allow <what>|deny <what>|add <directive> <origin>|remove <directive> <origin>|mode report|enforce|report [hours]|apply] [--no-restart]" >&2; return 1 ;;
+    scan) _emb_scan ;;
+    *) echo "Usage: wp-hardening.sh embeds [status|scan|allow <what>|deny <what>|add <directive> <origin>|remove <directive> <origin>|mode report|enforce|report [hours]|apply] [--no-restart]" >&2; return 1 ;;
   esac
 }
 
