@@ -6,6 +6,10 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.73 — A list is not a backdoor
+
+- **Fixed: a plugin's cached list in uploads was CRITICAL, every day.** MetForm keeps its icon outlines in a PHP file that only returns an array. The scan reads such a file with PHP's tokenizer, without running it, and notes it as data. [Anything that could run stays CRITICAL](docs/reference/scanning.md). `remediate` no longer plans to quarantine it either.
+
 ## 10.72 — Two checks that told the wrong story
 
 Both found by reading a real SIEM: one cried wolf every day, the other never spoke.

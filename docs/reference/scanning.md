@@ -32,6 +32,8 @@ wp-malware-scan.sh revoke <file>
 
 **Directory-index guards are the one legitimate PHP in uploads.** Plugins write `uploads/<dir>/index.php` holding nothing but `<?php // Silence is golden.` so the web server cannot list the directory. The structural check recognises one by *content* — at most 256 bytes, and nothing in it but the opening tag and that comment — and counts it instead of reporting it. The name buys nothing: an `index.php` with anything more in it is CRITICAL like any other PHP in uploads.
 
+**A plugin's cached list is the other (10.73).** Some plugins store data as a PHP file that only returns an array. PHP's own tokenizer reads the file without running it. If there is nothing in it but plain strings and numbers in one `return array(...)`, it is an `[info]` line. A variable, a function name, an include, a joined string, anything that would call something, or a long unbroken string, and it stays CRITICAL. It also stays CRITICAL when the WordPress container is not there to ask. `remediate` uses the same test.
+
 **Pointed at a tree with no `wp-content`, it says so.** Every structural check is relative to `<path>/wp-content`, so pointed one directory too high they would all pass having looked at nothing. `--path` must be the WordPress root; `wp-import.sh scan` finds that root itself.
 
 **Core integrity is the strongest check here**, and it's a side effect of digest pinning: the pinned image contains pristine WordPress core, is read-only, and was already Trivy-scanned. Most scanners have to fetch a checksum list over the network and trust it.
