@@ -6,6 +6,15 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.72 — Two checks that told the wrong story
+
+Both found by reading a real SIEM: one cried wolf every day, the other never spoke.
+
+- **Fixed: healthy 7-day certificates were called overdue, every day.** Let's Encrypt also issues certificates for 7 days, and the check warned at 14 days left whatever the length. It looks at the length now: 14 days left of 90, about 2 days left of 7. Found in a SIEM, where it was hiding a real one: a `www` name its certificate did not cover.
+- **Fixed: `embeds report` always said nothing was blocked.** It read Apache's log; PHP writes the reports to its own, `php-errors.log`.
+- **`embeds scan` checks style sheets too**, and the site's own `www` name: a page at `example.org` may not load from `www.example.org` unless the header says so.
+- **`embeds add media-src blob:`** for streaming video players. Refused for scripts.
+
 ## 10.71 — It read the wrong page
 
 - **Fixed: `embeds scan` passed every site without looking.** WASP's own Apache refuses a request that names no browser, and the scan sent none: it read the "403 Forbidden" page, found nothing blocked in it and said so. Seen within minutes on six sites, each reporting "1 page(s) read". It names itself now, only a page answered with 200 counts, and a site it cannot read is a warning in `validate-wordpress.sh`, not silence. Anything 10.70's scan said is worth nothing: run it again.

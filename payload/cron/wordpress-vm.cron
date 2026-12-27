@@ -99,10 +99,10 @@
 # heartbeat proving only that cron runs would report healthy through a
 # completely broken site.
 */10 * * * * /usr/local/bin/wp-notify.sh --heartbeat >/dev/null 2>&1
-# TLS expiry, daily at 09:00. Silent above 14 days. Warns at 14 rather than
-# 30 because Let's Encrypt renews at 30 — warning there would fire on every
-# healthy certificate and be ignored within a week. At 14, automatic renewal
-# has had time to run and has not.
+# TLS expiry, daily at 09:00. Silent until renewal is late, which depends on
+# how long the certificate was issued for: 14 days left of a 90-day one, about
+# 2 days left of a 7-day one. Warning any earlier would fire on every healthy
+# certificate and be ignored within a week.
 0 9 * * * /usr/local/bin/wp-hardening.sh tls-check >/dev/null 2>&1
 
 # Weekly file-integrity check: core and plugin files vs WordPress.org

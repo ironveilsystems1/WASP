@@ -146,7 +146,7 @@ TLS terminates at the proxy, so the VM cannot see its own certificate — this c
 
 It checks what a browser checks, for **both names**, the bare domain and `www` (or the bare domain when the site's address is `www`):
 
-- **days left**: warned at **14**, not 30. Let's Encrypt renews at 30, so warning there fires on every healthy certificate and gets ignored within a week. At 14, automatic renewal has had time to run and hasn't;
+- **days left**: warned when renewal is late, which depends on how long the certificate was issued for. A 90-day certificate is renewed at 30 days and warned about at **14**. A 7-day one is renewed at half its life and warned about at **about 2 days**. Any earlier fires on every healthy certificate and gets ignored within a week;
 - **the chain**: a proxy serving the certificate without its intermediate is refused by many browsers however far off its expiry is;
 - **the name**: a certificate that does not cover `www`, or a `www` host on the proxy with its own lapsed certificate, fails for everyone who types www. Until 10.28 only the bare name was checked; a missing `www` on a client's certificate was found by the link checker, not by this;
 - **reachability**: the daily check (09:00) used to exit with no alert when it could not connect, on the one path whose job is alerting. It now tries again 30 s later, then mails.

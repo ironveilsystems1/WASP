@@ -57,7 +57,7 @@ All of them: `bash test/run-all-checks.sh`, as root on a throwaway machine.
   Worth your time: what a broken-into WordPress process can reach through its capabilities, mounts, devices and
   namespaces. `podman inspect wordpress` on a test VM shows them all.
 - **An update candidate still sees some of production**: the site's files, with the salts in them, and the same way out.
-- **`embeds scan` is a check, not a browser.** It reads the scripts and frames written in up to 15 pages, not what a script adds later.
+- **`embeds scan` is a check, not a browser.** It reads the scripts, frames and style sheets written in up to 15 pages, not what a script adds later.
 - **The signature covers the code, not the Git history**: [what is signed](SIGNING.md#what-the-signature-covers-and-what-it-does-not).
 - **Paid plugins have no published checksum.** WASP compares them with the files it first
   saw, or with the vendor's zip if somebody gives it one.

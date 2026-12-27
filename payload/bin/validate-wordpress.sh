@@ -1010,7 +1010,7 @@ fi
 if [ -x /usr/local/bin/wp-hardening.sh ]; then
   _ebs_rc=0; _ebs=$(/usr/local/bin/wp-hardening.sh embeds scan 2>/dev/null) || _ebs_rc=$?
   case "$_ebs_rc" in
-    0) pass "The security header blocks no script or frame the site's pages load" ;;
+    0) pass "The security header blocks no script, frame or style sheet the site's pages load" ;;
     1) warn "The security header blocks what the site's own pages load" \
             "$(printf '%s\n' "$_ebs" | sed -n '2,7p' | sed 's/^ *//' | tr '\n' ' ') A blocked reCAPTCHA means a contact form loses every message." \
             "wp-hardening.sh embeds scan ; then embeds allow <service>" ;;

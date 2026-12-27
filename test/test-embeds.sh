@@ -175,6 +175,18 @@ LOG
   printf '%s' "$out" | grep -q 'embeds add frame-src https://forms.example.org' && _p "$L: ...and an unknown origin, with the command to add it" || _f "$L: report custom" "$out"
   printf '%s' "$out" | grep -q 'embeds add script-src inline' && _f "$L: inline" "suggested allowing inline" || _p "$L: ...but never suggests allowing inline code"
   : > "$W/logs/error.log"
+  # The field format (10.72): PHP's own log, a browser's -elem directive, a video.
+  cat > "$W/logs/php-errors.log" <<'LOG'
+[26-Dec-2026 18:28:55 UTC] [wasp-csp] style-src-elem blocked https://tips.example.org on /
+[26-Dec-2026 18:28:56 UTC] [wasp-csp] media-src blocked blob on /
+LOG
+  out=$(_e report)
+  printf '%s' "$out" | grep -q 'embeds add style-src https://tips.example.org' && _p "$L: report reads php-errors.log, where PHP writes" || _f "$L: php-errors.log" "$out"
+  printf '%s' "$out" | grep -q 'embeds add media-src blob:' && _p "$L: ...and names what a video player needs" || _f "$L: blob" "$out"
+  rm -f "$W/logs/php-errors.log"
+  _e add media-src blob: >/dev/null; _pub | grep -q "media-src 'self' blob:" && _p "$L: blob: is accepted for video" || _f "$L: blob add" "$(_pub)"
+  _e add script-src blob: >/dev/null && _f "$L: blob script" "accepted" || _p "$L: ...and refused for scripts"
+  _e remove media-src blob: >/dev/null
   _e report | grep -q 'Nothing reported' && _p "$L: an empty report says what that means" || _f "$L: empty report" ""
 }
 
@@ -201,6 +213,8 @@ $csp = $mode === 'maps' ? "default-src 'self'; script-src 'self' 'unsafe-inline'
 header(($mode === 'report' ? 'Content-Security-Policy-Report-Only: ' : 'Content-Security-Policy: ') . $csp);
 if ($_SERVER['HTTP_HOST'] !== 'shop.example') { http_response_code(404); return; }
 echo '<script src="https://shop.example/a.js"></script><script src="/b.js"></script><script>var x="https://evil.example"</script>';
+echo '<link rel="stylesheet" href="https://shop.example/a.css"><link rel="icon" href="https://cdn.example/i.png">';
+if ($mode === 'www') echo "<link rel='stylesheet' id='r' href='https://www.shop.example/roboto.css?ver=1' media='all'>";
 echo '<iframe loading="lazy" src="https://www.google.com/maps/embed?pb=1"></iframe>';
 if ($p === '/') echo '<a href="https://shop.example/contact/">c</a><a href="/contact/">c</a><a href="//else.example/x">e</a><a href="/doc.pdf">d</a><a href="/wp-admin/">w</a>';
 if ($p === '/contact/') echo '<script id="g" src="https://www.google.com/recaptcha/api.js?render=k"></script>';
@@ -208,7 +222,8 @@ PHP
   printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -e) export "$2"; shift ;; php) exec php ;; esac; shift; done\n' > "$T/scan/bin/podman"; chmod +x "$T/scan/bin/podman"
   printf '' > "$T/scan/mode"; cp "$REPO/payload/apache-conf/wp-security-fallback.conf" "$T/scan/conf"
   php -S "127.0.0.1:$PT" "$T/scan/router.php" >/dev/null 2>&1 & SP=$!
-  trap 'kill $SP 2>/dev/null; rm -rf "$T"' EXIT; sleep 1
+  trap 'kill $SP 2>/dev/null; rm -rf "$T"' EXIT
+  for _i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; (exec 3<>"/dev/tcp/127.0.0.1/$PT") 2>/dev/null && break; done
   for SH in "${WASP_TEST_SH:-sh}" "${BB:+$BB sh}"; do
     [ -n "$SH" ] || continue; L=$(printf '%s' "$SH" | awk '{print $1}' | sed 's|.*/||')
     sc() { printf '%s' "$1" > "$T/scan/mode"; env PATH="$T/scan/bin:$PATH" WP_DOMAIN=shop.example WASP_SCAN_BASE="http://127.0.0.1:$PT" WASP_APACHE_CONF="$T/scan/conf" WASP_EMBEDS_STATE="$T/scan/st" \
@@ -221,6 +236,8 @@ PHP
     { [ "$rc" = 1 ] && ! printf '%s' "$o" | grep -q 'frame-src' && printf '%s' "$o" | grep -q 'recaptcha'; } && _p "$L: scan: what is allowed is not reported" || _f "$L: scan maps" "$o"
     o=$(sc all); rc=$?; { [ "$rc" = 0 ] && printf '%s' "$o" | grep -q '2 page(s) read'; } && _p "$L: scan: wildcards and https: count as allowed" || _f "$L: scan all" "$o"
     o=$(sc report); rc=$?; [ "$rc" = 0 ] && _p "$L: scan: a report-only header blocks nothing" || _f "$L: scan report" "$o"
+    o=$(sc www); rc=$?; { [ "$rc" = 1 ] && printf '%s' "$o" | grep -q 'https://www.shop.example (style-src)' && printf '%s' "$o" | grep -q "own other name" && ! printf '%s' "$o" | grep -q 'cdn.example'; } \
+      && _p "$L: scan: a style sheet from the site's own www name is blocked, and said" || _f "$L: scan www" "$o"
     for m in down moved; do
       o=$(sc $m); rc=$?; [ "$rc" = 3 ] && _p "$L: scan: a site that answers with an error or a redirect ($m) is said to be unread, not passed" || _f "$L: scan $m" "$rc $o"
     done

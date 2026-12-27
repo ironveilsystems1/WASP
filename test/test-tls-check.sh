@@ -37,7 +37,19 @@ _leaf() {  # name days san
   cat "$1.pem" int.pem > "$1.chain.pem"
 }
 _leaf good 25 "DNS:site.example,DNS:www.site.example"
-_leaf soon 5 "DNS:site.example,DNS:www.site.example"
+_leaf week 5 "DNS:site.example,DNS:www.site.example"
+# Issued some time ago: openssl ca takes both dates.
+_dated() {  # name days-ago days-left
+  openssl req -newkey rsa:2048 -nodes -keyout "$1.key" -out "$1.csr" -subj "/CN=$1" -config x.cnf 2>/dev/null
+  : > "$1.db"; printf '%s\n' "0$RANDOM" | cut -c1-4 | sed 's/^/10/' > "$1.srl"
+  printf '[ca]\ndefault_ca=d\n[d]\ndatabase=%s\nserial=%s\nnew_certs_dir=.\ndefault_md=sha256\npolicy=p\nx509_extensions=leaf\n[p]\ncommonName=supplied\n[leaf]\nbasicConstraints=CA:false\nsubjectAltName=DNS:site.example,DNS:www.site.example\n' "$1.db" "$1.srl" > ca.cnf
+  openssl ca -batch -config ca.cnf -cert int.pem -keyfile int.key -in "$1.csr" -out "$1.pem" -notext \
+    -startdate "$(date -u -d "@$(( $(date +%s) - $2 * 86400 ))" +%Y%m%d%H%M%SZ)" -enddate "$(date -u -d "@$(( $(date +%s) + $3 * 86400 ))" +%Y%m%d%H%M%SZ)" 2> "$1.err"
+  cat "$1.pem" int.pem > "$1.chain.pem"
+}
+_dated soon 85 5
+_dated wlate 5 1
+_dated q20 70 20
 _leaf apex 25 "DNS:site.example"
 [ -s good.chain.pem ] && [ -s apex.chain.pem ] || { _f "could not make test certificates" ""; exit 1; }
 
@@ -65,6 +77,9 @@ _serve() {  # chain key -> port
 }
 P_GOOD=$(_serve good.chain.pem good.key)
 P_SOON=$(_serve soon.chain.pem soon.key)
+P_WEEK=$(_serve week.chain.pem week.key)
+P_WLATE=$(_serve wlate.chain.pem wlate.key)
+P_Q20=$(_serve q20.chain.pem q20.key)
 P_LEAF=$(_serve good.pem good.key)
 P_APEX=$(_serve apex.chain.pem apex.key)
 P_DOWN=$(_port)
@@ -115,6 +130,17 @@ grep -q '^SUBJECT TLS certificate for www.site.example is refused by browsers' m
 _tls "$P_SOON" tls-check >/dev/null
 grep -q '^SUBJECT TLS certificate for site.example expires in [45] days' mail && _p "and mailed" || _f "soon mail" "$(cat mail)"
 [ "$(grep -c '^SUBJECT' mail)" = 1 ] && grep -q 'www.site.example' mail && _p "one mail naming every affected name" || _f "one mail" "$(cat mail)"
+
+grep -q 'late for a 90-day certificate' mail && _p "and it says the certificate's own length" || _f "life" "$(cat mail)"
+
+echo ""
+echo "── 7-day certificates: late depends on the length"
+: > mail; _tls "$P_WEEK" tls-check >/dev/null; out=$(_tls "$P_WEEK" tls); rc=$?
+[ ! -s mail ] && [ "$rc" = 0 ] && _p "a fresh short certificate is healthy, not mailed (it was, every day)" || _f "week" "rc=$rc $out $(cat mail)"
+: > mail; _tls "$P_WLATE" tls-check >/dev/null
+grep -q 'late for a 6-day certificate' mail && _p "one day left of six: late, mailed" || _f "week late" "$(cat mail)"
+: > mail; _tls "$P_Q20" tls-check >/dev/null
+[ ! -s mail ] && _p "20 days left of 90: silent, as before" || _f "q20" "$(cat mail)"
 
 echo ""
 echo "── a site that cannot be reached"

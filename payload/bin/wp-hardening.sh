@@ -262,6 +262,10 @@ _emb_why() {
 # would restrict every other form.
 _emb_dir_ok() { case "$1" in script-src|style-src|font-src|frame-src|connect-src|media-src) return 0 ;; esac; return 1; }
 _emb_origin_ok() { printf '%s' "$1" | grep -qE '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$'; }
+# blob: is what a page builds in the browser itself. A streaming video player
+# needs it to show the video it has fetched. For video only: a script from a
+# blob: is a way round the header.
+_emb_pair_ok() { _emb_dir_ok "$1" && { _emb_origin_ok "$2" || { [ "$1" = media-src ] && [ "$2" = blob: ]; }; }; }
 
 # A VM whose header was edited by hand before 10.28: what it already allows.
 _emb_detect() {
@@ -329,7 +333,7 @@ _emb_scan() {
   _es_out=$(PRUN exec -i --user www-data -e "WASP_HOST=${WP_DOMAIN:-localhost}" -e "WASP_BASE=${WASP_SCAN_BASE:-http://127.0.0.1:80}" wordpress php <<'EMBSCAN'
 <?php
 error_reporting(0);
-$host = getenv('WASP_HOST'); $base = getenv('WASP_BASE'); $bare = preg_replace('/^www\./', '', $host);
+$host = getenv('WASP_HOST'); $base = getenv('WASP_BASE');
 function wasp_get($base, $host, $path) {
     $c = stream_context_create(['http' => ['timeout' => 20, 'follow_location' => 0, 'ignore_errors' => true,
         'header' => "Host: $host\r\nX-Forwarded-Proto: https\r\nUser-Agent: Mozilla/5.0 (WASP embeds scan)\r\n"]]);
@@ -361,9 +365,16 @@ while ($todo && count($seen) < 15) {
     if (!is_string($b) || $b === '') continue;
     $read++; $csp = '';
     foreach ($hdr as $l) if (stripos($l, 'Content-Security-Policy:') === 0) $csp = trim(substr($l, 24));
+    // A style sheet counts too, and so does the site's other name: 'self' is
+    // the address in the bar, not www. in front of it.
+    if ($csp !== '' && preg_match_all('#<link\b[^>]*\srel=["\']stylesheet["\'][^>]*>#i', $b, $m))
+        foreach ($m[0] as $l) if (preg_match('#\shref=["\'](?:https?:)?//([^/"\'?]+)#i', $l, $x)) {
+            $eh = strtolower($x[1]); $o = 'https://' . $eh;
+            if ($eh !== strtolower($host) && !wasp_allows($csp, 'style-src', $o)) $bad["style-src $o"][$p] = 1;
+        }
     if ($csp !== '' && preg_match_all('#<(script|iframe)\b[^>]*?\ssrc=["\']((?:https?:)?//([^/"\'?]+))#i', $b, $m, PREG_SET_ORDER)) {
         foreach ($m as $x) {
-            $eh = strtolower($x[3]); if (preg_replace('/^www\./', '', $eh) === $bare) continue;
+            $eh = strtolower($x[3]); if ($eh === strtolower($host)) continue;
             $dir = strtolower($x[1]) === 'script' ? 'script-src' : 'frame-src'; $o = 'https://' . $eh;
             if (!wasp_allows($csp, $dir, $o)) $bad["$dir $o"][$p] = 1;
         }
@@ -378,10 +389,15 @@ EMBSCAN
   case "$_es_out" in "read 0"*|"") echo "✗  The site's pages could not be read." >&2; return 3 ;; esac
   _es_n=$(printf '%s\n' "$_es_out" | sed -n 's/^read //p')
   _es_bad=$(printf '%s\n' "$_es_out" | sed -n 's/^blocked //p')
-  if [ -z "$_es_bad" ]; then echo "✔  ${_es_n} page(s) read: the security header blocks no script or frame they load"; return 0; fi
+  if [ -z "$_es_bad" ]; then echo "✔  ${_es_n} page(s) read: the security header blocks no script, frame or style sheet they load"; return 0; fi
   echo "⚠  The security header blocks what the site's own pages load:"
   printf '%s\n' "$_es_bad" | while read -r _es_d _es_o _es_c _es_p; do
     echo "   ${_es_o} (${_es_d}) on ${_es_c} of ${_es_n} page(s): ${_es_p}"
+    _es_h="${_es_o#https://}"; _es_me="${WP_DOMAIN:-}"
+    if [ -n "$_es_me" ] && [ "${_es_h#www.}" = "${_es_me#www.}" ]; then
+      echo "      the site's own other name, left in old links. Correct them in the page builder"
+      echo "      (Elementor: Tools, Replace URL), or allow it:  doas wp-hardening.sh embeds add ${_es_d} ${_es_o}"; continue
+    fi
     case "${_es_d} ${_es_o}" in
       "frame-src https://www.google.com"|"frame-src https://maps.google.com") echo "      a Google map, usually:  doas wp-hardening.sh embeds allow google-maps" ;;
       "script-src https://www.google.com"|"script-src https://www.recaptcha.net") echo "      reCAPTCHA, usually. Without it a form takes every message for spam:  doas wp-hardening.sh embeds allow recaptcha" ;;
@@ -461,7 +477,9 @@ _emb_report() {
   echo ""
   echo "What browsers reported blocking, last ${_hrs} hours"
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-  _rows=$(for _lf in "$WP_LOG_DIR"/error.log*; do
+  # PHP writes these lines to its own log, php-errors.log. Reading error.log
+  # only, this said "nothing reported" whatever browsers had complained of.
+  _rows=$(for _lf in "$WP_LOG_DIR"/error.log* "$WP_LOG_DIR"/php-errors.log*; do
             [ -f "$_lf" ] || continue
             [ "$(stat -c %Y "$_lf" 2>/dev/null || echo 0)" -ge "$_since" ] || continue
             case "$_lf" in *.gz) gzip -dc "$_lf" 2>/dev/null ;; *) cat "$_lf" ;; esac
@@ -483,7 +501,11 @@ _emb_report() {
     done
     if [ -n "$_hit" ]; then
       case " $_sug " in *" $_hit "*) : ;; *) _sug="${_sug} ${_hit}" ;; esac
-    elif _emb_dir_ok "$_d" && _emb_origin_ok "$_o"; then
+    elif [ "$_d $_o" = "media-src blob" ]; then
+      echo "  blob (media-src): a video player builds its video in the browser. If a video does not play:"
+      echo "      doas wp-hardening.sh embeds add media-src blob:"
+    elif _emb_dir_ok "${_d%-elem}" && _emb_origin_ok "$_o"; then
+      _d="${_d%-elem}"
       echo "  ${_o} (${_d}): not one WASP knows. If the site needs it:"
       echo "      doas wp-hardening.sh embeds add ${_d} ${_o}"
     fi
@@ -561,7 +583,7 @@ _embeds() {
     add|remove)
       _act="$1"; _d="${2:-}"; _o="${3:-}"
       _emb_dir_ok "$_d" || { echo "Usage: wp-hardening.sh embeds ${_act} <script-src|style-src|font-src|frame-src|connect-src|media-src> <https://host>" >&2; return 1; }
-      _emb_origin_ok "$_o" || { echo "✗  '${_o}' is not an https origin (https://host, no path)." >&2; return 1; }
+      _emb_pair_ok "$_d" "$_o" || { echo "✗  '${_o}' is not an https origin (https://host, no path; for media-src also blob:)." >&2; return 1; }
       # Say what was there (10.45): a remove of an entry the settings did not
       # hold printed "The header already matches these settings" and
       # restarted WordPress, which read as though the remove had failed.
@@ -1670,7 +1692,7 @@ SNIPPET3
 
     # One name -> _T_STATE: ok | soon | expired | untrusted | unreachable | unresolved
     _tls_probe() {
-      _T_STATE=""; _T_END=""; _T_DAYS=""; _T_ISS=""; _T_WHY=""; _T_ADDR=""
+      _T_STATE=""; _T_END=""; _T_LIFE=0; _T_DAYS=""; _T_ISS=""; _T_WHY=""; _T_ADDR=""
       _T_ADDR=$(_tls_addr "$1") || { _T_STATE=unresolved; return 0; }
       _out=$(echo | _tls_t 20 openssl s_client -servername "$1" -connect "${_T_ADDR}:${TLS_CHECK_PORT:-443}" \
                -verify_hostname "$1" ${TLS_CHECK_CAFILE:+-CAfile "$TLS_CHECK_CAFILE"} 2>&1) || true
@@ -1684,6 +1706,20 @@ SNIPPET3
       _T_ISS=$(printf '%s\n' "$_out" | openssl x509 -noout -issuer 2>/dev/null | sed 's/.*CN *= *//')
       _es=$(date -u -d "$(printf '%s' "$_T_END" | sed 's/Z$//')" +%s 2>/dev/null) || _es=0
       _T_DAYS=$(( ( _es - $(date -u +%s) ) / 86400 ))
+      # How long the certificate was issued for decides when it is late.
+      # Let's Encrypt also issues 7-day certificates, which clients renew at
+      # half their life: "14 days or fewer" called every healthy one overdue,
+      # every day. Late is a third of the life left for those, and otherwise
+      # a quarter of it, never more than 14 days.
+      _sd=$(printf '%s\n' "$_out" | openssl x509 -noout -startdate -dateopt iso_8601 2>/dev/null | sed 's/notBefore=//')
+      [ -n "$_sd" ] || _sd=$(printf '%s\n' "$_out" | openssl x509 -noout -startdate 2>/dev/null | sed 's/notBefore=//')
+      _ss=$(date -u -d "$(printf '%s' "$_sd" | sed 's/Z$//')" +%s 2>/dev/null) || _ss=0
+      _late=$((15 * 86400))
+      if [ "$_ss" -gt 0 ] && [ "$_es" -gt "$_ss" ]; then
+        _life=$((_es - _ss)); _T_LIFE=$(( (_life + 43200) / 86400 ))
+        if [ "$_life" -le 864000 ]; then _late=$((_life / 3))
+        elif [ $((_life / 4)) -lt "$_late" ]; then _late=$((_life / 4)); fi
+      fi
       _vr=$(printf '%s\n' "$_out" | sed -n 's/^ *Verify return code: \([0-9]*\) (\(.*\))/\1|\2/p' | tail -1)
       if [ "$_es" -gt 0 ] && [ "$_es" -le "$(date -u +%s)" ]; then
         _T_STATE=expired
@@ -1696,7 +1732,7 @@ SNIPPET3
         esac
       elif [ "$_es" = 0 ]; then
         _T_STATE=untrusted; _T_WHY="could not read the certificate's expiry"
-      elif [ "$_T_DAYS" -le 14 ]; then
+      elif [ $((_es - $(date -u +%s))) -lt "$_late" ]; then
         _T_STATE=soon
       else
         _T_STATE=ok
@@ -1706,7 +1742,7 @@ SNIPPET3
     _tls_line() {  # name -> one line saying what was found
       case "$_T_STATE" in
         ok)          printf '✔ %s day(s) left, chain and name verified (%s)' "$_T_DAYS" "${_T_ISS:-unknown issuer}" ;;
-        soon)        printf '⚠ %s day(s) left -- automatic renewal (at 30) has not happened' "$_T_DAYS" ;;
+        soon)        printf '⚠ %s day(s) left -- automatic renewal is late%s' "$_T_DAYS" "$([ "$_T_LIFE" = 0 ] || printf ' for a %s-day certificate' "$_T_LIFE")" ;;
         expired)     printf '✗ EXPIRED (%s)' "$_T_END" ;;
         untrusted)   printf '✗ browsers will refuse it: %s' "$_T_WHY" ;;
         unreachable) printf '✗ could not connect to %s:%s%s' "$_T_ADDR" "${TLS_CHECK_PORT:-443}" "${_T_WHY:+ ($_T_WHY)}" ;;
@@ -1715,8 +1751,8 @@ SNIPPET3
     }
 
     if [ "${1}" = "tls-check" ]; then
-      # Cron path: silent unless it matters. Let's Encrypt renews at 30 days,
-      # so warning at 30 would fire on every healthy certificate.
+      # Cron path: silent unless it matters. A certificate that its client
+      # would not have renewed yet is healthy.
       _b=$(mktemp); _bad=0; _subj=""
       for _n in $_names; do
         _tls_probe "$_n"
