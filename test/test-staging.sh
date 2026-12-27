@@ -12,6 +12,7 @@ _p() { PASS=$((PASS+1)); printf '  [PASS] %s\n' "$1"; }
 _f() { FAIL=$((FAIL+1)); printf '  [FAIL] %s\n         %s\n' "$1" "${2:-}"; }
 echo "A clone as a staging copy"
 [ "$(id -u)" = 0 ] || { echo "  SKIPPED: needs root"; exit 0; }
+command -v ssh-keygen >/dev/null 2>&1 || { _f "ssh-keygen is needed (Alpine: openssh-keygen)"; exit 1; }
 T=$(mktemp -d); trap 'kill $(cat "$T/pids" 2>/dev/null) 2>/dev/null; sleep 0.5; rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/sys/eth0"
 for t in wasp-wp-run.sh wasp-wp.sh wp-rotate-secrets.sh wasp-event.sh podman rc-update; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\ncase "$*" in *ImageName*) echo wordpress:x ;; esac\n' "$t" "$T" > "$T/bin/$t"; chmod +x "$T/bin/$t"; done
@@ -33,7 +34,7 @@ _suite() { L=$1; SH=$2; PP=$3
   o=$(S make staging.shop.example 10.0.0.99/24 10.0.0.1 --yes); r=$?; E="$T/vm/etc/wp-install"
   { [ $r = 0 ] && ! grep -rq SECRET "$T/vm" && [ -s "$E/staging" ] && [ -s "$T/vm/home/wpuser/wp/secrets/staging" ]; } && _p "$L: production's off-site, Hive, heartbeat and mail are gone; the copy is marked" || _f "$L: secrets" "$r $o $(grep -rl SECRET "$T/vm")"
   { grep -q 'WP_HOME","https://staging.shop.example"' "$E/wp-run-extra.env" && grep -q '"https://staging.shop.example/a"' "$E/wp-run-extra.env" && grep -q '"shop.example.org"' "$E/wp-run-extra.env" && grep -q '^WP_DOMAIN="staging.shop.example"$' "$E/vars.sh" && grep -q 'eshop.example.net' "$E/vars.sh"; } && _p "$L: the site's address is the copy's, look-alike names are left" || _f "$L: domain" "$(cat "$E/vars.sh" "$E/wp-run-extra.env")"
-  i="$T/vm/etc/network/interfaces"; { grep -q '^        address 10.0.0.99/24$' "$i" && ! grep -q netmask "$i" && grep -q 'gateway 10.0.0.1' "$i" && grep -q 'iface lo inet loopback' "$i" && [ "$(cat "$T/vm/etc/hostname")" = staging ] && ! grep -qx old "$T/vm/etc/ssh/ssh_host_ed25519_key"; } && _p "$L: its own address, name and SSH keys" || _f "$L: network" "$(cat "$i")"
+  i="$T/vm/etc/network/interfaces"; { grep -q '^        address 10.0.0.99/24$' "$i" && ! grep -q netmask "$i" && grep -q 'gateway 10.0.0.1' "$i" && grep -q 'iface lo inet loopback' "$i" && [ "$(cat "$T/vm/etc/hostname")" = staging ] && [ -s "$T/vm/etc/ssh/ssh_host_ed25519_key" ] && ! grep -qx old "$T/vm/etc/ssh/ssh_host_ed25519_key"; } && _p "$L: its own address, name and SSH keys" || _f "$L: network" "$(cat "$i")"
   { grep -q 'podman rm -f wazuh-agent' "$T/calls" && grep -q 'wasp-wp-run.sh --image wordpress:x' "$T/calls" && grep -q 'wp-rotate-secrets.sh salts' "$T/calls" && [ "$(grep -c 'search-replace' "$T/calls")" = 4 ]; } && _p "$L: SIEM agent gone, container made again, new login keys, links rewritten" || _f "$L: calls" "$(cat "$T/calls")"
   S check >/dev/null && echo x > "$E/offsite.conf" && ! S check >/dev/null && _p "$L: check: quiet, and says when an off-site setting is back" || _f "$L: check" "$(S check)"
   S make other.example 10.0.0.98/24 10.0.0.1 --yes >/dev/null && _f "$L: made twice" || _p "$L: not twice"

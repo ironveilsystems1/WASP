@@ -213,17 +213,6 @@ jobs:
           if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the candidate view test skipped"; exit 1; fi
           exit "$rc"
 
-      # update.sh wp --isolated (10.74): a masked copy of the database, the new
-      # image's own files, WordPress's schema upgrade run for real, and no way out.
-      - name: test/test-candidate-isolated.sh
-        run: |
-          rc=0
-          out=$(sudo env BUSYBOX="$(command -v busybox)" WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
-                bash test/test-candidate-isolated.sh 2>&1) || rc=$?
-          printf '%s\n' "$out"
-          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the isolated candidate test skipped"; exit 1; fi
-          exit "$rc"
-
       # Search engines (11-wasp-seo.php, 10.39): titles carried over from Yoast,
       # Rank Math, All in One SEO and SEOPress, sharing tags, JSON-LD, noindex,
       # the sitemap, redirects imported, the check, on WordPress 7.2.
@@ -253,6 +242,34 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash test/test-php-compat.sh --log /tmp/php-ci/php-errors.log
 
+  candidate:
+    # A job of its own, on the runner itself (10.75): it needs sudo and private
+    # mount and network namespaces, which the WordPress container above has not.
+    name: Update rehearsed on a masked copy (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install what the test uses, WordPress 7.2 and WP-CLI 3.0.1
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq busybox php-cli php-mysql mariadb-server jq unzip
+          sudo systemctl stop mariadb 2>/dev/null || true
+          git clone --quiet --depth 1 --branch 7.2 https://github.com/WordPress/WordPress.git "$RUNNER_TEMP/wp7"
+          curl -fsSL -o "$RUNNER_TEMP/wp-cli.phar" \
+            https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar
+          echo "9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161  $RUNNER_TEMP/wp-cli.phar" | sha256sum -c -
+      # update.sh wp --isolated (10.74): a masked copy of the database, the new
+      # image's own files, WordPress's schema upgrade run for real, and no way out.
+      - name: test/test-candidate-isolated.sh
+        run: |
+          rc=0
+          out=$(sudo env BUSYBOX="$(command -v busybox)" WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-candidate-isolated.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the isolated candidate test skipped"; exit 1; fi
+          exit "$rc"
+
   alpine:
     name: Shell tools on Alpine (BusyBox native)
     runs-on: ubuntu-24.04
@@ -279,7 +296,7 @@ jobs:
           # hostile archives itself, before the import's own check can be seen to).
           # perl: lib/pve-backup-jobs.pl (JSON::PP). util-linux-misc: script(1),
           # for the installer seal's terminal checks.
-          apk add --no-cache python3 curl jq openssl zip unzip yara nftables tar perl util-linux-misc nginx age \
+          apk add --no-cache python3 curl jq openssl zip unzip yara nftables tar perl util-linux-misc nginx age openssh-keygen \
             php85 php85-curl php85-mysqli php85-sqlite3 php85-pdo_sqlite php85-zip php85-mbstring php85-ctype php85-tokenizer
           ln -sf /usr/bin/php85 /usr/bin/php
       - name: test/run-all-checks.sh

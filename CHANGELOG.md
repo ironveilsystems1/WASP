@@ -6,6 +6,14 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.75 — The checks run where they can
+
+Nothing on a VM changes. A VM on 10.74 has no reason to upgrade.
+
+- **Fixed: two of the automatic checks on GitHub failed for 10.74.** One test needs private networks, which the container it ran in does not allow; it has a job of its own now. The other needs `ssh-keygen`, which the Alpine test machine did not have; every WASP VM does.
+- **That second test also passed one of its checks without a key to look at.** It asks for the new key now.
+- The first rehearsal of an update on a VM is recorded in [TODO](TODO.md).
+
 ## 10.74 — Tried on a copy, measured in nine places
 
 - **Fixed: code in the database was not found on current WordPress.** The scan asked for options marked "yes"; since WordPress 6.6 they are marked "on" or "auto". On a site set up since, it saw none of them and said "no code found". Of 76 held-out infections placed in such an option it now finds 57, and before none. Run `doas wp-malware-scan.sh db` after upgrading.
