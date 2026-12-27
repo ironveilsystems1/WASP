@@ -213,6 +213,17 @@ jobs:
           if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the candidate view test skipped"; exit 1; fi
           exit "$rc"
 
+      # update.sh wp --isolated (10.74): a masked copy of the database, the new
+      # image's own files, WordPress's schema upgrade run for real, and no way out.
+      - name: test/test-candidate-isolated.sh
+        run: |
+          rc=0
+          out=$(sudo env BUSYBOX="$(command -v busybox)" WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-candidate-isolated.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the isolated candidate test skipped"; exit 1; fi
+          exit "$rc"
+
       # Search engines (11-wasp-seo.php, 10.39): titles carried over from Yoast,
       # Rank Math, All in One SEO and SEOPress, sharing tags, JSON-LD, noindex,
       # the sitemap, redirects imported, the check, on WordPress 7.2.
@@ -278,20 +289,30 @@ jobs:
   rates:
     name: Malware detection rates
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install yara
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq yara
+          sudo apt-get install -y -qq yara mariadb-server jq unzip php-cli
+          sudo systemctl stop mariadb || true
       # Fetches published plugins and malware samples at recorded commits, scans
       # them with the shipped scanner, runs none of them, and fails if fewer
       # samples are found or more clean files are called CRITICAL or HIGH.
       - name: test/malware-rates.sh --check
         run: |
-          sudo bash test/malware-rates.sh --check --markdown /tmp/rates.md
+          sudo bash test/malware-rates.sh --corpus /tmp/corpus --check --markdown /tmp/rates.md
           cat /tmp/rates.md >> "$GITHUB_STEP_SUMMARY"
+      # The same held-out samples in nine places on a site, each layer alone (10.74).
+      - name: test/malware-layers.sh --check
+        run: |
+          sudo bash test/malware-layers.sh --corpus /tmp/corpus --check --markdown /tmp/layers.md
+          cat /tmp/layers.md >> "$GITHUB_STEP_SUMMARY"
+      # Has anybody collected newer samples than the held-out sets? Informs, never fails.
+      - name: test/malware-rates.sh --fresh
+        continue-on-error: true
+        run: sudo bash test/malware-rates.sh --fresh | tee -a "$GITHUB_STEP_SUMMARY"
 
   signature:
     name: Release signature

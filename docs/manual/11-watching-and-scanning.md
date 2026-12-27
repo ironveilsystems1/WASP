@@ -99,6 +99,17 @@ the zip of the version you run and do this once per version:
 doas wasp-known-good.sh vendor plugins/<folder> <file.zip>
 ```
 
+A zip you install with `doas wp-plugins.sh install-file` is kept by itself. To see where each paid plugin stands:
+
+```sh
+doas wasp-known-good.sh paid          # "3 file(s) that are not in its vendor's zip", and which
+doas wasp-known-good.sh fingerprint   # one code per plugin: the same version is the same on every site
+```
+
+**After an update, nothing inside the files proves they are genuine.** Name, version and author are text that anybody
+can copy. The proof is outside: WordPress.org's list for that version, or the zip from your account with the vendor.
+A file that changed while the version did not is always reported.
+
 Without the zip, WASP can tell you that a file changed later, not that it was bad on the first day.
 
 | It says | It means |

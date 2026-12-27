@@ -1022,7 +1022,8 @@ case "${1:-status}" in
       "$(_drill_ok && echo yes || echo no)" "$(_hv_last)"
     case "$HVS" in fresh) exit 0 ;; late) exit 1 ;; never) exit 2 ;; statement) exit 3 ;; *) exit 4 ;; esac ;;
   restore)    shift 2>/dev/null || true; do_restore "$@" ;;
-  push)   _configured || { _bad "Off-VM backup is not configured"; exit 1; }
+  push)   [ ! -e /etc/wp-install/staging ] || { _bad "This is a staging copy: it must not write where production's backups are."; exit 1; }
+          _configured || { _bad "Off-VM backup is not configured"; exit 1; }
           push_one "${2:-}" ;;
 
   verify)

@@ -20,7 +20,8 @@ esac
 S
 cat > "$T/bin/podman" <<'S'
 #!/bin/sh
-case "$1" in ps) printf 'wordpress\nmariadb\n' ;; inspect) echo "docker.io/library/$2@sha256:0" ;; esac
+case "$1" in ps) printf 'wordpress\nmariadb\n' ;; inspect) [ "$2" = wordpress ] && [ -n "${GEO:-}" ] && { echo localhost/wordpress-geoip:7.2; exit; }; echo "docker.io/library/$2@sha256:0" ;;
+  image) echo "image $2" >> "$T/podman.log"; [ "$2" = mount ] && { [ "$GEO" = gone ] && exit 125; mkdir -p "$T/mnt/etc"; echo "$T/mnt"; } ;; esac
 S
 cat > "$T/bin/trivy" <<'S'
 #!/bin/sh
@@ -54,6 +55,10 @@ for SH in sh "${BUSYBOX:+$BUSYBOX sh}"; do
   o=$(H OSV=1 LIBV=1 IMGV=CVE-2026-5 PEND="openssl-3.5.1-r0 crun-1.20-r0"); rc=$?
   ok "$([ $rc = 1 ] && printf '%s' "$o" | grep -q '2 package(s) have an update waiting' && printf '%s' "$o" | grep -q 'Alpine packages: 1 critical' && printf '%s' "$o" | grep -q 'mariadb: 0 critical, 1 high' && printf '%s' "$o" | grep -q 'update.sh db' && echo 1)" "$L: waiting updates, a flaw in Alpine and one in an image are named, each with its command" "rc=$rc $o"
   ok "$(printf '%s' "$o" | grep -q 'usr/bin/podman: 0 critical, 1 high' && printf '%s' "$o" | grep -q '3 thing(s) to do' && echo 1)" "$L: a flaw in a library inside Podman is named, not counted as yours to fix" "$o"
+  : > "$T/podman.log"; : > "$T/trivy.log"; o=$(H GEO=1 OSV=1)
+  ok "$(grep -q "^rootfs $T/mnt " "$T/trivy.log" && printf '%s' "$o" | grep -q 'wordpress: 1 critical' && ! printf '%s' "$o" | grep -q 'NOT CHECKED' && grep -q 'image unmount' "$T/podman.log" && echo 1)" "$L: an image built on the VM is scanned from its files, and released" "$o"
+  o=$(H GEO=1 UNKNOWN_OS=1); ok "$(printf '%s' "$o" | grep -q 'NOT CHECKED.*wordpress: Trivy did not recognise' && echo 1)" "$L: ...a folder Trivy does not know is not clean" "$o"
+  o=$(H GEO=gone TV_FAIL=image); ok "$(printf '%s' "$o" | grep -q 'NOT CHECKED.*wordpress: FATAL' && echo 1)" "$L: ...nor one that cannot be opened" "$o"
   rm -rf "$T/r/lib/modules"/*; mkdir -p "$T/r/lib/modules/9.9.9-0-lts"; A=--quick; o=$(H X=1); rc=$?
   ok "$([ $rc = 1 ] && printf '%s' "$o" | grep -q 'A newer kernel is installed but not running' && printf '%s' "$o" | grep -q '9.9.9-0-lts' && echo 1)" "$L: a kernel waiting for a restart" "$o"
   mkdir -p "$T/r/proc/11" "$T/r/proc/12"; ln -s '/usr/sbin/sshd (deleted)' "$T/r/proc/11/exe"; echo sshd > "$T/r/proc/11/comm"; echo 0::/ > "$T/r/proc/11/cgroup"

@@ -289,7 +289,7 @@ esac
 for _a in "\$@"; do _sql="\$_a"; done
 case "\$_sql" in
   *'SELECT 1'*)              echo 1 ;;
-  *'autoload'*)              echo 'hacked_option' ;;
+  *'autoload'*)              printf 'loaded\\thacked_option\n' ;;
   *'user_registered'*)       printf 'newadmin\tn@example.test\t2026-01-01\n' ;;
   *'COUNT(*)'*)              echo 0 ;;
 esac

@@ -369,6 +369,7 @@ case "${1:-status}" in
       exit 1
     fi ;;
   send)
+    [ ! -e /etc/wp-install/staging ] || exit 0
     push >/dev/null 2>&1 || exit 1 ;;
   show)
     _load_conf || HIVE_NODE="(not enrolled)"

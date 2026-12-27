@@ -44,10 +44,26 @@ If the new version does not work once it is live, the old one is put back.
 </details>
 <!-- /diagram -->
 
+**For a site that matters, rehearse first.** This tries the whole update on a copy and stops:
+
+```sh
+doas update.sh wp 7.2-php8.5-apache --rehearse    # production is not touched
+doas update.sh wp 7.2-php8.5-apache --isolated    # the same, then the real update
+```
+
+The copy has the site's content without passwords, orders or addresses, on a network with no way out. The new
+WordPress upgrades that copy, and the front page is asked for again. It needs free disk of about three times the
+database plus 700 MB, 600 MB of free memory, and some minutes. It is removed afterwards, whatever happens. It does
+not click through the site for you: for that, [make a staging copy](14-many-sites.md#a-staging-copy).
+
 If the scan finds a serious flaw that has a fix, you can wait for a better image, or
 accept it in writing, with an end date. You are reminded before it runs out.
 
 ## Plugins
+
+**A paid plugin: install the vendor's zip through WASP.** `doas wp-plugins.sh install-file <file.zip>` updates it, and
+keeps the zip as the list its files are compared with. Updated it in another way? `doas wasp-known-good.sh paid` says
+which zip is missing.
 
 One at a time, and look at the site after each. WordPress applies its own small
 security releases. Nothing else updates without you: automatic plugin updates have

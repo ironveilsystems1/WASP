@@ -132,3 +132,6 @@
 40 4 * * * /usr/local/bin/update.sh candidate-sweep --quiet >/dev/null 2>&1
 # 10.39: is the site findable: "discourage search engines" left on is emailed; the result goes to the Hive.
 20 6 * * * /usr/local/bin/wasp-seo.sh check --quiet --notify >/dev/null 2>&1
+# 10.74: the QEMU guest agent, if it has stopped. Proxmox freezes the disk
+# through it before each backup, and nothing else would start it again.
+*/10 * * * * [ ! -x /etc/init.d/qemu-guest-agent ] || pgrep -x qemu-ga >/dev/null 2>&1 || { rc-service qemu-guest-agent restart >/dev/null 2>&1; logger -t wasp-agent "the QEMU guest agent had stopped: started again"; }

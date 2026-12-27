@@ -41,6 +41,7 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "Run as root (or via doas)" >&2; exit 1
 fi
 [ -r /etc/wp-install/vars.sh ] && . /etc/wp-install/vars.sh
+[ -e /etc/wp-install/staging ] && { echo "Staging copy: no mail or heartbeat is sent."; exit 0; }
 
 # INI, not PHP. The credentials file is data now, so reading it cannot
 # execute anything -- see the note in 01-wpvm-smtp.php for why that changed.

@@ -4,6 +4,7 @@
 # clean-unseen     published WordPress code they were not
 # tuned            samples the rules were written from
 # heldout-wp       files from hacked WordPress sites, found later than any the rules were written from
+# heldout-honeypot what was uploaded to a WordPress honeypot, as it arrived (.file), never read (10.74)
 # heldout-shells   webshells never read
 clean	WordPress/WordPress	7.2	911ec97ba04253128a0d7c90a0dad65341a33ca4	-
 clean	elementor/elementor	v4.0.8	29aaddd8918db1230c4470fc1197420747276f4e	-
@@ -34,3 +35,4 @@ tuned	marcocesarato/PHP-Malware-Collection	-	b23b4a3106caadf85e6e897b2db0b38c451
 tuned	stefanpejcic/wordpress-malware	-	723289917ad3723802b63bc534606dd3b4b6fa97	/[0-9.]+\.202[0-2]/
 heldout-wp	stefanpejcic/wordpress-malware	-	723289917ad3723802b63bc534606dd3b4b6fa97	/[0-9.]+\.202[3-9]/
 heldout-shells	bartblaze/PHP-backdoors	-	8ca75ed86a5594fb2efb4629cc417f220cda9c82	/(Obfuscated|Deobfuscated)/
+heldout-honeypot	bediger4000/php-malware-analysis	-	c74637dec7f0bc48c5d23f3338ceab71c299ce60	-

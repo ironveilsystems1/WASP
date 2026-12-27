@@ -1399,6 +1399,12 @@ do_install_file() {
     return 1
   fi
   echo "  ✔  Installed ${_base} as a ${_kind}"
+  # A paid one has no published copy. The zip it came from is the best there is,
+  # and this is the moment it is at hand (10.74).
+  _zd=$(unzip -Z1 "$_zip" 2>/dev/null | sed -n 's#^\([^/]*\)/.*#\1#p' | grep -v '^__MACOSX$' | head -1)
+  if [ -n "$_zd" ] && [ -x "${WASP_KNOWN_TOOL:-/usr/local/bin/wasp-known-good.sh}" ]; then
+    "${WASP_KNOWN_TOOL:-/usr/local/bin/wasp-known-good.sh}" installed "${_kind}s/${_zd}" "$_zip" 2>/dev/null || true
+  fi
   echo ""
   echo "  To UPDATE this later, run install-file again with the newer zip."
   echo "  DISALLOW_FILE_MODS removes the update UI as well as the install UI,"

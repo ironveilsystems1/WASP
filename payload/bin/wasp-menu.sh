@@ -1041,6 +1041,28 @@ EOF
     From then on an added or changed file is found, whenever it appeared.
 EOF
     ;;
+  security.48) _card "48 — Paid plugins vs vendor's zip" <<'EOF'
+  WHAT IT DOES
+    For each paid or bespoke plugin and theme, says in one line whether its
+    files are those of the zip its vendor gave you: "This paid plugin has 3
+    file(s) that are not in its vendor's zip", and names them. Changes nothing
+    until you give it a zip.
+
+  WHEN TO USE IT
+    After updating a paid plugin from wp-admin: WASP then has the zip of the
+    old version, and says so. A zip installed with option 12 is kept by itself.
+
+  WHAT IT ASKS YOU
+    Whether you want to give it a zip, and if so the plugin's folder and the
+    path of the zip on this VM.
+EOF
+    ;;
+  security.49) _card "49 — What is in quarantine, and why" <<'EOF'
+  WHAT IT DOES
+    Lists every file WASP moved away, what was wrong with it in plain words,
+    since when, and the command that puts it back. Changes nothing.
+EOF
+    ;;
   security.47) _card "47 — Address for security reports" <<'EOF'
   WHAT IT DOES
     Publishes /.well-known/security.txt with an email address and a date a
@@ -3620,6 +3642,8 @@ menu_security() {
    45) Where links to other sites go ${DIM}wp-links.sh destinations${R}
    46) What plugins are compared to  ${DIM}wasp-known-good.sh status${R}
    47) Address for security reports  ${DIM}wp-hardening.sh security-txt <email>${R}
+   48) Paid plugins vs vendor's zip  ${DIM}wasp-known-good.sh paid${R}
+   49) What is in quarantine, and why ${DIM}wp-malware-scan.sh quarantined${R}
     5) Plugin vulnerability scan     ${DIM}wp-plugins.sh vulns${R}
     6) Malware scan (quick)          ${DIM}wp-malware-scan.sh quick${R}
     7) Malware scan (full)           ${DIM}wp-malware-scan.sh full${R}
@@ -3727,6 +3751,16 @@ EOF
             fi
           else _missing wp-hardening.sh; fi ;;
       44) _have wasp-event.sh && run "SIEM test event" 0 wasp-event.sh test || _missing wasp-event.sh ;;
+      48) if _have wasp-known-good.sh; then
+            run "Paid plugins and themes, next to their vendor's zip" 0 wasp-known-good.sh paid
+            if _yes "Give WASP a vendor's zip now?"; then
+              echo "  Copy the zip to this VM first (scp), then:"
+              if ask "Folder, such as plugins/elementor-pro" _kf && ask "Path of the zip" _kz; then
+                run "Keep the vendor's zip as the list to compare with" 1 wasp-known-good.sh vendor "$_kf" "$_kz"
+              fi
+            fi
+          else _missing wasp-known-good.sh; fi ;;
+      49) _have wp-malware-scan.sh && run "What is in quarantine, and why" 0 wp-malware-scan.sh quarantined || _missing wp-malware-scan.sh ;;
       46) _have wasp-known-good.sh && run "What each plugin and theme is compared with" 0 wasp-known-good.sh status || _missing wasp-known-good.sh ;;
       47) if _have wp-hardening.sh; then
             echo ""
@@ -4479,13 +4513,15 @@ home_wrong() {
 
 home_safe() {
   while :; do
-    _top "6  Is my site safe?" "Four questions worth asking once a month."
+    _top "6  Is my site safe?" "Worth asking once a month."
     _opt 1 "Is there anything harmful in it?"     "Looks through every file and the database.  A minute or more"
     _opt 2 "Does a plugin have a known flaw?"     "Compares yours with the published lists"
     _opt 3 "Are attackers really being blocked?"  "Bans a made-up address and checks that it is blocked"
     _opt 4 "Could a hacked plugin send data out?" "Tries it, from inside, and should fail"
     _opt 5 "Who gets the warnings?"               "And send a test one"
     _opt 6 "Lock the machine down further"        "All protections, on and off, one by one"
+    _opt 7 "Are the paid plugins as their maker shipped them?" "Compares them with the zip you were given"
+    _opt 8 "What was moved out of the way?"       "Files in quarantine, why, and how to undo it"
     _pick home.safe
     case "$c" in
       1) run "Look for harmful files" 0 wp-malware-scan.sh ;;
@@ -4495,6 +4531,8 @@ home_safe() {
       5) run "Who gets the warnings" 0 wasp-alerts.sh status
          if _yes "Send a test warning?"; then run "A test warning" 0 wasp-alerts.sh test; fi ;;
       6) menu_security ;;
+      7) run "Paid plugins and themes, next to their vendor's zip" 0 wasp-known-good.sh paid ;;
+      8) run "What is in quarantine, and why" 0 wp-malware-scan.sh quarantined ;;
       b|B) return ;;
     esac
   done

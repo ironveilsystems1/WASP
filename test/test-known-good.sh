@@ -210,5 +210,30 @@ _scan quick
 _is "HIGH	WASP's own plugin was changed: $W/mu-plugins/00-wpvm-login-slug.php" "code where the sign-in address goes is a change"
 _is "HIGH	WASP's own plugin was changed: $W/mu-plugins/05-wasp-contact.php" "...and so is one more line in another"
 _is "mu-plugin not installed by WASP: $W/mu-plugins/09-wasp-event.php" "a name that only looks like ours"
+# 10.74: a paid plugin next to its vendor's zip, and what to do, in words.
+sed -i 's/4\.1/4.0/' "$W/plugins/paid/paid.php"; rm -rf "$W/plugins/five" "$W/plugins/twin" "$T"/kg/vendor/* "$W/plugins/paid/inc/c.php"
+_o=$($SH "$KNOWN" paid); _r=$?; [ "$_r" = 1 ] && printf '%s' "$_o" | grep -q "paid 4.0 has no vendor's zip: WASP knows only the files it found here" && _p "a paid plugin without a zip: said, with what that means" || _f "paid, no zip" "$_r $_o"
+(cd "$W/plugins" && rm -f "$T/v.zip" && python3 -I -c 'import zipfile,os
+z=zipfile.ZipFile("'"$T"'/v.zip","w")
+for r,_,fs in os.walk("paid"):
+    for f in fs: z.write(os.path.join(r,f))')
+_o=$($SH "$KNOWN" installed plugins/paid "$T/v.zip"); printf '%s' "$_o" | grep -q "paid 4.0: this zip is kept" && _p "a zip installed with install-file is kept as the list" || _f "installed" "$_o"
+$SH "$KNOWN" installed plugins/shop "$T/v.zip" | grep -q . && _f "a published plugin took a zip for its list" || _p "...not for a plugin WordPress.org publishes"
+_o=$($SH "$KNOWN" paid | grep -A3 paid); printf '%s' "$_o" | grep -q "paid 4.0: every file is as in its vendor's zip" && _p "as its vendor shipped it: one line" || _f "paid clean" "$_o"
+_o=$($SH "$KNOWN" fingerprint plugins/paid "$T/v.zip"); [ "$(printf '%s\n' "$_o" | cut -c1-16 | sort -u | wc -l)" = 1 ] && [ "$(printf '%s\n' "$_o" | wc -l)" = 2 ] && $SH "$KNOWN" fingerprint | grep -q "  shop 2.0$" && _p "the fingerprint of a plugin is that of its zip" || _f "fingerprint" "$_o"
+echo '// x' >> "$W/plugins/paid/app.js"; [ "$($SH "$KNOWN" fingerprint plugins/paid | cut -c1-16)" != "$(printf '%s' "$_o" | head -1 | cut -c1-16)" ] && _p "...and another one after a change" || _f "fingerprint blind"; sed -i '$d' "$W/plugins/paid/app.js"
+for i in 1 2 3; do echo "<?php // $i" > "$W/plugins/paid/extra$i.php"; done; echo '// more' >> "$W/plugins/paid/inc/a.php"
+_o=$($SH "$KNOWN" paid); printf '%s' "$_o" | grep -q "This paid plugin has 3 file(s) that are not in its vendor's zip: paid 4.0" && printf '%s' "$_o" | grep -q "has 1 file(s) that differ" && printf '%s' "$_o" | grep -q "wp-content/plugins/paid/extra2.php" \
+  && _p "three files too many and one changed: counted and named" || _f "paid drift" "$_o"
+_scan known; grep "extra1.php" "$T/out" | grep -q "The vendor's zip of paid 4.0 came without this file" && _p "the scan says whose list it is, not that it was published" || _f "scan wording" "$(grep extra1 "$T/out")"
+sed -i 's/4\.0/4.2/' "$W/plugins/paid/paid.php"; _o=$($SH "$KNOWN" paid); printf '%s' "$_o" | grep -q "paid is now 4.2, and the zip WASP has is of 4.0" && _p "updated since: it asks for the new zip" || _f "stale zip" "$_o"
+rm -f "$W"/plugins/paid/extra*.php
+printf '<?php\n// planted\n' > "$H/wp-admin/z.php"; mkdir -p "$T/q"; _scan quick
+_w=$(sed 's/\x1b\[[0-9;]*m//g' "$T/log" | sed -n '/What it means, and what to do/,/Summary/p')
+printf '%s' "$_w" | grep -q "CRITICAL: An added file in wp-admin. Only WordPress's own files belong there" && printf '%s' "$_w" | grep -q "timeline --around '$H/wp-admin/z.php'" && printf '%s' "$_w" | grep -q "update nothing yet" \
+  && _p "a file added to wp-admin: what it is, what not to do, and the first command" || _f "what now" "$_w"
+$SH "$T/scan.sh" --path "$H" known 2>&1 | grep -q "Do not put this copy live" && _p "...in a copy being checked: do not put it live" || _f "what now, import"
+$SH "$T/scan.sh" quarantine "$H/wp-admin/z.php" | grep -q "Why: CRITICAL: Not part of WordPress" && _p "quarantine writes down why" || _f "quarantine why" "$(tail -1 "$T/q/manifest.tsv")"
+_o=$($SH "$T/scan.sh" quarantined); printf '%s' "$_o" | grep -q "Why:   CRITICAL. An added file in wp-admin" && printf '%s' "$_o" | grep -q "Undo:  doas mv '$T/q/.*' '$H/wp-admin/z.php'" && _p "quarantined: what, why in words, and how to undo it" || _f "quarantined" "$_o"
 echo "  known-good: ${PASS} passed, ${FAIL} failed"
 [ "$FAIL" = 0 ]

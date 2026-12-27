@@ -192,14 +192,24 @@ if [ "$QUICK" = 1 ] || ! command -v trivy >/dev/null 2>&1; then _say "Skipped."
 else
   for _n in $(podman ps --format '{{.Names}}' 2>/dev/null | sort); do
     _im=$(podman inspect "$_n" --format '{{.ImageName}}' 2>/dev/null)
-    if _trivy "$W/img" image "$_im"; then
+    # An image built on this VM (country filtering, localhost/...) is in no
+    # registry, and Podman has no socket here for Trivy to ask. Its files are
+    # mounted read-only and scanned instead (10.74): until then the WordPress
+    # image of every site with country filtering was "not checked".
+    _how=image; _mt=""
+    case "$_im" in localhost/*) _mt=$(podman image mount "$_im" 2>/dev/null) && [ -d "$_mt/etc" ] && { _how=rootfs; } ;; esac
+    _sc=0; _trivy "$W/img" "$_how" "${_mt:-$_im}" || _sc=1
+    [ -z "$_mt" ] || podman image unmount "$_im" >/dev/null 2>&1
+    # A folder without an operating system in it is not a clean result.
+    [ "$_how" = image ] || [ "$_sc" = 1 ] || jq -e '[.Results[]? | select(.Class == "os-pkgs")] | length > 0' "$W/raw" >/dev/null 2>&1 || { _sc=1; echo "Trivy did not recognise the system in it" > "$W/err"; }
+    if [ "$_sc" = 0 ]; then
       if [ "$(jq length "$W/img")" = 0 ]; then _ok "${_n}: no HIGH or CRITICAL flaw with a fix"
       else
         case "$_n" in wordpress) _u="update.sh wp" ;; mariadb) _u="update.sh db" ;; crowdsec) _u="update.sh crowdsec" ;; squid) _u="update.sh squid" ;; *) _u="update.sh check" ;; esac
         _do "${_n}: $(_c "$W/img" CRITICAL) critical, $(_c "$W/img" HIGH) high, with a fix upstream" "See whether a newer image has it:  doas ${_u}"
         _list "$W/img"; _tally "$W/img"
       fi
-    else _no "${_n}: $(tail -1 "$W/err" | cut -c1-160)"; fi
+    else _no "${_n}: $(grep . "$W/err" | tail -1 | cut -c1-160)"; fi
   done
 fi
 

@@ -40,3 +40,45 @@ times, a monthly report, onboarding and leaving, as templates to argue about bef
 sign them.
 
 More: [Fleet](../FLEET.md), [Running many sites](../reference/fleet.md).
+
+## A staging copy
+
+A place to try a big change: a clone of the VM under another name. **A clone wakes up as production**, with the same
+address, the same mails to customers and the same off-site folder. So its network cable stays unplugged until it has
+been told what it is.
+
+On the Proxmox host (500 is the site, 590 the copy):
+
+```sh
+qm clone 500 590 --name staging-example --full
+qm config 590 | grep ^net0                  # copy that line; leave out the MAC address
+qm set 590 --net0 virtio,bridge=vmbr0,tag=20,link_down=1    # your bridge and tag
+qm set 590 --onboot 0
+qm start 590
+```
+
+In the copy's console in Proxmox (SSH cannot reach it yet):
+
+```sh
+doas wasp-staging.sh make staging.example.org 10.0.0.99/24 10.0.0.1
+doas poweroff
+```
+
+It refuses while a cable is plugged in, so it cannot be run on the live site by mistake. It removes the off-site, Hive,
+SIEM and mail settings from the copy, gives it its own address, name and keys, and points the site's links to the new
+name. From then on WordPress there sends no mail, calls nothing but WordPress.org, and is hidden from Google.
+
+Then plug the cable in and look:
+
+```sh
+qm set 590 --net0 virtio,bridge=vmbr0,tag=20
+qm start 590
+qm guest exec 590 -- /usr/local/bin/wasp-staging.sh check
+```
+
+- **Let only your own addresses reach it** in the proxy. It holds real customers' data.
+- **Keep it out of the backup job**, or it fills the backup server with a second copy of the site.
+- **Payment and booking plugins keep production's keys.** WordPress cannot call them from the copy, but scripts in your
+  browser can. Switch them to test mode before you try a purchase.
+- **Throw it away afterwards**, and repeat the change on the live site. There is no way back from staging to live:
+  orders and messages that came in meanwhile would be lost.

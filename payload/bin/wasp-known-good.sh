@@ -12,6 +12,12 @@
 #   wasp-known-good.sh record  plugins/<dir>|themes/<dir>
 #                              take the files as they are now as the new record,
 #                              after you have reviewed a change
+#   wasp-known-good.sh paid    each paid or bespoke plugin and theme next to its
+#                              vendor's zip, in words: files too many, files that
+#                              differ, a zip of an older version, no zip at all
+#   wasp-known-good.sh fingerprint [plugins/<dir>] [<file.zip>]   one short code
+#                              for all its files: the same version is the same on
+#                              every site, and in the vendor's zip
 #   wasp-known-good.sh leftovers [--remove]   files of older WordPress versions
 #                              that are still here; --remove moves them to
 #                              /var/lib/wp-quarantine
@@ -302,6 +308,60 @@ status)
     esac
     printf '  %-46s %s\n' "$_t/$_s $_v" "$_x"
   done ;;
+paid)
+  # What a paid plugin or theme looks like next to its vendor's zip, in words.
+  # 0 nothing to do, 1 something is.
+  ROOT="$WP_ROOT"; _classify "$ROOT" > "$W/all" 2>/dev/null; _any=0; _todo=0
+  while IFS="$TAB" read -r _t _s _v _w; do
+    case "$_w" in "$KG/vendor/"*) _how=zip ;; none|unpublished|other) _how=seen ;; *) continue ;; esac
+    # A theme that ships with WordPress is compared with the image.
+    [ "$_how" = seen ] && grep -qxF "$_t/$_s" "$W/whole" 2>/dev/null && continue
+    _any=1; _wd=plugin; [ "$_t" = themes ] && _wd=theme
+    _na=$(awk -F '\t' -v w="$_s $_v" '$3 == w && $1 == "added"' "$W/all" | wc -l | tr -d ' ')
+    _nm=$(awk -F '\t' -v w="$_s $_v" '$3 == w && ($1 == "modified" || $1 == "changed")' "$W/all" | wc -l | tr -d ' ')
+    _old=$(find "$KG/vendor" -name "${_t}_${_s}_[0-9]*.tsv" 2>/dev/null | sed "s/.*_\([^_]*\)\.tsv\$/\1/" | sort -V | tail -1)
+    if [ "$_how" = zip ] && [ $((_na + _nm)) = 0 ]; then echo "  ✔  $_s $_v: every file is as in its vendor's zip"; continue; fi
+    _todo=1
+    if [ "$_how" = zip ]; then
+      [ "$_na" = 0 ] || echo "  ✗  This paid $_wd has $_na file(s) that are not in its vendor's zip: $_s $_v"
+      [ "$_nm" = 0 ] || echo "  ✗  This paid $_wd has $_nm file(s) that differ from its vendor's zip: $_s $_v"
+      awk -F '\t' -v w="$_s $_v" -v r="$ROOT/" '$3 == w && ($1 == "modified" || $1 == "added") { if (++n <= 10) print "       " substr($2, length(r) + 1) } END { if (n > 10) print "       … and " n - 10 " more" }' "$W/all"
+      echo "     Not written by the $_wd itself? Then:  wp-forensics.sh timeline --around <file>"
+    elif [ -n "$_old" ]; then
+      echo "  ⚠  $_s is now $_v, and the zip WASP has is of $_old. Get the zip of $_v from the vendor, then:"
+      echo "     doas wasp-known-good.sh vendor $_t/$_s <file.zip>"
+    else
+      echo "  ⚠  $_s $_v has no vendor's zip: WASP knows only the files it found here$([ "$_nm" = 0 ] || echo "; $_nm changed since")."
+      echo "     A file that was already bad then is not noticed. Get the zip of $_v from the vendor, then:"
+      echo "     doas wasp-known-good.sh vendor $_t/$_s <file.zip>"
+    fi
+  done < "$W/c"
+  [ "$_any" = 1 ] || echo "  ✔  No paid or bespoke plugins or themes: all are compared with WordPress.org"
+  exit "$_todo" ;;
+fingerprint)
+  # One line for all the files of a plugin or theme that can run (10.74). The
+  # same version from the same vendor has the same one on every site; two sites
+  # that differ are one site that was changed. Or a zip, to compare with.
+  _fp() { LC_ALL=C sort -t "$TAB" -k2 "$1" | sha256sum | cut -c1-16; }
+  _fz="${3:-}"; [ -f "${2:-}" ] && { _fz=$2; set -- "$1"; }
+  if [ -n "$_fz" ]; then _ziplist "$_fz" "$W/l" || { echo "✗  $_fz is not a zip with a plugin or theme in it" >&2; exit 1; }; printf '%s  %s\n' "$(_fp "$W/l")" "${_fz##*/}"; fi
+  [ $# -ge 2 ] || { [ -n "$_fz" ] && exit 0; set -- "$1" $(cd "$WP_ROOT/wp-content" && find plugins themes -mindepth 1 -maxdepth 1 -type d ! -name '* *' | sort); }
+  shift
+  for _fc in "$@"; do
+    [ -f "$_fc" ] && continue
+    _named "$_fc" || continue
+    (cd "$WP_ROOT/wp-content/$T/$S" && _files .) | sed 's/^\([0-9a-f]\{64\}\)  \.\//\1'"$TAB"'/' > "$W/f"
+    [ -s "$W/f" ] && printf '%s  %s %s\n' "$(_fp "$W/f")" "$S" "$V"
+  done
+  exit 0 ;;
+installed)
+  # From wp-plugins.sh install-file: the zip just installed is what its files
+  # should be, unless WordPress.org has a copy of its own.
+  [ $# = 3 ] && _named "$2" && [ -f "$3" ] || exit 1
+  case "$(_published "$T" "$S" "$V")" in none|unpublished) ;; *) exit 0 ;; esac
+  _ziplist "$3" "$W/l" && mv "$W/l" "$KG/vendor/${T}_${S}_${V}.tsv" || exit 1
+  echo "  ✔  $S $V: this zip is kept as the list its files are compared with"
+  exit 0 ;;
 leftovers)
   ROOT="$WP_ROOT"
   if [ ! -s "${WASP_KG_PRISTINE:-}" ]; then
@@ -335,5 +395,5 @@ vendor|record)
   fi
   [ -x /usr/local/bin/wasp-event.sh ] && WASP_EVENT_SOURCE=wasp-known-good /usr/local/bin/wasp-event.sh malware.baseline medium "Known-good record set: $T/$S $V ($1)" component="$T/$S" version="$V" by="${DOAS_USER:-root}" >/dev/null 2>&1
   exit 0 ;;
-*) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ; exit 2 ;;
+*) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//' ; exit 2 ;;
 esac

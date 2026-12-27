@@ -6,6 +6,19 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.74 — Tried on a copy, measured in nine places
+
+- **Fixed: code in the database was not found on current WordPress.** The scan asked for options marked "yes"; since WordPress 6.6 they are marked "on" or "auto". On a site set up since, it saw none of them and said "no code found". Of 76 held-out infections placed in such an option it now finds 57, and before none. Run `doas wp-malware-scan.sh db` after upgrading.
+- **New: `update.sh wp --isolated`, and `--rehearse` to stop before the switch.** The new WordPress gets a masked copy of the database in a throwaway MariaDB, on a network with no way out, and upgrades it for real. Until now the test copy showed only that the new version starts. [How](docs/manual/13-updates.md).
+- **The ordinary candidate no longer sees the site's keys.** Its `wp-config.php` is a copy with keys, salts, tokens and licences replaced. Every passed or failed isolated candidate, and every filtered view, is an event.
+- **New: every layer of the scan has numbers**, not only the signatures: [the same unread samples in nine places](docs/MEASUREMENTS.md#every-layer-on-the-same-samples). CI fails if any of them gets worse, and asks whether newer samples exist.
+- **New: findings end in plain words and one next step.** "An added file in wp-admin. Only WordPress's own files belong there, so somebody put it there", what not to do, and the first command. `wp-malware-scan.sh quarantined` lists what was moved away, why, and how to undo it.
+- **New: paid plugins next to their vendor's zip.** `wasp-known-good.sh paid`: "This paid plugin has 3 file(s) that are not in its vendor's zip", or that the zip is of an older version. `install-file` keeps the zip by itself. `fingerprint` gives one code per plugin, the same on every site.
+- **New: `wasp-staging.sh`** turns a clone of the VM into a staging copy that cannot mail customers or overwrite production's backups. [The recipe](docs/manual/14-many-sites.md#a-staging-copy).
+- **Fixed: the daily look for flaws skipped the WordPress image on sites with country filtering.** That image is built on the VM, so no registry has it. It was reported as "not checked" with no reason. Its files are scanned now.
+- **A stopped QEMU guest agent is started again** within ten minutes. One badly encoded command stopped it on two VMs, and Proxmox needs it for a clean backup.
+- **Fixed: real pictures were called PHP.** A rule took two characters in a GIF's pixels for code. Found in two paid themes.
+
 ## 10.73 — A list is not a backdoor
 
 - **Fixed: a plugin's cached list in uploads was CRITICAL, every day.** MetForm keeps its icon outlines in a PHP file that only returns an array. The scan reads such a file with PHP's tokenizer, without running it, and notes it as data. [Anything that could run stays CRITICAL](docs/reference/scanning.md). `remediate` no longer plans to quarantine it either.

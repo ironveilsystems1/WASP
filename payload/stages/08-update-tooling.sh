@@ -193,6 +193,8 @@ install -m 0755 "${PAYLOAD_DIR}/bin/wp-downloads.sh" /usr/local/bin/wp-downloads
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-site.sh" /usr/local/bin/wasp-site.sh
 # 10.39: search engines: the check, business details, redirects (11-wasp-seo.php).
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-seo.sh" /usr/local/bin/wasp-seo.sh
+# 10.74: a clone of this VM becomes a staging copy.
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-staging.sh" /usr/local/bin/wasp-staging.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-fsfreeze-hook.sh" /usr/local/bin/wasp-fsfreeze-hook.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wp-import.sh" /usr/local/bin/wp-import.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-threats.sh" /usr/local/bin/wasp-threats.sh

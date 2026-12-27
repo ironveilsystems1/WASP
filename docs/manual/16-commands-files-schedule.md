@@ -13,6 +13,10 @@ with `help` or with nothing.
 | Look for malware now | `doas wp-malware-scan.sh full` |
 | Compare every plugin file with the published copy | `doas wp-malware-scan.sh known` |
 | See what each plugin is compared with | `doas wasp-known-good.sh status` |
+| Compare paid plugins with their vendor's zip | `doas wasp-known-good.sh paid` |
+| See what is in quarantine, why, and undo it | `doas wp-malware-scan.sh quarantined` |
+| Try a WordPress update on a copy first | `doas update.sh wp <version> --rehearse` |
+| Turn a clone into a staging copy | `doas wasp-staging.sh make <name> <address/bits> <gateway>` |
 | See known flaws in plugins | `doas wp-plugins.sh vulns` |
 | See where the list of flaws comes from | `doas wp-plugins.sh vuln-sources` |
 | Add a Wordfence token, or the optional second | `doas wp-plugins.sh set-key wordfence <token>`, `doas wp-plugins.sh set-key wordfence2 <token>` |

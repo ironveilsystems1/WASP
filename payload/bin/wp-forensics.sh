@@ -109,7 +109,7 @@ collect() {
 
   # ── Quarantine manifest ───────────────────────────────────────────────────
   if [ -r "$QUARANTINE/manifest.tsv" ]; then
-    while IFS="$(printf '\t')" read -r dest orig; do
+    while IFS="$(printf '\t')" read -r dest orig _why; do
       [ -n "$dest" ] || continue
       [ -e "$dest" ] && _add "$(stat -c %Y "$dest")" "quarantined" "$orig"
     done < "$QUARANTINE/manifest.tsv"

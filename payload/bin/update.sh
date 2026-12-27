@@ -1,7 +1,7 @@
 #!/bin/sh
 # =============================================================================
 # update.sh — WordPress VM update utility
-# Usage: update.sh [check|status|os|wp [VER] [--candidate-production-login]|db [VER]|crowdsec [VER]|digest-check|all|trivy|candidate-sweep]
+# Usage: update.sh [check|status|os|wp [VER] [--isolated|--rehearse|--candidate-production-login]|db [VER]|crowdsec [VER]|digest-check|all|trivy|candidate-sweep]
 #
 # - Container names wordpress / mariadb / crowdsec / squid. Two networks: wp-front
 #   (WordPress's way out and its published port) and wp-db (--internal). MariaDB
@@ -1022,11 +1022,13 @@ _check_component() {
 # 10.41: a drop is confirmed, not assumed. If the account cannot be confirmed
 # gone, that is said on stderr, sent as an event, and the run exits 5 even if
 # the update itself succeeded; the daily sweep retries it.
-_CAND_DB_USER="" _CAND_DB_HOST="" _CAND_ENV="" _CAND_PASS="" _CAND_LEFT="" _LOCK_MINE=0
+_CAND_CFG="" _CAND_DB_USER="" _CAND_DB_HOST="" _CAND_ENV="" _CAND_PASS="" _CAND_LEFT="" _LOCK_MINE=0
 WP_DOCROOT="${WP_DOCROOT:-/home/wpuser/wp/html}"
 # Root SQL goes to MariaDB on stdin, so no password in it (the candidate's)
 # ever appears in the host's process list.
-_db_root() { podman exec -i mariadb sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -N -B' 2>/dev/null; }
+# _DB_AT names the throwaway MariaDB while an isolated candidate is prepared.
+_DB_AT=""
+_db_root() { podman exec -i "${_DB_AT:-mariadb}" sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -N -B' 2>/dev/null; }
 _cand_event() {
   _ce="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
   [ -x "$_ce" ] && WASP_EVENT_SOURCE=update.sh "$_ce" "$@" >/dev/null 2>&1
@@ -1034,6 +1036,7 @@ _cand_event() {
 }
 _drop_cand_user() {
   if [ -n "$_CAND_ENV" ]; then rm -f "$_CAND_ENV"; _CAND_ENV=""; fi
+  if [ -n "$_CAND_CFG" ]; then rm -f "$_CAND_CFG"; _CAND_CFG=""; fi
   _CAND_PASS=""
   [ -n "$_CAND_DB_USER" ] || return 0
   _du="$_CAND_DB_USER"; _dh="${_CAND_DB_HOST:-%}"
@@ -1051,6 +1054,7 @@ _drop_cand_user() {
   return 0
 }
 _update_cleanup() {
+  _iso_down
   _drop_cand_user
   if [ "$_LOCK_MINE" = 1 ] && [ "$(cat "${LOCK_DIR}/pid" 2>/dev/null)" = "$$" ]; then
     rm -rf "$LOCK_DIR"
@@ -1088,7 +1092,14 @@ _cand_sweep() {
     printf 'DROP DATABASE IF EXISTS `%s`;\n' "$_cs_a" | _db_root >/dev/null || true
   done
   printf 'FLUSH PRIVILEGES;\n' | _db_root >/dev/null || true
-  rm -f "${WASP_CAND_ENV_DIR:-/run}"/wasp-cand-env.* 2>/dev/null
+  rm -f "${WASP_CAND_ENV_DIR:-/run}"/wasp-cand-env.* "${WASP_CAND_ENV_DIR:-/run}"/wasp-cand-cfg.* 2>/dev/null
+  # An isolated candidate's copy of the database (10.74). Killed before the
+  # masking, it is a full copy, so it does not wait for the next update.
+  if [ -d "$_ISO_DIR" ] || podman container exists "$_ISO_DBC" 2>/dev/null; then
+    _ISO_UP=1; _iso_down
+    echo "  ⚠ Removed the throwaway database of an update that was killed outright"
+    _cand_event update.candidate_account low "Removed the throwaway database of a killed update" result=swept
+  fi
   _cs_left=$(printf '%s\n' "SELECT COUNT(*) FROM mysql.user WHERE user LIKE 'wp\\_cand\\_%';" | _db_root) || _cs_left="?"
   if [ "$_cs_n" -gt 0 ]; then
     echo "  ⚠ Removed ${_cs_n} temporary database account(s) left by an update that was killed outright"
@@ -1145,12 +1156,215 @@ _cand_db_prepare() {
   _CAND_DB_USER="wp_cand_$$"
   # The candidate's own login goes in this file too, not on podman's command
   # line, where the host's process list would show it.
-  { grep '^WORDPRESS_' "$WP_ENV_FILE" | grep -v -e '^WORDPRESS_DB_USER=' -e '^WORDPRESS_DB_PASSWORD=' -e '^WORDPRESS_DB_NAME=' || true
+  { _cand_env_plain
     printf 'WORDPRESS_DB_USER=%s\nWORDPRESS_DB_PASSWORD=%s\nWORDPRESS_DB_NAME=%s\n' "$_CAND_DB_USER" "$_CAND_PASS" "$_CAND_DB_USER"; } > "$_CAND_ENV"
   CAND_ENV_FILE="$_CAND_ENV"
   CAND_DB_ARGS=""
+  _cand_config
   echo "  → The candidate gets a temporary SELECT-only database account, bound to its own address"
   return 0
+}
+# The site's settings for the container, without logins or keys.
+_cand_env_plain() {
+  grep '^WORDPRESS_' "$WP_ENV_FILE" | grep -vE '^WORDPRESS_(DB_USER|DB_PASSWORD|DB_NAME|[A-Z0-9_]*(KEY|SALT|SECRET|TOKEN|PASS)[A-Z0-9_]*)=' || true
+}
+# wp-config.php for the candidate (10.74): the site's own, with the value of
+# every constant whose NAME says key, salt, secret, token, password or licence
+# replaced by a random one. The site's login keys sign its cookies: whoever
+# reads them can sign in as anybody. PHP's tokenizer does it, in production's
+# container, on stdin; nothing is run. The database login stays "read it from
+# the environment". If it cannot be made, the candidate gets the file as before,
+# and that is said.
+_cand_config() {
+  _CAND_CFG=""
+  [ -f "${WP_DOCROOT}/wp-config.php" ] || return 0
+  _cc=$(mktemp "${WASP_CAND_ENV_DIR:-/run}/wasp-cand-cfg.XXXXXX") || return 0
+  if podman exec -i --user www-data wordpress php -r '
+      $t = token_get_all((string) stream_get_contents(STDIN)); $o = ""; $n = count($t); $hit = 0;
+      for ($i = 0; $i < $n; $i++) {
+        $x = is_array($t[$i]) ? $t[$i][1] : $t[$i];
+        if (is_array($t[$i]) && $t[$i][0] === T_STRING && strtolower($x) === "define") {
+          $j = $i + 1; $sp = function () use (&$j, $t, $n) { while ($j < $n && is_array($t[$j]) && in_array($t[$j][0], [T_WHITESPACE, T_COMMENT], true)) $j++; };
+          $sp(); if (($t[$j] ?? "") === "(") { $j++; $sp();
+            $name = is_array($t[$j] ?? 0) && $t[$j][0] === T_CONSTANT_ENCAPSED_STRING ? substr($t[$j][1], 1, -1) : "";
+            if (!preg_match("/^DB_(NAME|USER|PASSWORD|HOST)$/", $name) && preg_match("/KEY|SALT|SECRET|TOKEN|PASS|PWD|LICEN[CS]E/i", $name)) {
+              $j++; $sp();
+              if (($t[$j] ?? "") === ",") { $d = 1;
+                for ($j++; $j < $n; $j++) { $y = is_array($t[$j]) ? "" : $t[$j]; if ($y === "(" || $y === "[") $d++; elseif ($y === ")" || $y === "]") { if (--$d === 0) break; } }
+                if ($j < $n) { $o .= "define(\x27" . $name . "\x27, \x27" . bin2hex(random_bytes(24)) . "\x27)"; $i = $j; $hit++; continue; }
+              } } } }
+        $o .= $x;
+      }
+      if (strncmp($o, "<?php", 5) !== 0) exit(1);
+      echo $o; fwrite(STDERR, (string) $hit);' < "${WP_DOCROOT}/wp-config.php" > "$_cc" 2>/dev/null \
+     && [ -s "$_cc" ]; then
+    chmod 644 "$_cc"; _CAND_CFG="$_cc"
+    echo "  → Its wp-config.php is a copy with the site's keys and secrets replaced"
+  else
+    rm -f "$_cc"
+    echo "  ⚠ A wp-config.php without the site's keys could not be made; the candidate reads the real one" >&2
+  fi
+}
+
+# ── The isolated candidate (10.74): update.sh wp <tag> --isolated ────────────
+# The default candidate reads a filtered view of the live database, runs the new
+# image on the site's CURRENT WordPress files, and cannot write, so it shows that
+# the image starts and not that the site upgrades. This one has nothing of
+# production's but its content:
+#   - a copy of the database in a throwaway MariaDB, masked by the same rules as
+#     the view (_cand_views), the unmasked copy dropped before the candidate starts
+#   - a network of its own with no way out, proven from inside the candidate
+#   - the NEW image's WordPress files, the site's wp-content read-only, and a
+#     wp-config.php without the site's keys
+# So the schema upgrade can be run for real and the front page asked for again.
+# It costs about three times the database in disk and minutes per gigabyte, so it
+# is asked for, not the default. --rehearse does all of it and stops there.
+_ISO=0 _REHEARSE=0 _ISO_UP=0
+_ISO_DIR="${WASP_ISO_DIR:-/home/wpuser/wp/candidate-iso}"; _ISO_DBC=wordpress-candidate-db; _ISO_NET=wp-candidate-iso
+_iso_down() {
+  [ "$_ISO_UP" = 1 ] || return 0
+  _ISO_UP=0; _DB_AT=""
+  podman rm -f wordpress-candidate "$_ISO_DBC" >/dev/null 2>&1 || true
+  podman network rm -f "$_ISO_NET" >/dev/null 2>&1 || true
+  case "$_ISO_DIR" in /*/candidate-iso) rm -rf -- "$_ISO_DIR" ;; esac
+  if [ -e "$_ISO_DIR" ] || podman container exists "$_ISO_DBC" 2>/dev/null; then
+    echo "✗  The throwaway database could not be removed: ${_ISO_DIR}" >&2
+    echo "   The daily sweep tries again; now:  doas update.sh candidate-sweep" >&2
+    _cand_event update.candidate_account medium "The isolated candidate's database copy could not be removed" result=left
+  fi
+}
+_iso_fail() { echo "✗  $1" >&2; echo "   Production was never touched." >&2; return 1; }
+_iso_ip() { podman inspect --format "{{ (index .NetworkSettings.Networks \"$2\").IPAddress }}" "$1" 2>/dev/null | tr -d '[:space:]'; }
+_iso_up() { # image
+  _iu_t0=$(date +%s)
+  _iu_db=$(sed -n 's/^WORDPRESS_DB_NAME=//p' "$WP_ENV_FILE" 2>/dev/null | head -1 | tr -d '"'"'"'\r')
+  case "$_iu_db" in ''|*[!A-Za-z0-9_\$-]*) _iu_db=wordpress ;; esac
+  _iu_pfx=$(sed -n 's/^WORDPRESS_TABLE_PREFIX=//p' "$WP_ENV_FILE" 2>/dev/null | head -1 | tr -d '"'"'"'\r')
+  case "$_iu_pfx" in ''|*[!A-Za-z0-9_]*) _iu_pfx=wp_ ;; esac
+  _cand_sweep || return 1
+  # Room for it, before anything is made.
+  _iu_kb=$(printf "SELECT CEIL(COALESCE(SUM(data_length + index_length), 0) / 1024) FROM information_schema.tables WHERE table_schema = '%s';\n" "$_iu_db" | _db_root) || _iu_kb=""
+  case "$_iu_kb" in ''|*[!0-9]*) _iso_fail "MariaDB's root login does not work, so the database cannot be copied."; return 1 ;; esac
+  _iu_need=$((_iu_kb * 3 + 700000)); _iu_free=$(df -Pk "$(dirname "$_ISO_DIR")" 2>/dev/null | awk 'NR==2 {print $4}')
+  [ "${_iu_free:-0}" -ge "$_iu_need" ] || { _iso_fail "An isolated candidate needs $((_iu_need / 1024)) MB of disk; $((${_iu_free:-0} / 1024)) MB are free."; return 1; }
+  _iu_mem=$(awk '/^MemAvailable:/ {print $2}' "${WASP_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+  [ "${_iu_mem:-0}" -ge 600000 ] || { _iso_fail "An isolated candidate needs 600 MB of memory; $((${_iu_mem:-0} / 1024)) MB are available."; return 1; }
+  _iu_pw=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'); _iu_rpw=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  [ "${#_iu_pw}" = 64 ] && [ "${#_iu_rpw}" = 64 ] || { _iso_fail "Could not make passwords for the throwaway database."; return 1; }
+
+  _ISO_UP=1
+  (umask 077; mkdir -p "$_ISO_DIR") && mkdir "$_ISO_DIR/db" "$_ISO_DIR/root" || { _iso_fail "Could not make ${_ISO_DIR}."; return 1; }
+  chmod 711 "$_ISO_DIR"; chmod 755 "$_ISO_DIR/root"
+  # The new image's own WordPress files.
+  podman run --rm --network none --entrypoint sh "$1" -c 'cd /usr/src/wordpress && tar cf - .' 2>/dev/null | tar xf - -C "$_ISO_DIR/root" 2>/dev/null || true
+  [ -f "$_ISO_DIR/root/wp-includes/version.php" ] || { _iso_fail "The new image's WordPress files could not be read out of it."; return 1; }
+  rm -rf "$_ISO_DIR/root/wp-content"; mkdir "$_ISO_DIR/root/wp-content"; : > "$_ISO_DIR/root/.htaccess"; : > "$_ISO_DIR/root/wp-config.php"
+  # No _cand_docroot_clean here: production's login is no use where production
+  # cannot be reached. The keys are still taken out.
+  _cand_config
+  [ -n "$_CAND_CFG" ] || { _iso_fail "An isolated candidate does not run with the site's real wp-config.php."; return 1; }
+
+  podman network rm -f "$_ISO_NET" >/dev/null 2>&1 || true
+  podman network create --internal "$_ISO_NET" >/dev/null 2>&1 || { _iso_fail "A network without a way out could not be made."; return 1; }
+  _iu_img=$(podman inspect --format '{{.Config.Image}}' mariadb 2>/dev/null) || _iu_img=""
+  [ -n "$_iu_img" ] || { _iso_fail "Production's MariaDB image could not be read."; return 1; }
+  (umask 077; printf 'MARIADB_ROOT_PASSWORD=%s\n' "$_iu_rpw" > "$_ISO_DIR/db.env")
+  echo "  → A throwaway MariaDB, on a network with no way out…"
+  podman run -d --name "$_ISO_DBC" --network "$_ISO_NET" --restart no \
+    --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE --cap-add FOWNER \
+    --security-opt no-new-privileges:true --pids-limit 200 --memory=512m --cpu-shares=512 \
+    --env-file "$_ISO_DIR/db.env" -v "$_ISO_DIR/db:/var/lib/mysql" "$_iu_img" \
+    --innodb-buffer-pool-size=64M --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --skip-log-bin \
+    --performance-schema=OFF --max-allowed-packet=256M >/dev/null 2>&1 || { _iso_fail "The throwaway MariaDB did not start."; return 1; }
+  rm -f "$_ISO_DIR/db.env"
+  # Over TCP: the image's first start answers on its socket while it is still
+  # setting itself up, and then restarts.
+  _iu_i=0
+  until podman exec "$_ISO_DBC" mariadb-admin -h 127.0.0.1 --connect-timeout=2 ping >/dev/null 2>&1; do
+    _iu_i=$((_iu_i + 1)); [ "$_iu_i" -lt 60 ] || { _iso_fail "The throwaway MariaDB never answered."; return 1; }
+    sleep 2
+  done
+  echo "  → Copying the database ($((_iu_kb / 1024)) MB) into it…"
+  _iu_bad="$_ISO_DIR/dump-failed"
+  printf 'CREATE DATABASE `%s` CHARACTER SET utf8mb4;\n' "$_iu_db" | podman exec -i "$_ISO_DBC" sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD"' >/dev/null 2>&1 || { _iso_fail "The throwaway MariaDB refused its first command."; return 1; }
+  { podman exec mariadb sh -c 'exec mariadb-dump --single-transaction --quick --hex-blob --skip-lock-tables --no-tablespaces -u root -p"$MARIADB_ROOT_PASSWORD" "$1"' _ "$_iu_db" 2>/dev/null || : > "$_iu_bad"; } \
+    | podman exec -i "$_ISO_DBC" sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" "$1"' _ "$_iu_db" >/dev/null 2>&1 || : > "$_iu_bad"
+  _iu_q="SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '${_iu_db}' AND table_type = 'BASE TABLE';"
+  _iu_n1=$(printf '%s\n' "$_iu_q" | _db_root) || _iu_n1=""
+  _DB_AT="$_ISO_DBC"
+  _iu_n2=$(printf '%s\n' "$_iu_q" | _db_root) || _iu_n2=x
+  [ ! -e "$_iu_bad" ] && [ "$_iu_n1" = "$_iu_n2" ] || { _iso_fail "The copy is not complete (${_iu_n2} of ${_iu_n1:-?} tables)."; return 1; }
+
+  # The same filter as the view, made permanent; then the unmasked copy goes.
+  _iu_v="wp_cand_$$"; _iu_s="wp_iso_$$"
+  _cand_views "$_iu_db" "$_iu_v" "$_iu_pfx" || { _iso_fail "The copy could not be masked for every table."; return 1; }
+  _iu_sql=$(sed -e "s/@LIVE@/${_iu_db}/g" -e "s/@VIEW@/${_iu_v}/g" -e "s/@SITE@/${_iu_s}/g" <<'IU_SQL' | _db_root
+SET SESSION group_concat_max_len = 4000000;
+SELECT CONCAT('CREATE TABLE `@SITE@`.`', t.table_name, '` LIKE `@LIVE@`.`', t.table_name, '`; INSERT IGNORE INTO `@SITE@`.`', t.table_name, '` (', x.cols, ') SELECT ', x.cols, ' FROM `@VIEW@`.`', t.table_name, '`;')
+FROM information_schema.tables t
+JOIN information_schema.views v ON v.table_schema = '@VIEW@' AND v.table_name = t.table_name
+JOIN (SELECT table_name, GROUP_CONCAT(CONCAT('`', column_name, '`') ORDER BY ordinal_position) AS cols
+        FROM information_schema.columns WHERE table_schema = '@LIVE@' AND generation_expression IS NULL GROUP BY table_name) x ON x.table_name = t.table_name
+WHERE t.table_schema = '@LIVE@' AND t.table_type = 'BASE TABLE';
+IU_SQL
+) || _iu_sql=""
+  [ -n "$_iu_sql" ] || { _iso_fail "The copy could not be masked."; return 1; }
+  printf "SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO', foreign_key_checks = 0;\nCREATE DATABASE \`%s\` CHARACTER SET utf8mb4;\n%s\nDROP DATABASE \`%s\`; DROP DATABASE \`%s\`;\nCREATE USER 'wp_iso'@'%%' IDENTIFIED BY '%s'; GRANT ALL ON \`%s\`.* TO 'wp_iso'@'%%'; FLUSH PRIVILEGES;\n" \
+    "$_iu_s" "$_iu_sql" "$_iu_v" "$_iu_db" "$_iu_pw" "$(printf '%s' "$_iu_s" | sed 's/_/\\_/g')" | _db_root >/dev/null || { _iso_fail "The masked copy could not be made."; return 1; }
+  _iu_left=$(printf "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name IN ('%s', '%s');\n" "$_iu_db" "$_iu_v" | _db_root) || _iu_left=x
+  [ "$_iu_left" = 0 ] || { _iso_fail "The unmasked copy is still there."; return 1; }
+  _DB_AT=""
+  _ISO_IP=$(_iso_ip "$_ISO_DBC" "$_ISO_NET")
+  printf '%s' "$_ISO_IP" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || { _iso_fail "The throwaway MariaDB has no address."; return 1; }
+  _CAND_ENV=$(mktemp "${WASP_CAND_ENV_DIR:-/run}/wasp-cand-env.XXXXXX") || { _iso_fail "mktemp failed."; return 1; }
+  chmod 600 "$_CAND_ENV"
+  { _cand_env_plain
+    printf 'WORDPRESS_DB_USER=wp_iso\nWORDPRESS_DB_PASSWORD=%s\nWORDPRESS_DB_NAME=%s\n' "$_iu_pw" "$_iu_s"; } > "$_CAND_ENV"
+  CAND_ENV_FILE="$_CAND_ENV"
+  echo "  ✔  Copied and masked in $(( $(date +%s) - _iu_t0 )) s; the unmasked copy is gone"
+}
+# From inside the candidate: its database, and nothing else, answers.
+_iso_prove() { # container
+  _ip_db=$(_iso_ip mariadb wp-db); _ip_rc=0
+  _ip_out=$(podman exec --user www-data "$1" php -r '
+    mysqli_report(MYSQLI_REPORT_OFF);
+    $c = @mysqli_connect("mariadb", getenv("WORDPRESS_DB_USER"), getenv("WORDPRESS_DB_PASSWORD"), getenv("WORDPRESS_DB_NAME"), (int) (getenv("WASP_ISO_PORT") ?: 3306));
+    if (!$c) { echo "its own database does not answer: " . mysqli_connect_error(); exit(2); }
+    $r = @mysqli_query($c, "SELECT COUNT(*) FROM `" . $argv[1] . "users` WHERE user_pass NOT IN (\"\", \"-\")");
+    if (!$r || (int) mysqli_fetch_row($r)[0] > 0) { echo "password hashes can be read"; exit(3); }
+    foreach (array_slice($argv, 2) as $a) {
+      [$h, $p] = explode(":", $a); if ($h === "") continue;
+      if ($s = @fsockopen($h, (int) $p, $e, $m, 2)) { fclose($s); echo "it can reach $a"; exit(4); }
+    }' "$_iu_pfx" "${_ip_db}:${WASP_PROD_DB_PORT:-3306}" 10.89.10.2:3128 10.89.10.1:22 1.1.1.1:443 9.9.9.9:53 2>&1) || _ip_rc=$?
+  [ "$_ip_rc" = 0 ] || { _iso_fail "The candidate is not isolated, or not running: ${_ip_out:-no answer}."; return 1; }
+  echo "  ✔  From inside it: no production database, no proxy, no internet; no password hash in its copy"
+}
+# The upgrade WordPress would run on the live database, run on the copy.
+_iso_upgrade() { # container
+  _ig_rc=0
+  _ig=$(podman exec --user www-data -e "WASP_HOST=${WP_DOMAIN:-localhost}" "$1" php -d display_errors=stderr -r '
+    $_SERVER["HTTP_HOST"] = $_SERVER["SERVER_NAME"] = getenv("WASP_HOST") ?: "localhost"; $_SERVER["HTTPS"] = "on"; $_SERVER["REQUEST_URI"] = "/"; $_SERVER["REQUEST_METHOD"] = "GET";
+    $done = false; register_shutdown_function(function () use (&$done) { if (!$done) { $e = error_get_last(); echo "\nWASP stopped ", $e ? substr(strtok($e["message"], "\n"), 0, 200) . " in " . $e["file"] : "without a word", "\n"; exit(3); } });
+    require "/var/www/html/wp-load.php"; require_once ABSPATH . "wp-admin/includes/upgrade.php";
+    global $wpdb, $wp_db_version, $wp_version, $EZSQL_ERROR;
+    $q = "SELECT option_value FROM {$wpdb->options} WHERE option_name = \"db_version\""; $was = (int) $wpdb->get_var($q);
+    $wpdb->hide_errors(); $n = count((array) $EZSQL_ERROR); ob_start(); wp_upgrade(); ob_end_clean();
+    $now = (int) $wpdb->get_var($q); $bad = array_slice((array) $EZSQL_ERROR, $n); $done = true;
+    echo "\nWASP $wp_version $was $now ", (int) $wp_db_version, " ", count($bad), "\n"; foreach (array_slice($bad, 0, 3) as $b) echo "SQL ", substr($b["error_str"] ?? "", 0, 160), "\n";
+    exit($now === (int) $wp_db_version ? 0 : 1);' 2>/dev/null) || _ig_rc=$?
+  _ig_l=$(printf '%s\n' "$_ig" | sed -n 's/^WASP //p' | tail -1)
+  if [ "$_ig_rc" != 0 ]; then
+    case "$_ig_l" in
+      stopped*) _iso_fail "The schema upgrade ${_ig_l}." ;;
+      *) _iso_fail "The schema upgrade did not finish: ${_ig_l:-no answer} (WordPress, schema before, after, wanted, SQL errors)." ;;
+    esac
+    printf '%s\n' "$_ig" | sed -n 's/^SQL /     /p' >&2
+    return 1
+  fi
+  set -- $_ig_l
+  if [ "$2" = "$3" ]; then echo "  ✔  WordPress $1 needs no schema change (${3})"
+  else echo "  ✔  WordPress $1 upgraded the copy's schema: $2 → $3"; fi
+  if [ "${5:-0}" -gt 0 ]; then echo "  ⚠ ${5} SQL statement(s) of it were refused; WordPress went on:"; printf '%s\n' "$_ig" | sed -n 's/^SQL /     /p'; fi
 }
 _cand_override_hint() {
   echo "   Fix MariaDB first (doas wp-health-check.sh). To check the candidate with" >&2
@@ -1311,11 +1525,13 @@ _cand_db_grant() { # container
 do_wp_update() {
   # 10.41: --candidate-production-login is read here, from this run's own
   # arguments, and nowhere else; it starts off for every run.
-  _CAND_PROD_LOGIN=0
+  _CAND_PROD_LOGIN=0; _ISO=0; _REHEARSE=0
   local _wa _wtag=""
   for _wa in "$@"; do
     case "$_wa" in
       --candidate-production-login) _CAND_PROD_LOGIN=1 ;;
+      --isolated) _ISO=1 ;;
+      --rehearse) _ISO=1; _REHEARSE=1 ;;
       -*) echo "✗  Unknown option: ${_wa}" >&2; return 1 ;;
       *) [ -z "$_wtag" ] && _wtag="$_wa" ;;
     esac
@@ -1324,6 +1540,9 @@ do_wp_update() {
   local target_ver="${1:-${WP_TAG:-$PINNED_WP_VER}}"
   echo "── WordPress ──────────────────────────────────────────────────"
   [ -n "$1" ] && { validate_image_tag "$1" || return 1; }
+  if [ "$_ISO" = 1 ] && [ "$_CAND_PROD_LOGIN" = 1 ]; then
+    echo "✗  --isolated and --candidate-production-login exclude each other. Nothing changed." >&2; return 1
+  fi
   if [ "$_CAND_PROD_LOGIN" = 1 ]; then
     echo "  ⚠ --candidate-production-login: the candidate would be checked with production's"
     echo "    own database login, and anything it does could write to the live database."
@@ -1338,6 +1557,7 @@ do_wp_update() {
   # stop now with the accurate message rather than falling through to a
   # pull and a Trivy run that will both fail for the same reason.
   _check_component "$WP_REGISTRY" "$WP_TAG" "$WP_DIGEST" "$target_ver" || return 1
+  [ "$_REHEARSE" = 0 ] || { echo "  Rehearsal: production stays as it is, whatever comes out."; _UPD_ACTION="rehearse"; }
   case "$_UPD_ACTION" in
     skip) echo "  ✔  Already on target — tag and digest both unchanged."; return 0 ;;
     refresh) ask_yn "Same tag (${target_ver}) but the registry has a newer digest — refresh it?" || { echo "   Skipped."; return 0; } ;;
@@ -1428,7 +1648,7 @@ do_wp_update() {
   # migration will succeed. Closing both needs a restored copy in a throwaway
   # MariaDB for every update: double the disk and minutes per gigabyte each
   # time. wasp-selftest.sh restore-test proves a dump restores, on its own
-  # schedule; a per-update copy is a candidate for an opt-in mode (TODO.md).
+  # schedule. --isolated makes that copy, masked, and closes both (10.74).
   local WP_CANDIDATE="wordpress-candidate"
   local candidate_ok=0 i
   podman rm -f "$WP_CANDIDATE" >/dev/null 2>&1 || true
@@ -1449,9 +1669,16 @@ do_wp_update() {
   #
   # Write failures in the candidate's log during this window are EXPECTED and
   # are the mechanism working, not a fault.
-  local CAND_DB_ARGS="" CAND_ENV_FILE=""
+  local CAND_DB_ARGS="" CAND_ENV_FILE="" CAND_NET=wp-front CAND_VOLS="-v /home/wpuser/wp/html:/var/www/html:ro"
   _update_traps
-  _cand_db_prepare || return 1
+  if [ "$_ISO" = 1 ]; then
+    _iso_up "${_UPD_PULL_REF}" || { _iso_down; _drop_cand_user; return 1; }
+    CAND_NET="$_ISO_NET --add-host mariadb:$_ISO_IP"
+    CAND_VOLS="-v ${_ISO_DIR}/root:/var/www/html:ro -v /home/wpuser/wp/html/wp-content:/var/www/html/wp-content:ro"
+  else
+    _cand_db_prepare || return 1
+  fi
+  [ -z "$_CAND_CFG" ] || CAND_VOLS="$CAND_VOLS -v ${_CAND_CFG}:/var/www/html/wp-config.php:ro"
 
   # FIX (first real `update.sh` run): the candidate used a bare
   #     --tmpfs /var/log/apache2:size=32M,noexec,nosuid,nodev
@@ -1482,7 +1709,8 @@ do_wp_update() {
   # Candidate-only application-layer lockdown (see CAND_HARDENING note below).
   CAND_HARDENING='define("WP_HTTP_BLOCK_EXTERNAL",true);define("WP_ACCESSIBLE_HOSTS","");define("AUTOMATIC_UPDATER_DISABLED",true);define("DISALLOW_FILE_MODS",true);'
 
-  if podman run -d --name "$WP_CANDIDATE" --network wp-front \
+  # shellcheck disable=SC2086
+  if podman run -d --name "$WP_CANDIDATE" --network ${CAND_NET} \
     -p "127.0.0.1:${WP_CANDIDATE_PORT}:80" --restart no \
     --cap-drop ALL --cap-add NET_BIND_SERVICE \
     --cap-add SETUID --cap-add SETGID --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
@@ -1495,7 +1723,7 @@ do_wp_update() {
     -e WP_ENVIRONMENT_TYPE=staging \
     -e WORDPRESS_CONFIG_EXTRA="${WP_CONFIG_EXTRA}${CAND_HARDENING}" \
     ${CAND_DB_ARGS} \
-    -v /home/wpuser/wp/html:/var/www/html:ro \
+    ${CAND_VOLS} \
     -v /home/wpuser/wp/logs-candidate:/var/log/apache2 \
     -v /home/wpuser/wp/apache-conf/wp-security.conf:/etc/apache2/conf-enabled/wp-security.conf:ro \
     -v /home/wpuser/wp/php-conf/security.ini:/usr/local/etc/php/conf.d/wp-security.ini:ro \
@@ -1503,14 +1731,16 @@ do_wp_update() {
     -v /home/wpuser/wp/htaccess/.htaccess:/var/www/html/.htaccess:ro \
     ${RI_VOLS} \
     "${_UPD_PULL_REF}"; then
-    if ! podman network connect wp-db "$WP_CANDIDATE" >/dev/null 2>&1; then
+    if [ "$_ISO" = 1 ]; then
+      _iso_prove "$WP_CANDIDATE" || { _iso_down; _drop_cand_user; return 1; }
+    elif ! podman network connect wp-db "$WP_CANDIDATE" >/dev/null 2>&1; then
       echo "✗  The candidate could not join wp-db, so it cannot reach the database." >&2
       echo "   Production was never touched." >&2
       podman rm -f "$WP_CANDIDATE" >/dev/null 2>&1 || true
       _drop_cand_user
       return 1
     fi
-    if ! _cand_db_grant "$WP_CANDIDATE"; then
+    if [ "$_ISO" = 0 ] && ! _cand_db_grant "$WP_CANDIDATE"; then
       echo "   The update stops here; production was never touched." >&2
       [ -n "$_CAND_DB_USER" ] && _cand_override_hint
       podman rm -f "$WP_CANDIDATE" >/dev/null 2>&1 || true
@@ -1566,6 +1796,19 @@ do_wp_update() {
     sleep "${WASP_CANDIDATE_WAIT:-5}"
   done
 
+  if [ "$candidate_ok" = 1 ] && [ "$_ISO" = 1 ]; then
+    if ! _iso_upgrade "$WP_CANDIDATE" || ! /usr/local/bin/wp-health-check.sh "$WP_CANDIDATE" 80 >/dev/null 2>&1; then
+      echo "✗  The site did not come through its schema upgrade on the copy." >&2
+      candidate_ok=0
+    else echo "  ✔  The front page answers after it"; fi
+  fi
+  if [ "$candidate_ok" != "1" ] && [ "$_ISO" = 1 ]; then
+    echo "✗  Candidate failed validation — production WordPress was never touched." >&2
+    tail -15 /home/wpuser/wp/logs-candidate/error.log 2>/dev/null | sed 's/^/   /' >&2 || true
+    _iso_down; _drop_cand_user
+    _cand_event update.candidate medium "Isolated candidate failed: ${target_ver}" mode=isolated result=failed
+    return 1
+  fi
   if [ "$candidate_ok" != "1" ]; then
     _drop_cand_user
     echo "✗  Candidate failed validation — production WordPress was never touched."
@@ -1574,9 +1817,20 @@ do_wp_update() {
     return 1
   fi
   podman rm -f "$WP_CANDIDATE" >/dev/null 2>&1 || true
+  _iso_down
   _drop_cand_user
+  if [ "$_CAND_PROD_LOGIN" = 0 ]; then
+    if [ "$_ISO" = 1 ]; then _cv_how="isolated"; _cv_say="masked copy, no way out, schema upgrade run"
+    else _cv_how="view"; _cv_say="filtered view, SELECT only, refused from any other address"; fi
+    _cand_event update.candidate low "Candidate ${target_ver} passed: ${_cv_say}" mode="$_cv_how" result=ok
+  fi
+  if [ "$_REHEARSE" = 1 ]; then
+    echo "✔  Rehearsal passed: ${target_ver} starts, upgrades a copy of this database and serves the front page."
+    echo "   Production was not touched. To do it:  doas update.sh wp ${target_ver} --isolated"
+    return 0
+  fi
   echo "  ✔  Candidate healthy (HTTP + PHP + DB confirmed) — swapping production to the new image now (brief downtime)…"
-  echo "     (it boots and reads this database; a database schema upgrade is not tested here: wasp-selftest.sh restore-test)"
+  [ "$_ISO" = 1 ] || echo "     (it boots and reads this database; a schema upgrade is not tested here: update.sh wp ${target_ver} --rehearse)"
 
   # ── CUTOVER: production is only ever touched from this point on ────────
   # Merges the production-safety line's checked rename/rollback (item 36)
@@ -3287,5 +3541,5 @@ case "${1:-check}" in
       [ -n "$running" ] && scan_image "$running"
     done ;;
   check|status|"") show_check_summary ;;
-  *) echo "Usage: update.sh [check|status|upstream|versions|upgrade|os|wp [VER] [--candidate-production-login]|db [VER]|crowdsec [VER]|squid [VER]|digest-check|all|trivy|candidate-sweep]"; exit 1 ;;
+  *) echo "Usage: update.sh [check|status|upstream|versions|upgrade|os|wp [VER] [--isolated|--rehearse|--candidate-production-login]|db [VER]|crowdsec [VER]|squid [VER]|digest-check|all|trivy|candidate-sweep]"; exit 1 ;;
 esac

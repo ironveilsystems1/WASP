@@ -10,6 +10,9 @@
 # lock left behind by a crashed run is detected via the recorded PID and
 # `kill -0` rather than wedging every future tick) rather than introducing
 # a second, different locking convention into the same codebase.
+# A staging copy (wasp-staging.sh) runs nothing by itself: renewals and mails are
+# production's.
+[ -e /etc/wp-install/staging ] && exit 0
 LOCK_DIR="/run/lock/wp-cron-run.lock"
 mkdir -p /run/lock
 if mkdir "$LOCK_DIR" 2>/dev/null; then

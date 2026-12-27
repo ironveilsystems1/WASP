@@ -6,11 +6,12 @@ with the last time.
 
 ## Malware detection
 
-`sudo bash test/malware-rates.sh` (10.66, 2026-12-25). The signature scan alone:
+`sudo bash test/malware-rates.sh` (10.74, 2026-12-26). The signature scan alone:
 
 | What was scanned | Collected | Files | Found | CRITICAL or HIGH |
 |---|---|---|---|---|
 | **Infections from WordPress sites, never read** | **2023 to 2026** | **76** | **74%** | **66%** |
+| Uploaded to a WordPress honeypot, never read | up to 2021 | 65 | 98% | 66% |
 | Webshells of every kind, never read | up to 2026 | 184 | 83% | 72% |
 | Malware the rules were written from | 2020 to 2022, and older | 1,545 | 92% | 89% |
 
@@ -55,12 +56,40 @@ the 184 webshells, all as SUSPICIOUS.
   and left to you.
 - About a third of what is missed among the 2022 samples is not harmful by itself: an
   empty file, an image, half of something.
-- **Not measured**: every other layer. A PHP file in uploads, a changed WordPress file,
-  an extra administrator or a planted database row is found without any of these rules.
-- A set that has been read moves to the "written from" row for good, and a new one
-  takes its place.
 - The samples are other people's, fetched when the test runs and never stored, shipped
   or run. Where each comes from, at which commit: `test/rates/sources.tsv`.
+
+### Every layer, on the same samples
+
+`sudo bash test/malware-layers.sh --corpus DIR` (10.74). The 76 infections nobody here has read, each put in nine
+places on a small site, one at a time, and every layer run alone. "Found" means the scan names that file or option.
+
+| Where the 76 samples were put | Signatures | Place and shape | Known-good copies | Database | **All together** | Of all: CRITICAL or HIGH |
+|---|---|---|---|---|---|---|
+| The uploads folder | 74% | 100% | 0 | 0 | **100%** | 100% |
+| Among WordPress's own files | 74% | 0 | 100% | 0 | **100%** | 100% |
+| New file in a published plugin | 74% | 3% | 100% | 0 | **100%** | 100% |
+| Written into a published plugin's file | 74% | 0 | 100% | 0 | **100%** | 100% |
+| New file in a paid plugin, vendor's zip given | 74% | 3% | 100% | 0 | **100%** | 100% |
+| New file in a paid plugin, no zip, after the first record | 74% | 3% | 100% | 0 | **100%** | 100% |
+| In a theme nobody published, there from the first day | 74% | 3% | 0 | 0 | **74%** | 66% |
+| mu-plugins | 74% | 100% | 0 | 0 | **100%** | 66% |
+| In an option WordPress loads on every page | 0 | 0 | 0 | 75% | **75%** | 75% |
+
+- **There is no single percentage for "the scan",** and we will not print one: it would depend on how often attackers use each place, which this does not measure.
+- **The weak row is code that was already there on the first day**, in a theme or plugin nobody published: only signatures look at it. That is an import of a site with bespoke or paid parts. A vendor's zip moves a paid plugin from that row to the 100% above it.
+- **100% in a known-good row says nothing about the samples.** The comparison never reads what is in the file, only that it is not the author's. It needs WordPress.org to answer, or the vendor's zip.
+- **mu-plugins are named, not judged**: any file there that is not WASP's is a line to read (SUSPICIOUS), so it is 100% found and 66% CRITICAL or HIGH.
+- **The last row was 0 until 10.74.** The check asked for options marked "yes"; since WordPress 6.6 they are marked "on" or "auto". Measuring it is how the fault was found. On six production sites the corrected check reports nothing.
+- **Not measured:** posts, planted accounts, and code hidden in an option as something other than PHP.
+
+### Keeping the exam new
+
+- **Nobody reads a held-out set.** Read one to write a rule and it moves to "written from" for good.
+- `test/malware-rates.sh --fresh` asks the sources what they collected since the recorded commit and scores only that. CI runs it each time. On 2026-12-26 there was nothing newer, so the 76 are still the newest.
+- **When there is:** put the new commit in `test/rates/sources.tsv` and the new numbers in `expected.env`, in a commit of its own, before any rule changes. The old set stays as a gate against going backwards.
+- **CI fails** if fewer samples are found in any held-out set, if a layer finds fewer in any of the nine places, or if one more clean file is called CRITICAL or HIGH.
+- The honeypot set is old (2021 at the latest) and close to what the rules were written from, so its 98% is a check against going backwards, not a promise.
 
 What the rules were written from, besides samples: published analyses of
 [NDSW](https://blog.sucuri.net/2022/06/analysis-massive-ndsw-ndsx-malware-campaign.html),

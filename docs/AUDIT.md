@@ -31,6 +31,8 @@ you built for this, never on a client's site.
 | WordPress goes out only through Squid | `test/test-egress-temporary.sh` | `doas wasp-egress.sh test` |
 | An import keeps out what is CRITICAL | `test/test-import-critical-paths.sh`, `test/test-known-good.sh` | Import a site with a file added to a published plugin |
 | A candidate cannot touch live data | `test/test-candidate-view.sh` | `doas wasp-selftest.sh candidate-isolation` |
+| An isolated candidate cannot reach production or the internet, and upgrades a copy | `test/test-candidate-isolated.sh` | `doas update.sh wp <the version you run> --rehearse` |
+| A clone does not act as production | `test/test-staging.sh` | `doas wasp-staging.sh check` on the clone |
 | One proxy address is trusted | `test/test-remoteip-fix.sh` | `doas wp-hardening.sh proxy-check` |
 | Secrets stay out of arguments and logs | `test/test-one-profile.sh` | Watch `ps` from another account during an install |
 
@@ -56,12 +58,15 @@ All of them: `bash test/run-all-checks.sh`, as root on a throwaway machine.
 - **Containers run as root** on the VM (rootful Podman), with capabilities dropped. Rootless was tried and taken out.
   Worth your time: what a broken-into WordPress process can reach through its capabilities, mounts, devices and
   namespaces. `podman inspect wordpress` on a test VM shows them all.
-- **An update candidate still sees some of production**: the site's files, with the salts in them, and the same way out.
+- **The default update candidate has production's way out** and runs on the site's current WordPress files, so it does not
+  test a schema upgrade. `update.sh wp --isolated` closes both: a masked copy, no way out, the upgrade run for real.
+  It is new (10.74) and asked for, not the default. A secret under an innocent name passes both masks.
 - **`embeds scan` is a check, not a browser.** It reads the scripts, frames and style sheets written in up to 15 pages, not what a script adds later.
 - **The signature covers the code, not the Git history**: [what is signed](SIGNING.md#what-the-signature-covers-and-what-it-does-not).
 - **Paid plugins have no published checksum.** WASP compares them with the files it first
   saw, or with the vendor's zip if somebody gives it one.
-- **Signatures miss malware**: [about one in four](MEASUREMENTS.md) recent WordPress infections.
+- **Signatures miss malware**: [about one in four](MEASUREMENTS.md) recent WordPress infections. Where a file lies and what its author published
+  [catch the rest in most places](MEASUREMENTS.md#every-layer-on-the-same-samples), not all.
 - The rest: [TODO](../TODO.md) and [known limits](reference/limits-and-questions.md).
 
 ## Getting a machine to test on
