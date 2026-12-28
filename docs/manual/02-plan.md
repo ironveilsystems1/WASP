@@ -51,6 +51,12 @@ They nearly always do. Two things then matter more than anything else on the lis
 
 Setting up Nginx Proxy Manager or NPMplus, step by step: chapter 9.
 
+## The machine underneath
+
+Proxmox arrives with its own firewall switched off. Whoever can reach the host can try
+its web page and SSH, and whoever gets in has every VM. [Switch it on, with a way back if
+you lock yourself out](../PROXMOX-FIREWALL.md).
+
 ## Have these to hand
 
 Not all are needed. Each can be added later.

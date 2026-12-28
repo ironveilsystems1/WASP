@@ -20,7 +20,8 @@ grep -q '8G FIREWALL' "$N" || { _f "the rules were not found in stage 04"; exit 
 
 # The upgrade step, on the file as 10.75 had it.
 awk -v F="$REPO/test/fixtures/htaccess-uri-10.75" 'BEGIN { getline a < F; getline b < F } /RewriteCond %\{REQUEST_URI\} \(\/\\\.\(git/ { print a; next } /RewriteCond %\{REQUEST_URI\} \(\/phpmyadmin/ { print b; next } { print }' "$N" > "$O"; cp "$O" "$T/orig"
-[ "$(diff "$N" "$O" | grep -c '^>')" = 2 ] || _f "the 10.75 file could not be made" "$(diff "$N" "$O")"
+# -U0: BusyBox's diff has only the unified form (10.79; this failed on Alpine).
+[ "$(diff -U0 "$N" "$O" | grep -c '^+ ')" = 2 ] || _f "the 10.75 file could not be made" "$(diff "$N" "$O")"
 _hook() { # shell label
   cp "$T/orig" "$O"; i=$(stat -c %i "$O"); WASP_ROOT="$T/old" $1 "$REPO/payload/upgrade/hooks/10.76.sh" > "$T/h" 2>&1
   cmp -s "$N" "$O" && cmp -s "$T/orig" "$O.bak-10.76" && [ "$(stat -c %i "$O")" = "$i" ] && _p "$2: the upgrade step gives the new rules, in place, and keeps the old file" || _f "$2: hook" "$(cat "$T/h"; diff "$N" "$O")"

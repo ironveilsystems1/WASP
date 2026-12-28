@@ -1,0 +1,17 @@
+[OPTIONS]
+enable: 1
+nftables: 1
+ndp: 1
+tcpflags: 1
+nosmurfs: 1
+log_level_in: info
+log_level_forward: info
+
+[RULES]
+IN ACCEPT -i wt0 -source +dc/vpn_admins -p tcp -dport 8006 # Web page over the VPN
+IN ACCEPT -i wt0 -source +dc/vpn_admins -p tcp -dport 22 # SSH over the VPN
+IN ACCEPT -i wt0 -source +dc/vpn_admins -p icmp -icmp-type echo-request # Ping over the VPN
+IN ACCEPT -i vmbr0 -source +dc/office_lan -p tcp -dport 8006 # Web page from the local network
+IN ACCEPT -i vmbr0 -p udp -dport 51820 # The VPN itself, for direct connections
+FORWARD ACCEPT -source 100.64.0.0/10 -dest 10.20.0.0/16 # The VPN to the VMs' networks
+

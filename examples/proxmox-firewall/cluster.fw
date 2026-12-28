@@ -1,0 +1,18 @@
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+policy_forward: DROP
+
+[ALIASES]
+local_network 127.0.0.1/32 # Without this line Proxmox opens SSH, 8006 and consoles to your whole network
+
+[IPSET vpn_admins] # may use the web page and SSH. One line for each computer
+100.64.0.10 # my laptop
+100.64.0.11 # my colleague
+
+[IPSET office_lan] # may use the web page. Any private network, so it still fits after a move
+10.0.0.0/8
+172.16.0.0/12
+192.168.0.0/16
+

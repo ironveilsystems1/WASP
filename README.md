@@ -128,6 +128,7 @@ twenty minutes and saves an evening.
 |---|---|
 | Install it, and look after it | [The manual](docs/manual/README.md), also as a PDF with each release |
 | Know why something works as it does | [Reference](docs/reference/), [Architecture](ARCHITECTURE.md), [Design notes](docs/design-notes.md) |
+| Protect the Proxmox host under it | [The host's own firewall](docs/PROXMOX-FIREWALL.md) |
 | Know about a flaw in the news | [Advisories](docs/ADVISORIES.md) |
 | Run it for clients | [MSP runbook](MSP-RUNBOOK.md), [Support runbook](SUPPORT-RUNBOOK.md), [Incident playbook](INCIDENT-PLAYBOOK.md) |
 | Watch many sites on one page | [WASP Hive](docs/HIVE.md) |
@@ -154,7 +155,7 @@ It's also honest about where it stops. Every control here states its own limits,
 
 ---
 
-WASP is currently `10.78`. What changed: [CHANGELOG.md](CHANGELOG.md).
+WASP is currently `10.79`. What changed: [CHANGELOG.md](CHANGELOG.md).
 [MIT licence](LICENSE), © 2026 IronVeil Systems. It stands on other people's work, above
 all Alpine Linux, Podman, CrowdSec, Squid, Trivy and Jeff Starr's
 [8G Firewall](https://perishablepress.com/8g-firewall/): all credited in [NOTICE.md](NOTICE.md).

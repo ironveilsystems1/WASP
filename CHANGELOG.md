@@ -6,6 +6,14 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.79 — The machine underneath
+
+Nothing on a VM changes. A VM on 10.78 has no reason to upgrade.
+
+- **New: [a guide to the Proxmox host's own firewall](docs/PROXMOX-FIREWALL.md)**, which arrives switched off, with example files and a list for the day a server moves.
+- **New: `tools/pve-firewall-try.sh`, to try rules without locking yourself out.** It has Proxmox compile them in a private copy first and treats a rule Proxmox would skip as an error. Switched on, they undo themselves after ten minutes unless you say `keep`.
+- **Fixed: a check on GitHub failed for 10.76, 10.77 and 10.78.** One test read the output of `diff` the way Ubuntu prints it, and Alpine prints it differently. The rules it tests were right.
+
 ## 10.78 — Locked code, and a map of the attacks
 
 - **New: `wasp-code-lock.sh`, so a hacked plugin cannot change the site's code.** WordPress runs every plugin as the user that owns its files, so one with a hole could write into the others, the themes, WordPress and `.htaccess`. Locked, all of that is read-only for the running site. Uploads and known cache folders stay writable, and Apache runs no PHP there.

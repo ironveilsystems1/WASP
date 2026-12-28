@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.78 (2026-12-28).*
+*As of 10.79 (2026-12-28).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -46,6 +46,7 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | The 10.77 firewall step on a running VM | 2026-12-28, a test VM on 10.76 with Podman 6.2: both rules replaced and loaded, Podman's and CrowdSec's tables untouched, the site healthy, HTTPS through the proxy working, `wasp-egress.sh test` 10 of 10. WP-CLI's three kinds of answer about plugin files were read from this VM and six production sites |
 | The code lock on a running VM (10.78) | 2026-12-28, a test VM with Podman 6.2. A stand-in for a hacked plugin, asked over HTTP: unlocked, it wrote into another plugin, a new plugin, mu-plugins, WordPress and the site's folder; locked, every one was refused, for root in the container as well. Meanwhile installing, updating and deleting a plugin, an upload, WordPress's scheduled tasks and the front page worked. PHP planted in an open cache folder was not run, even with an `.htaccess` that asks for it. The lock held through a restart of the service and of the VM. `update.sh wp` on the locked site: new image, WordPress's own files replaced, still locked |
 | The attack map with real attacks (10.78) | 2026-12-28, a production VM that reports to a central LAPI: 1,714 attacks from 476 addresses in 24 hours |
+| The Proxmox host's firewall (10.79) | 2026-12-28, a production host on Proxmox VE 9.3 with OPNsense as a VM and NetBird. SSH and port 111 answered on the local network before and not after; the web page still did. Six sites and the VLANs reachable over the VPN, also after NetBird was restarted. Not yet done: a restart of the host with it on, and a VM with its Firewall box on |
 | Six production sites brought up to date in one night (10.69) | 2026-12-26: 31 plugin and theme updates; WordPress 7.2 on PHP 8.5.14 through the candidate on all six, each with the "filtered view" line; Alpine 3.24 to 3.25 in place on five client VMs, every after-reboot check passed; each site's new backup restored (17 of 17); `candidate-isolation` passed on all six; 46,463 of 50,750 PHP and JavaScript files identical to their published copies, none planted or changed; 162 pages compared with the start, none different at the end. Figures in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md). It also found the faults fixed in 10.70 |
 
 ## Proven in automated tests, not yet on hardware
