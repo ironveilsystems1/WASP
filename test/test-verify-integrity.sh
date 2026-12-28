@@ -39,7 +39,10 @@ _suite() { # label shell pathprefix
   cp -a "$REPO/payload/stages/." "$V/stages/"
   cp "$T/MANIFEST.sha256" "$V/"
   cp "$REPO"/payload/bin/*.sh "$B/"
-  _v() { env PATH="$PP" WASP_INSTALL_DIR="$V" WASP_BIN_DIR="$B" "$SH" "$REPO/payload/bin/wasp-verify-integrity.sh" 2>&1; }
+  # A stand-in for minisign: "signed" is a file that says so.
+  mkdir -p "$T/$L/ms"; printf '#!%s\ngrep -q good "$2.minisig"\n' "$SH" > "$T/$L/ms/minisign"; chmod +x "$T/$L/ms/minisign"
+  echo good > "$V/MANIFEST.sha256.minisig"; echo RWkey > "$V/release.pub"
+  _v() { env PATH="$T/$L/ms:$PP" WASP_INSTALL_DIR="$V" WASP_BIN_DIR="$B" "$SH" "$REPO/payload/bin/wasp-verify-integrity.sh" 2>&1; }
   echo ""
   echo "  ── under ${L}"
   out=$(_v); rc=$?
@@ -63,6 +66,16 @@ _suite() { # label shell pathprefix
   out=$(_v); rc=$?
   [ "$rc" = 1 ] && printf '%s' "$out" | grep -q "MODIFIED since install: $B/update.sh" \
     && _p "$L: a changed installed tool is reported" || _f "$L: installed change missed" "$out"
+  cp "$REPO/payload/bin/update.sh" "$B/"; rm -f "$B/wp-malware-scan.sh"
+  out=$(_v); rc=$?
+  [ "$rc" = 1 ] && printf '%s' "$out" | grep -q "MISSING: $B/wp-malware-scan.sh" \
+    && _p "$L: a deleted tool is reported (10.77)" || _f "$L: deletion missed" "$out"
+  cp "$REPO/payload/bin/wp-malware-scan.sh" "$B/"; rm -f "$V/MANIFEST.sha256.minisig"; echo x > "$B/mine.sh"
+  out=$(_v); rc=$?
+  [ "$rc" = 2 ] && printf '%s' "$out" | grep -q 'NOT VERIFIED' && ! printf '%s' "$out" | grep -q 'Nothing has been modified' && printf '%s' "$out" | grep -q 'Not part of WASP, so not checked: mine.sh' \
+    && _p "$L: no signature: not called verified, and exit 2" || _f "$L: unsigned" "rc=$rc $out"
+  rm -f "$B/mine.sh"; echo bad > "$V/MANIFEST.sha256.minisig"; out=$(_v); rc=$?
+  [ "$rc" = 1 ] && _p "$L: a wrong signature is a failure" || _f "$L: bad signature" "rc=$rc"
 }
 _suite host /bin/sh "/usr/local/bin:/usr/bin:/bin"
 if [ -n "$BB" ] && "$BB" --list >/dev/null 2>&1; then

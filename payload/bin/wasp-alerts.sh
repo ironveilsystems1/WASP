@@ -391,7 +391,10 @@ watch-integrity)
     fi
   fi
   if [ -x "$VERIFY" ]; then
-    if ! "$VERIFY" > "$STATE/tooling.out" 2>&1; then
+    _vr=0; "$VERIFY" > "$STATE/tooling.out" 2>&1 || _vr=$?
+    if [ "$_vr" = 2 ]; then   # cannot be checked: a line in the log, not a weekly alarm
+      logger -t wasp-integrity "result=UNKNOWN component=tooling reason=signature_not_checked" 2>/dev/null || true
+    elif [ "$_vr" != 0 ]; then
       _rc=1
       { echo "WASP's own tools differ from the signed release they came from:"
         echo ""; sed 's/^/  /' "$STATE/tooling.out"; echo ""

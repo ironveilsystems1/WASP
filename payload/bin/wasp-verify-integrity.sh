@@ -19,6 +19,10 @@
 # the common case of malware that modifies files without thinking about the
 # integrity check, which is most of it. For an authoritative answer, mount the
 # disk from the Proxmox host and run the comparison from there.
+#
+# Exit: 0 signed and unchanged; 1 something differs or is missing; 2 nothing
+# differs, but the signature could not be checked, so that proves little (10.77:
+# this used to be 0).
 # =============================================================================
 set -u
 if [ "$(id -u)" -ne 0 ]; then
@@ -38,8 +42,9 @@ echo "━━━━━━━━━━━━━━━━━━━━━━"
 
 [ -r "$MAN" ] || { echo "  No manifest on this VM — the release was unsigned."; \
                    echo "  Integrity checking needs a signed release: the maintainer"; \
-                   echo "  ships MANIFEST.sha256 and MANIFEST.sha256.minisig alongside it."; exit 0; }
+                   echo "  ships MANIFEST.sha256 and MANIFEST.sha256.minisig alongside it."; exit 2; }
 
+_unsure=0
 _key=$(cat "$PUB" 2>/dev/null)
 if [ -n "$_key" ] && [ -r "$SIG" ] && command -v minisign >/dev/null 2>&1; then
   if minisign -Vm "$MAN" -P "$_key" >/dev/null 2>&1; then
@@ -51,6 +56,7 @@ if [ -n "$_key" ] && [ -r "$SIG" ] && command -v minisign >/dev/null 2>&1; then
     exit 1
   fi
 else
+  _unsure=1
   echo "  ⚠ Signature not checked (no key, no signature, or minisign absent)."
   echo "    Hashes below still detect accidental change, not deliberate tampering."
 fi
@@ -58,18 +64,29 @@ fi
 # Compare the DEPLOYED copies under /usr/local/bin against the staged payload
 # they came from, then that payload against the signed manifest. Both halves
 # matter: an attacker is far more likely to edit the script that actually runs.
-_diff=0
+_diff=0; _other=""
+# The other way round first: a tool that was deleted. Until 10.77 only the tools
+# still there were compared, so removing the scanner went unnoticed.
+for src in "${SRC}"/payload/bin/*.sh; do
+  [ -r "$src" ] || continue
+  if [ ! -e "${BIN_DIR}/$(basename "$src")" ]; then
+    echo "  ✗ MISSING: ${BIN_DIR}/$(basename "$src")"
+    _diff=$((_diff+1))
+  fi
+done
 for f in "$BIN_DIR"/*.sh; do
+  [ -e "$f" ] || continue
   b=$(basename "$f")
   src="${SRC}/payload/bin/${b}"
-  [ -r "$src" ] || continue
+  [ -r "$src" ] || { _other="${_other} ${b}"; continue; }
   if ! cmp -s "$f" "$src"; then
     echo "  ✗ MODIFIED since install: ${f}"
     echo "      differs from ${src}"
     _diff=$((_diff+1))
   fi
 done
-[ "$_diff" -eq 0 ] && echo "  ✔ All installed tools match their staged originals"
+[ "$_diff" -eq 0 ] && echo "  ✔ All installed tools are there and match their staged originals"
+[ -z "$_other" ] || echo "  ℹ Not part of WASP, so not checked:${_other}"
 
 echo "  Checking staged payload against the signed manifest…"
 # The manifest covers the whole release: install.sh and lib/ run on the
@@ -89,6 +106,7 @@ _res=$(cd "$SRC" 2>/dev/null && sha256sum -c "$_vm_man" 2>&1 | grep -v ': OK$' |
 _bad=$(printf '%s\n' "$_res" | grep -ci 'FAILED') || _bad=0
 rm -f "$_vm_man"
 if [ "${_n:-0}" -eq 0 ]; then
+  _unsure=1
   echo "  ⚠ The manifest lists no payload files; nothing staged was checked."
 elif [ "${_bad:-0}" -eq 0 ]; then
   echo "  ✔ Staged payload matches the signed manifest (${_n} files)"
@@ -100,6 +118,11 @@ fi
 
 echo ""
 if [ "$_diff" -eq 0 ]; then
+  if [ "$_unsure" = 1 ]; then
+    echo "  No difference found, but NOT VERIFIED: without the signature, whoever changed"
+    echo "  a tool could have changed the list too.   doas apk add minisign"
+    exit 2
+  fi
   echo "  Nothing has been modified."
   exit 0
 fi

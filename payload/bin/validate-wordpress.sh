@@ -1377,6 +1377,14 @@ if [ -r "$SMTP_FILE" ]; then
          "A compromised site could send unbounded mail through your relay, harming the sending domain's reputation." \
          "nft -c -f /etc/nftables.nft && nft -f /etc/nftables.nft"
   fi
+  # 10.77: a mail rule without a destination is a way out to any host.
+  if nft list chain inet filter forward 2>/dev/null | grep 'dport { 25, 465, 587 }' | grep 'accept' | grep -qv 'ip daddr'; then
+    fail "Mail may leave this VM to any host, not only to its relay" \
+         "A compromised plugin could send data to a mail server of its own, past the egress proxy." \
+         "doas wp-hardening.sh smtp-repin   (no relay yet?  doas wp-mail.sh setup)"
+  else
+    pass "Mail can leave only to the relay's addresses"
+  fi
 
   if [ "$SEND_TEST_MAIL" != "" ]; then
     # The live check goes through wp_mail() itself, which is what every plugin

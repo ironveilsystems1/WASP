@@ -134,6 +134,7 @@ collect() {
     _irc=0; _io=$("$BIN/wasp-verify-integrity.sh" 2>&1) || _irc=$?
     if printf '%s' "$_io" | grep -q 'No manifest on this VM'; then _ir=unsigned
     elif [ "$_irc" -eq 0 ]; then _ir=pass
+    elif [ "$_irc" -eq 2 ]; then _ir=unknown
     else _ir=fail; fi
     _imod=$(printf '%s\n' "$_io" | grep -c 'MODIFIED since install') || _imod=0
   fi
@@ -221,7 +222,9 @@ collect() {
   # Controls: what is switched on, read from the install record.
   _smtp=false; [ -r "$SMTP_INI" ] && grep -q '^host = .' "$SMTP_INI" && _smtp=true
   _hb=false; [ -r "$ETC/heartbeat.conf" ] && _hb=true
-  _sig=verified; [ -e "$ETC/UNVERIFIED" ] && _sig=unverified
+  # Verified is what the check just proved, not the absence of a mark (10.77).
+  case "$_ir" in pass) _sig=verified ;; unknown) _sig=unknown ;; *) _sig=unverified ;; esac
+  [ -e "$ETC/UNVERIFIED" ] && _sig=unverified
   _wf=false; grep -q '^WORDFENCE_API_KEY=.' "$ETC/vuln-sources.conf" 2>/dev/null && _wf=true
 
   jq -n \

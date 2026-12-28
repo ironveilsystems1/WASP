@@ -6,6 +6,25 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.77 — Rules that did less than they said
+
+An outside reading of 10.76 ran parts of the code and found these. Each is now tested, the firewall ones with real packets between machines (`test/test-review-1076.sh`).
+
+- **Fixed: the Proxmox management ports were not always closed to a VM.** The rule dropped five connections a minute and let the rest on to the next rule. On a VM with `RESTRICT_EGRESS=0` that meant through: 7 of 12 in the test. With the stricter setting the list after it still stopped them.
+- **Fixed: mail could go to any host on a VM built without a relay, or whose relay's name did not resolve.** The installer said mail was closed, and wrote a rule that opened it. It is closed now until a relay is known. A VM with its relay pinned was not affected.
+- **An upgrade repairs both on a running VM**, keeps the old file, and puts it back if the new one does not load. Mail that is in use without a relay is reported, not cut off. `validate-wordpress.sh` fails a VM where mail may go anywhere.
+- **Fixed: a plugin that did not match WordPress.org's checksums was activated all the same**, and called verified: the code looked for words that WP-CLI does not use. It is moved out of the site now. Checksums that could not be fetched were called verified; now the plugin is not activated unless you add `--unverified`.
+- **Fixed: the weekly check of plugin files passed when a plugin had been changed.** WP-CLI words its last line differently then, and WASP read "0 of 0 plugins". It names the plugin and file now, and says so when WordPress.org could not be asked. The daily malware scan compares the same files by another way and was not affected. Run `doas wp-plugins.sh verify` after upgrading.
+- **Fixed: `wasp-wp` did not know the way out**, so commands that ask WordPress.org timed out.
+- **Fixed: a two-factor plugin that would not activate was recorded as done.** The automatic setup now tries again.
+- **Fixed: `wasp-verify-integrity.sh` did not notice a deleted tool**, and called a VM fine when the signature could not be checked. Exit 2 now means "not verified". The Hive shows a release as verified only when that was just proved.
+- **An install or upgrade without a signature marks the VM itself.** The mark was left on the Proxmox host only.
+- **The installer refuses files the signed list does not name**, and stops when its key differs from the one in DNS. That was a question before.
+- **`wasp-egress.sh test`: a probe that could not run is "not tested"**, not "refused". It tries HTTPS through the proxy too.
+- **The restore drill no longer writes your backup key to a file.** [Better still, do it on a computer of your own](docs/KEY-CUSTODY.md).
+- **Fixed: `install-file` did not keep the vendor's zip as a reference on a VM without Info-ZIP**, and said nothing. On such a VM: `doas wasp-known-good.sh vendor themes/<name> <file.zip>`.
+- Two larger points of the review are open, with what they need: [plugins that can change other plugins, and DNS as a way out](TODO.md#open).
+
 ## 10.76 — A person called Chapman
 
 - **Fixed: ordinary pages and files answered 403 because of their name.** Two of the 8G address rules matched any run of letters: "pma" (phpMyAdmin) refused a page about a person called Chapman, ".log" a picture called my.logo.png, ".dat" a script called jquery.dataTables.js. They match whole names and real file endings now. 49 addresses that attackers ask for are still refused, tested on a real Apache.

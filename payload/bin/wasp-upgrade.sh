@@ -600,7 +600,9 @@ _after_checks() {
   fi
   _vi="${R}/usr/local/bin/wasp-verify-integrity.sh"
   if [ -x "$_vi" ] && [ -z "${WASP_ROOT:-}" ]; then
-    if "$_vi" >/dev/null 2>&1; then _ok "Installed tools match the ${REL_VER} manifest"
+    _vr=0; "$_vi" >/dev/null 2>&1 || _vr=$?
+    if [ "$_vr" = 0 ]; then _ok "Installed tools match the ${REL_VER} manifest"
+    elif [ "$_vr" = 2 ]; then _warn "Installed tools match, but there is no signature to check them against"
     else _bad "wasp-verify-integrity.sh reports differences — run it to see them"; _ret=1; fi
   fi
   return "$_ret"
@@ -693,6 +695,11 @@ apply)
   _ev update info "WASP upgrade started: ${CUR_VER} -> ${REL_VER}" phase=start component=wasp \
     from="$CUR_VER" to="$REL_VER" signed="$([ "${_SIGNED:-0}" = 1 ] && echo yes || echo no)" window_secs=900
   _backup
+  # Said on the VM itself, before anything changes, and kept (10.77).
+  if [ "${_SIGNED:-0}" != 1 ] && [ ! -e "${SRC}/UNVERIFIED" ]; then
+    printf 'UNVERIFIED_INSTALL=1\nUNVERIFIED_REASON="unsigned upgrade to %s"\nUNVERIFIED_AT="%s"\n' "$REL_VER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      > "${SRC}/UNVERIFIED" || _die "Could not mark this VM as unverified. Nothing was changed."
+  fi
   _apply_files; _rc=$?
   _run_hooks || _rc=1
   _tell_cron

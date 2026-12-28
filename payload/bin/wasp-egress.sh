@@ -413,9 +413,17 @@ test)
   # version eval'd, which meant every test containing a nested quote had to be
   # escaped correctly twice -- and one of them was not. A test harness whose
   # own quoting can silently change what it runs is not a test harness.
+  _skip=0
   _t() { # expected(allow|deny), description, command...
     _e="$1"; _d="$2"; shift 2
-    if "$@" >/dev/null 2>&1; then _r=allow; else _r=deny; fi
+    _tr=0; "$@" >/dev/null 2>&1 || _tr=$?
+    # 125-127: podman could not run it, or the program is not in the image. That
+    # is no answer, and it used to count as "refused" (10.77).
+    case "$_tr" in
+      0) _r=allow ;;
+      125|126|127) _skip=$((_skip+1)); printf '  \033[33m?\033[0m  %-52s NOT TESTED (exit %s)\n' "$_d" "$_tr"; return ;;
+      *) _r=deny ;;
+    esac
     if [ "$_r" = "$_e" ]; then _pass=$((_pass+1)); printf '  \033[32m✔\033[0m  %-52s %s\n' "$_d" "$_r"
     else _fail=$((_fail+1)); printf '  \033[31m✗\033[0m  %-52s got %s, expected %s\n' "$_d" "$_r" "$_e"; fi
   }
@@ -516,9 +524,11 @@ test)
   # which happened on a live VM while Squid's own log showed a clean
   # TCP_DENIED/403. A plain http:// request goes through the same ACL chain
   # (source, method, destination allowlist), which is what this test is for.
-  # Real HTTPS reachability is proven separately by the plugin install itself.
+  # HTTPS, which is what WordPress really uses, is the line after it.
   _tc allow "api.wordpress.org via proxy" \
      "http://api.wordpress.org/core/version-check/1.7/"
+  _t allow "the same over HTTPS (a tunnel through the proxy)" \
+     podman exec wordpress curl -sf -m 15 -x "$_PX" "https://api.wordpress.org/core/version-check/1.7/" -o /dev/null
 
   echo ""
   echo "  Through the proxy — everything else should be refused:"
@@ -552,13 +562,18 @@ test)
      podman exec mariadb timeout 6 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"
 
   _hdr "Result"
-  printf '  passed %s   failed %s\n\n' "$_pass" "$_fail"
+  printf '  passed %s   failed %s   not tested %s\n\n' "$_pass" "$_fail" "$_skip"
   if [ "$_fail" -gt 0 ]; then
     _bad "The boundary is NOT holding."
     _note "A failure on a 'no proxy' line means the firewall is not enforcing"
     _note "the restriction and only WordPress's own settings are. Any plugin"
     _note "that opens its own socket walks straight past it."
     _note "  doas nft list ruleset | grep -A6 'wp-front egress'"
+    exit 1
+  fi
+  if [ "$_skip" -gt 0 ]; then
+    _bad "${_skip} line(s) could not be tested, so this proves nothing about them."
+    _note "Is the container running?  podman ps"
     exit 1
   fi
   _ok "WordPress can reach approved destinations only, and cannot go round the proxy."

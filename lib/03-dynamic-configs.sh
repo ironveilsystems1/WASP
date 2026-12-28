@@ -94,10 +94,7 @@ _SMTP_BURST="${SMTP_RATE_LIMIT_BURST:-10}"
 #
 #   * It resolves the relay ONCE, here. A relay that changes IP -- common with
 #     hosted providers behind load balancers -- will stop working until this is
-#     re-run. That is a real operational cost, and it is why this degrades to
-#     the old port-only rule with a WARNING rather than failing the install:
-#     silently breaking a client's password resets to close a theoretical
-#     channel is the wrong trade to make on their behalf.
+#     re-run. That is a real operational cost.
 #   * A relay on shared infrastructure (Google, Microsoft 365) resolves to
 #     addresses shared with thousands of tenants, so pinning buys less there.
 #     It still removes "any host on the internet".
@@ -137,9 +134,12 @@ else
   #
   # The retry above matters for exactly this reason: failing closed on a
   # transient DNS blip would be a poor trade, so it is not a single attempt.
-  _SMTP_DADDR=""
+  #
+  # Until 10.77 this said CLOSED and was not: the rule below was written all the
+  # same, without a destination, so any host was allowed. 0.0.0.0 matches no
+  # packet that is forwarded, and leaves the line that smtp-repin fills in later.
+  _SMTP_DADDR="ip daddr { 0.0.0.0 } "
   if [[ -n "${SMTP_HOST:-}" ]]; then
-    SMTP_RATE_LIMIT=""      # no rule at all: submission is blocked
     msg_warn "Could not resolve ${SMTP_HOST} after retries."
     msg_warn "  SMTP egress is CLOSED rather than left open to any"
     msg_warn "  host on those ports. WordPress cannot send mail until this is"
@@ -149,8 +149,8 @@ else
   fi
 fi
 
-SMTP_RATE_LIMIT="        # Outbound mail submission — rate limited AND, where the relay
-        # resolved at install time, destination-restricted. See lib/03.
+SMTP_RATE_LIMIT="        # Outbound mail submission: to the relay's addresses only, and rate
+        # limited. 0.0.0.0 means no relay is known yet, and no mail leaves.
         ip saddr 10.89.10.0/24 ${_SMTP_DADDR}tcp dport ${_SMTP_PORTS} ct state new limit rate ${_SMTP_RATE} burst ${_SMTP_BURST} packets counter accept
         ip saddr 10.89.10.0/24 tcp dport ${_SMTP_PORTS} ct state new limit rate 5/minute counter log prefix \"nft-smtp-ratelimit \" level warn
         ip saddr 10.89.10.0/24 tcp dport ${_SMTP_PORTS} ct state new counter drop"
@@ -160,9 +160,10 @@ EGRESS_PROXY_FORWARD="        # WordPress -> Squid only. Everything else outboun
       ip saddr 10.89.10.0/24 ip daddr 10.89.10.2 tcp dport 3128 accept
       # DNS is pinned to the network's OWN resolver (the wp-front gateway,
       # where aardvark-dns listens), NOT allowed to any destination. Allowing
-      # 53 to the whole internet leaves a DNS tunnel open: a compromised
-      # WordPress can exfiltrate by encoding data into lookups to a resolver
-      # it controls, entirely bypassing Squid. Squid resolves external names
+      # 53 to the whole internet would let a compromised WordPress talk to a
+      # resolver of its own choosing. What this does not stop: the gateway
+      # forwards names it does not know, so data hidden in lookups still gets
+      # out, slowly. Squid resolves external names
       # itself (rule below), so WordPress only needs to resolve 'mariadb' and
       # the handful of names its own direct paths use -- all via the gateway.
       ip saddr 10.89.10.0/24 ip daddr 10.89.10.1 udp dport 53 accept
@@ -181,7 +182,7 @@ EGRESS_PROXY_FORWARD="        # WordPress -> Squid only. Everything else outboun
       # every outbound request fail: Squid could not resolve anything, and
       # the symptom looked exactly like a policy denial. These are the
       # specific servers chosen at install, so DNS is still pinned to named
-      # destinations and the tunnel stays closed.
+      # destinations.
 ${SQUID_DNS_RULES}
       ip saddr 10.89.10.2 tcp dport { 80, 443 } accept
       # ── SMTP, and it MUST be here rather than further down the chain ──────
@@ -197,11 +198,9 @@ ${SQUID_DNS_RULES}
       #
       # Mail cannot go through Squid: Squid is an HTTP proxy and speaks
       # nothing else. So submission needs its own hole, and the honest
-      # framing is that this is a real gap in the egress boundary -- one
-      # outbound TCP path that is not destination-filtered. The rate limit is
-      # what keeps it from being a bulk exfiltration channel: 30 new
-      # connections/hour with a burst of 10 is ample for a WordPress site
-      # and useless for moving a database.
+      # framing is that this is the one outbound TCP path that does not go
+      # through Squid: to the relay's addresses only, and rate limited. The
+      # limit counts connections, not what one of them carries.
 ${SMTP_RATE_LIMIT}
       # Everything else from wp-front, logged then dropped. The log is what
       # discovery reads to find destinations the allowlist is missing, and
@@ -364,7 +363,14 @@ fi
 # mail volume (resets, notifications, receipts) sits far below the default.
 
 if [[ "${BLOCK_PVE_MGMT:-1}" == "1" ]]; then
-  _PVE_RULE="ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport { 8006, 8007, 3128, 5900-5999 } counter log prefix \"nft-drop-pve-mgmt \" level warn limit rate 5/minute drop"
+  # Two rules, and the limit is on the log alone (10.77). As one rule, "limit
+  # rate 5/minute drop" dropped five packets a minute and let the sixth go on to
+  # whatever came next: a limit in nftables is a condition for the whole rule.
+  # The containers' own networks are inside 10.0.0.0/8, and Squid listens on
+  # 3128 there, so they are left out by name.
+  _PVE_MATCH="ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } ip daddr != { 10.89.10.0/24, 10.89.20.0/24 } tcp dport { 8006, 8007, 3128, 5900-5999 }"
+  _PVE_RULE="${_PVE_MATCH} limit rate 5/minute log prefix \"nft-drop-pve-mgmt \" level warn
+        ${_PVE_MATCH} counter drop"
   PVE_BLOCK_FORWARD="        # Hypervisor management plane — see note in install.sh/lib/03
         ${_PVE_RULE}"
   PVE_BLOCK_OUTPUT="        # Hypervisor management plane — see note in install.sh/lib/03

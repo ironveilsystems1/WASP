@@ -155,6 +155,11 @@ trust decision is made off-box by a human at `scp` time. Pass `--sha256 <hash>`
 and it verifies before installing; without one it records the hash it saw, so
 what was installed can be compared later against what the vendor shipped.
 
+`install <slug>` compares the files with WordPress.org's checksums before it switches
+anything on. If they differ, the plugin is moved out of the site, to
+`/var/lib/wp-quarantine`. If there are none, or they cannot be fetched, the plugin is
+installed but not activated; `--unverified` activates it knowingly.
+
 **Do not commit the .zip to your repository.** It freezes the theme at one
 version while the vendor keeps shipping fixes, adds tens of megabytes to git
 history forever, does not save the licensing step (each site still needs its own

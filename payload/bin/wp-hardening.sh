@@ -892,6 +892,11 @@ case "${1:-status}" in
     done
     _ips=$(printf '%s\n' $_ips | sort -u | head -16 | tr '\n' ',' | sed 's/,$//')
     _nf="${WASP_NFT_FILE:-/etc/nftables.nft}"
+    # A VM from before 10.77, built without a relay: its mail rule names no
+    # destination, which is any host. Give it one, and the line below fills it.
+    if ! grep -q 'ip daddr { [0-9.,]* } tcp dport' "$_nf" 2>/dev/null; then
+      sed -i '/tcp dport { 25, 465, 587 } ct state new limit rate .* accept$/s|ip saddr 10.89.10.0/24 tcp dport|ip saddr 10.89.10.0/24 ip daddr { 0.0.0.0 } tcp dport|' "$_nf"
+    fi
     grep -q 'ip daddr { [0-9.,]* } tcp dport' "$_nf" 2>/dev/null \
       || { echo "✗  ${_nf} has no SMTP destination rule to re-pin (built without a relay?)." >&2; exit 1; }
     if nft -c -f "$_nf" 2>/dev/null; then

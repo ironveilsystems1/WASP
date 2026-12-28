@@ -44,6 +44,17 @@ Custody record:
 requires the key and proves it works. A key you have never tested is a key you
 do not have.
 
+**That drill brings the key to the VM for a minute.** It goes to `age` through a pipe
+and is not written to a file, but whoever has root there could read it. The better drill
+is on a computer of your own: fetch the newest `.age` file from the storage, then
+
+```
+age -d -i <your key file> <the file>.age | gunzip | tail -1     # "-- Dump completed"
+```
+
+If you ever used the key on a VM that was later found to be broken into, make a new one
+(`wasp-offsite-backup.sh set-key`) and treat the old backups as read by somebody else.
+
 ---
 
 ## Release signing

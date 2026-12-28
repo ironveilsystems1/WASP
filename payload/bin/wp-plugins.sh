@@ -64,7 +64,7 @@ fi
 WP_ENV_FILE=/etc/wordpress/wp.env
 [ -r "$WP_ENV_FILE" ] || WP_ENV_FILE=/etc/wordpress/env
 
-WP_HTML_DIR="/home/wpuser/wp/html"
+WP_HTML_DIR="${WP_HTML_DIR:-/home/wpuser/wp/html}"   # set by tests
 # Pinned at install time (stage 08) into pinned.env alongside the other three
 # image references; falls back to the floating tag only if that lookup never
 # happened, which matches how the other images degrade.
@@ -381,6 +381,9 @@ _wp() {
 
 # The wasp_integrity syslog line (SIEM CONTRACT, below) and, since 10.31, the
 # same result as an event: integrity.check, its key=value pairs as fields.
+# WP-CLI's words for a plugin file that is not WordPress.org's (2.12 and 3.0), and
+# the ones it uses for WordPress itself.
+_SUM_BAD="checksum does not match|file was added|is missing|doesn't verify|does not verify"
 _integrity() {  # crit|notice|info "result=... component=... ..."
   logger -t wasp-integrity -p "auth.$1" "wasp_integrity $2" 2>/dev/null || true
   case "$1" in crit) _isv=high ;; notice) _isv=low ;; *) _isv=info ;; esac
@@ -1157,13 +1160,36 @@ do_verify() {
   # shellcheck disable=SC2086
   _pl_out=$(_wp plugin verify-checksums $_pl_args 2>&1) || _pl_rc=$?
 
-  # "Verified 2 of 3 plugins (1 skipped)" -- parse, do not trust the status.
-  _ver=$(printf '%s' "$_pl_out" | sed -n 's/.*Verified \([0-9]*\) of \([0-9]*\) plugin.*/\1/p' | head -1)
-  _tot=$(printf '%s' "$_pl_out" | sed -n 's/.*Verified \([0-9]*\) of \([0-9]*\) plugin.*/\2/p' | head -1)
-  _skip=$(printf '%s' "$_pl_out" | sed -n 's/.*(\([0-9]*\) skipped).*/\1/p' | head -1)
-  : "${_ver:=0}" ; : "${_tot:=0}" ; : "${_skip:=0}"
+  # WP-CLI's last line has three shapes. Until 10.77 only the first was known, so
+  # a site with one changed plugin was read as "0 of 0" and passed:
+  #   Success: Verified 2 of 3 plugins (1 skipped).
+  #   Error: Only verified 9 of 22 plugins (1 failed, 12 skipped).
+  #   Error: No plugins verified (2 failed, 1 skipped).
+  _sumup=$(printf '%s\n' "$_pl_out" | grep -iE '^(Success|Error): .*verified' | tail -1)
+  _ver=$(printf '%s' "$_sumup" | sed -n 's/.*[Vv]erified \([0-9]*\) of \([0-9]*\) plugin.*/\1/p')
+  _tot=$(printf '%s' "$_sumup" | sed -n 's/.*[Vv]erified \([0-9]*\) of \([0-9]*\) plugin.*/\2/p')
+  _skip=$(printf '%s' "$_sumup" | sed -n 's/.*[( ]\([0-9][0-9]*\) skipped.*/\1/p')
+  _failed=$(printf '%s' "$_sumup" | sed -n 's/.*(\([0-9][0-9]*\) failed.*/\1/p')
+  : "${_ver:=0}" ; : "${_tot:=0}" ; : "${_skip:=0}" ; : "${_failed:=0}"
+  [ "$_tot" -gt 0 ] || _tot=$((_ver + _skip + _failed))
 
-  _mismatch=$(printf '%s' "$_pl_out" | grep -icE "doesn't verify|does not verify|checksum.*(mismatch|error)" || true)
+  _mismatch=$(printf '%s' "$_pl_out" | grep -icE "$_SUM_BAD" || true)
+
+  # Hello Dolly, the sample that comes with WordPress: WordPress.org changed two
+  # links in it from http to https and kept the version, so every older copy "does
+  # not match". If that is all that differs from the copy in the pinned image, it
+  # is not a changed plugin.
+  _hello=$(printf '%s\n' "$_pl_out" | grep -iE "$_SUM_BAD" | awk '$1 == "hello" && $2 == "hello.php"' | wc -l | tr -d ' ')
+  if [ "$_hello" = 1 ] && [ -f "${WP_HTML_DIR}/wp-content/plugins/hello.php" ]; then
+    _h1=$(sed 's|http://|https://|g' "${WP_HTML_DIR}/wp-content/plugins/hello.php" | sha256sum)
+    _h2=$(podman exec wordpress cat /usr/src/wordpress/wp-content/plugins/hello.php 2>/dev/null | sed 's|http://|https://|g' | sha256sum)
+    if [ "$_h1" = "$_h2" ]; then
+      echo "  [INFO] hello.php (Hello Dolly) is an older copy: only two links differ. Not a finding."
+      echo "         Not used? Delete it in wp-admin, Plugins."
+      _mismatch=$((_mismatch - 1)); [ "$_failed" -gt 0 ] && _failed=$((_failed - 1)); _ver=$((_ver + 1))
+      _pl_out=$(printf '%s\n' "$_pl_out" | awk '!($1 == "hello" && $2 == "hello.php")')
+    fi
+  fi
 
   # ARITHMETIC, not phrasing. total - verified - skipped is the number of
   # plugins that were checked and FAILED. This does not depend on wp-cli's
@@ -1185,9 +1211,15 @@ do_verify() {
     _integrity crit "result=FAIL component=plugins reason=unaccounted count=${_unaccounted} total=${_tot}"
   fi
 
-  if [ "${_mismatch:-0}" -gt 0 ]; then
+  if [ "${_mismatch:-0}" -eq 0 ] && [ "$_pl_rc" != 0 ] && [ "$_ver" = 0 ] && [ "$_skip" = 0 ]; then
+    # No numbers at all: WordPress.org was not reached. "0 of 0 match" is no pass.
+    echo "  [????] The plugins could NOT be checked:"
+    printf '%s\n' "$_pl_out" | tail -3 | sed 's/^/         /'
+    _findings=$((_findings+1))
+    _integrity notice "result=UNKNOWN component=plugins reason=not_checked"
+  elif [ "${_mismatch:-0}" -gt 0 ]; then
     echo "  [FAIL] ${_mismatch} plugin file(s) do NOT match published checksums"
-    printf '%s\n' "$_pl_out" | grep -iE "doesn't verify|does not verify" | head -20 | sed 's/^/         /'
+    printf '%s\n' "$_pl_out" | grep -iE "$_SUM_BAD" | head -20 | sed 's/^/         /'
     _findings=$((_findings+1))
     _integrity crit "result=FAIL component=plugins reason=checksum_mismatch files=${_mismatch}"
   else
@@ -1401,7 +1433,9 @@ do_install_file() {
   echo "  ✔  Installed ${_base} as a ${_kind}"
   # A paid one has no published copy. The zip it came from is the best there is,
   # and this is the moment it is at hand (10.74).
-  _zd=$(unzip -Z1 "$_zip" 2>/dev/null | sed -n 's#^\([^/]*\)/.*#\1#p' | grep -v '^__MACOSX$' | head -1)
+  # Not unzip -Z1: BusyBox has no -Z, and on a VM without Info-ZIP the list was
+  # silently not kept (10.77).
+  _zd=$(unzip -l "$_zip" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $4 ~ /\// { split($4, p, "/"); if (p[1] != "__MACOSX") { print p[1]; exit } }')
   if [ -n "$_zd" ] && [ -x "${WASP_KNOWN_TOOL:-/usr/local/bin/wasp-known-good.sh}" ]; then
     "${WASP_KNOWN_TOOL:-/usr/local/bin/wasp-known-good.sh}" installed "${_kind}s/${_zd}" "$_zip" 2>/dev/null || true
   fi
@@ -1420,15 +1454,19 @@ do_install_file() {
   # slug install. The SHA-256 recorded above is the only integrity evidence
   # these files have, which is why it is worth passing --sha256.
   if [ "$_kind" = "plugin" ]; then
-    _vf=$(_wp plugin verify-checksums "${_base%.zip}" 2>&1) || true
-    if printf '%s' "$_vf" | grep -qiE "doesn't verify|does not verify"; then
-      echo "  ✗  WARNING: it does NOT match published checksums." >&2
-      echo "     A commercial plugin has none, so this is unusual — investigate." >&2
-    elif printf '%s' "$_vf" | grep -qiE "no checksum|not found|skipp"; then
-      echo "  ℹ  No published checksums (expected for a commercial or bespoke"
-      echo "     plugin). Its only integrity evidence is the SHA-256 recorded"
-      echo "     above — keep it, and point your SIEM's FIM at these files."
-    fi
+    # By the folder in the zip: the file's own name is no plugin (10.77).
+    case "$([ -n "$_zd" ] && _plugin_sum "$_zd" || echo none)" in
+      mismatch)
+        echo "  ✗  WordPress.org publishes a plugin called ${_zd}, and this is not the same." >&2
+        echo "     Not activated. A paid plugin under the same name is possible: ask its" >&2
+        echo "     vendor. A changed copy of the free one is, too: remove it, and install" >&2
+        echo "       doas wp-plugins.sh install ${_zd}" >&2
+        _integrity crit "result=FAIL component=plugin_install plugin=${_zd} reason=zip_differs_from_wordpress_org"
+        return 1 ;;
+      verified) echo "  ✔  The same files as WordPress.org publishes" ;;
+      *) echo "  ℹ  No published checksums (expected for a commercial or bespoke"
+         echo "     plugin). What there is: the SHA-256 above, and the zip's own list." ;;
+    esac
   fi
 
   if [ "$_activate" = 1 ]; then
@@ -1513,11 +1551,25 @@ do_install_file() {
 # available integrity check and is not yet wired in. Activation is the
 # caller's choice, because a plugin that activates before its settings exist
 # can lock a login.
+# What WordPress.org says about a plugin's files: verified, mismatch, none (it
+# publishes no list for this version) or error (it could not be asked). Until
+# 10.77 an error counted as verified, and so did a mismatch: wp-cli's words are
+# "Checksum does not match", and the code looked for "does not verify".
+_plugin_sum() {
+  _sr=0; _so=$(_wp plugin verify-checksums "$1" 2>&1) || _sr=$?
+  if printf '%s' "$_so" | grep -qiE "$_SUM_BAD"; then
+    printf '%s\n' "$_so" | head -8 | sed 's/^/       /' >&2; echo mismatch
+  elif printf '%s' "$_so" | grep -qiE "no checksum|could not retrieve|skipp"; then echo none
+  elif [ "$_sr" = 0 ]; then echo verified
+  else printf '%s\n' "$_so" | tail -3 | sed 's/^/       /' >&2; echo error; fi
+}
+
 do_install() {
-  _slug=""; _activate=0
+  _slug=""; _activate=0; _unverified=0; _checked=""
   for _a in "$@"; do
     case "$_a" in
       --activate) _activate=1 ;;
+      --unverified) _unverified=1 ;;
       http*://*|*.zip)
         echo "✗  Refusing a URL or ZIP. Only WordPress.org directory slugs are" >&2
         echo "   allowed, so the source is always the official directory:" >&2
@@ -1582,35 +1634,23 @@ do_install() {
       # Raised by an external evaluation. Checking here costs one wp-cli call
       # and closes the window entirely.
       #
-      # A MISMATCH does not undo the install: WordPress has already written the
-      # files, and silently removing them would leave an operator wondering why
-      # a plugin they installed is absent. It is reported loudly, with the
-      # command to remove it, and the decision is theirs.
-      _vf_out=$(_wp plugin verify-checksums "$_slug" 2>&1) || true
-      if printf '%s' "$_vf_out" | grep -qiE "doesn't verify|does not verify"; then
-        echo ""
-        echo "  ✗  WARNING: ${_slug} does NOT match the checksums WordPress.org" >&2
-        echo "     publishes for it. The files on disk differ from the release." >&2
-        printf '%s\n' "$_vf_out" | grep -iE "doesn't verify|does not verify" \
-          | head -8 | sed 's/^/       /' >&2
-        echo "     This is either a corrupted download or a tampered one. Do not" >&2
-        echo "     activate it until you know which:" >&2
-        echo "       doas wp-plugins.sh verify        # full picture" >&2
-        echo "       doas wp-plugins.sh vulns         # is it a known-bad release" >&2
-        echo "     To remove it, deactivate and delete from wp-admin, or:" >&2
-        echo "       doas rm -rf /home/wpuser/wp/html/wp-content/plugins/${_slug}" >&2
-        _integrity crit \
-          "result=FAIL component=plugin_install plugin=${_slug} reason=checksum_mismatch_on_install"
-      elif printf '%s' "$_vf_out" | grep -qiE "no checksum|not found|skipp"; then
-        # Expected for anything not distributed by WordPress.org. Say so, so it
-        # is not mistaken for a pass.
-        echo "  ℹ  No published checksums for ${_slug} — cannot verify it here."
-        echo "     Expected for commercial or bespoke plugins. Those files need"
-        echo "     integrity cover from your SIEM instead."
-      else
-        echo "  ✔  Checksums verified against WordPress.org"
-        _integrity info \
-          "result=PASS component=plugin_install plugin=${_slug}"
+      # 10.77: a mismatch is moved out of the site. PHP in a plugin's folder can
+      # be asked for by its address whether the plugin is active or not, so
+      # "installed, do not activate it" was no protection.
+      _checked=$(_plugin_sum "$_slug")
+      if [ "$_checked" = mismatch ]; then
+        _q="${WASP_QUARANTINE:-/var/lib/wp-quarantine}/plugin-${_slug}-$(date -u +%Y%m%dT%H%M%SZ)"
+        echo "✗  ${_slug} does NOT match the checksums WordPress.org publishes for it." >&2
+        if mkdir -p "$_q" && chmod 700 "$_q" && mv "${WP_PLUGIN_DIR:-/home/wpuser/wp/html/wp-content/plugins}/${_slug}" "$_q/"; then
+          echo "   A damaged download, or a changed one. It is out of the site, in:" >&2
+          echo "     ${_q}" >&2
+          echo "   Try again; if it happens twice, do not install it." >&2
+        else
+          echo "   It could NOT be moved out of the site. Remove it now:" >&2
+          echo "     doas rm -rf /home/wpuser/wp/html/wp-content/plugins/${_slug}" >&2
+        fi
+        _integrity crit "result=FAIL component=plugin_install plugin=${_slug} reason=checksum_mismatch_on_install"
+        return 1
       fi
     else
       echo "✗  Install failed. If egress filtering is on, confirm .wordpress.org" >&2
@@ -1618,6 +1658,28 @@ do_install() {
       exit 1
     fi
   fi
+
+  # A plugin that was already there is checked too, before it is switched on.
+  [ -n "${_checked:-}" ] || _checked=$(_plugin_sum "$_slug")
+  case "$_checked" in
+    verified)
+      echo "  ✔  Checksums verified against WordPress.org"
+      _integrity info "result=PASS component=plugin_install plugin=${_slug}" ;;
+    mismatch)
+      echo "✗  ${_slug} does NOT match what WordPress.org publishes. Not activated." >&2
+      echo "     doas wp-plugins.sh verify" >&2
+      _integrity crit "result=FAIL component=plugin_install plugin=${_slug} reason=checksum_mismatch"
+      return 1 ;;
+    *)
+      [ "$_checked" = none ] && echo "  ⚠  WordPress.org publishes no checksums for this version of ${_slug}." \
+                             || echo "  ⚠  The checksums of ${_slug} could not be fetched, so it is NOT verified."
+      _integrity notice "result=UNKNOWN component=plugin_install plugin=${_slug} reason=${_checked}"
+      if [ "$_activate" = 1 ] && [ "$_unverified" = 0 ]; then
+        echo "     Not activated. Run this again later, or if you accept it as it is:" >&2
+        echo "       doas wp-plugins.sh install ${_slug} --activate --unverified" >&2
+        return 3
+      fi ;;
+  esac
 
   if [ "$_activate" = 1 ]; then
     # The verification below is a reading of state, not a trust of exit
@@ -1634,6 +1696,7 @@ do_install() {
       printf '%s\n' "$_act_out" | sed 's/^/     /' >&2
       echo "     Activate from wp-admin, or retry:" >&2
       echo "       wp-plugins.sh install ${_slug} --activate" >&2
+      return 1   # was 0: the two-factor setup then recorded it as done (10.77)
     fi
   else
     echo "  ℹ  Not activated. Activate when ready:  wp-plugins.sh ... (or in wp-admin)"

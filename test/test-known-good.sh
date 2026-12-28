@@ -219,6 +219,10 @@ for r,_,fs in os.walk("paid"):
     for f in fs: z.write(os.path.join(r,f))')
 _o=$($SH "$KNOWN" installed plugins/paid "$T/v.zip"); printf '%s' "$_o" | grep -q "paid 4.0: this zip is kept" && _p "a zip installed with install-file is kept as the list" || _f "installed" "$_o"
 $SH "$KNOWN" installed plugins/shop "$T/v.zip" | grep -q . && _f "a published plugin took a zip for its list" || _p "...not for a plugin WordPress.org publishes"
+# 10.77: install-file read the zip's folder with unzip -Z1, which BusyBox lacks.
+_awk=$(sed -n 's/^  _zd=$(unzip -l "$_zip" 2>\/dev\/null | \(awk .*\))$/\1/p' "$REPO/payload/bin/wp-plugins.sh")
+_l=$(printf 'Archive:  v.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n        2  12-27-2026 10:00   __MACOSX/x\n        2  12-27-2026 10:00   paid/paid.php\n---------                     -------\n        4                     2 files\n' | eval "$_awk")
+[ -n "$_awk" ] && [ "$_l" = paid ] && ! grep -v '^ *#' "$REPO/payload/bin/wp-plugins.sh" | grep -q 'unzip -Z' && _p "...and its folder is found without Info-ZIP" || _f "the zip's folder" "$_l"
 _o=$($SH "$KNOWN" paid | grep -A3 paid); printf '%s' "$_o" | grep -q "paid 4.0: every file is as in its vendor's zip" && _p "as its vendor shipped it: one line" || _f "paid clean" "$_o"
 _o=$($SH "$KNOWN" fingerprint plugins/paid "$T/v.zip"); [ "$(printf '%s\n' "$_o" | cut -c1-16 | sort -u | wc -l)" = 1 ] && [ "$(printf '%s\n' "$_o" | wc -l)" = 2 ] && $SH "$KNOWN" fingerprint | grep -q "  shop 2.0$" && _p "the fingerprint of a plugin is that of its zip" || _f "fingerprint" "$_o"
 echo '// x' >> "$W/plugins/paid/app.js"; [ "$($SH "$KNOWN" fingerprint plugins/paid | cut -c1-16)" != "$(printf '%s' "$_o" | head -1 | cut -c1-16)" ] && _p "...and another one after a change" || _f "fingerprint blind"; sed -i '$d' "$W/plugins/paid/app.js"

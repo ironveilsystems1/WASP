@@ -234,6 +234,16 @@ if [[ -f "${REPO_DIR}/MANIFEST.sha256" ]]; then
   msg_ok "Signed manifest staged for on-VM integrity checking"
 fi
 
+# The mark of an install whose signature was not checked goes onto the VM. It was
+# written on the Proxmox host only, so the VM, and the Hive, called it verified
+# (10.77).
+if [[ -n "${WASP_UNVERIFIED_REASON:-}" ]]; then
+  printf 'UNVERIFIED_INSTALL=1\nUNVERIFIED_REASON="%s"\nUNVERIFIED_AT="%s"\n' \
+    "${WASP_UNVERIFIED_REASON//[^A-Za-z0-9_= .-]/}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$MNT/etc/wp-install/UNVERIFIED" \
+    || msg_error "Could not mark this VM as unverified, so it is not built."
+  msg_warn "This VM is marked UNVERIFIED (/etc/wp-install/UNVERIFIED)"
+fi
+
 # CTI key goes only into its own 0600 file, never vars.sh -- vars.sh is
 # sourced by several tools and read during troubleshooting, and an API
 # credential does not belong somewhere that widely handled.

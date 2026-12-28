@@ -70,7 +70,7 @@ this and nothing else:
 | 2 | `MANIFEST.sha256` and `.minisig` both present | *"no signed manifest in this release"* |
 | 3 | `minisign -Vm MANIFEST.sha256 -P "$WASP_PUBKEY"` | *"the release manifest signature is NOT valid"* |
 | 4 | `sha256sum -c MANIFEST.sha256` from the release root | *"a file does not match the signed manifest"* |
-| 5 | the key matches the TXT record | KEY MISMATCH — a prompt, not fatal |
+| 5 | the key matches the TXT record | KEY MISMATCH, and stops (10.77; before, a question) |
 
 The WASP Hive fleet console was part of this repository from 10.12 to 10.50
 (`hive/` in the signed set). Since 10.51 it is its own repository, WASP-Hive,
@@ -84,12 +84,16 @@ A release with only one of them is not verified.
 
 **5 is corroboration, not proof.** Without DNSSEC on the zone a resolver on the
 network path could return that answer, and `install.sh` says so rather than
-implying otherwise. It is not fatal because a stale checkout after a legitimate
-rotation would otherwise brick every install — the signature is the control
-that decides authenticity.
+implying otherwise. A record that is missing, or cannot be asked for, is said and is not
+fatal. A record with a **different** key stops the install: download `install.sh` again,
+or, having compared the key yourself, `WASP_SKIP_KEY_DNS=1 ./install.sh`.
 
-An unverified install is **refused outright**;
-there is no bypass. A development checkout uses
+**First contact is the weak point.** The very first `install.sh` you download checks
+everything after it, and nothing checks it. Compare the key it holds with the DNS record
+from another network, or take the release from GitHub and run `minisign` yourself first.
+
+An unverified install is **refused outright**. The one way round is for a development
+checkout, and leaves a mark that cannot be missed:
 `WASP_DEV_UNVERIFIED=1 ./install.sh`, and the VM is permanently stamped
 UNVERIFIED and can never be certified.
 
@@ -314,7 +318,7 @@ costs every client a trust decision, so it is not routine maintenance.
 2. Publish the new record, **replacing** the old one. Two TXT
    records means `install.sh` compares against whichever comes first.
 3. Re-sign the current release with the new key and publish it.
-4. Tell every client, and expect KEY MISMATCH prompts from anyone holding a
+4. Tell every client, and expect KEY MISMATCH from anyone holding a
    stale `install.sh` — which is the warning working correctly.
 
 Existing releases signed with the old key **still verify with the old key** and

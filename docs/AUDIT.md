@@ -4,6 +4,9 @@ What WASP claims, how to break each claim, what proof a running VM keeps, and wh
 already know is missing. Report what you find to **hello@ironveil.systems**
 ([SECURITY.md](../SECURITY.md)).
 
+**Review a published release.** Take the tag from GitHub: its `MANIFEST.sha256.minisig` is
+the signature. An archive handed over before signing has none, and refuses to install.
+
 ## Where to look first
 
 | Part | Files | Why it is worth your time |

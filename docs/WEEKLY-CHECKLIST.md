@@ -22,7 +22,8 @@ Ticket/Change #: ______________  Build on VM: ___________________
 ## Release and platform integrity
 
 - [ ] Deployment is a SIGNED release, not a development tarball
-- [ ] `wasp-verify-integrity.sh` passes
+- [ ] `wasp-verify-integrity.sh` passes, and says the signature is valid (exit 2: could
+      not be checked)
 - [ ] Installed WordPress matches the current release at wordpress.org
       — `doas wp-plugins.sh core-version` shows files AND image agreeing
 - [ ] `doas wasp-host-scan.sh` — nothing to do for Alpine, the kernel, Podman or the
@@ -77,7 +78,8 @@ Ticket/Change #: ______________  Build on VM: ___________________
 - [ ] `doas wp-notify.sh --status` — the notifier runs; silence from a crashed
       notifier is indistinguishable from all-clear
 - [ ] SPF, DKIM and DMARC reviewed after any mail or DNS change
-- [ ] TLS renewal healthy; expiry more than 21 days out
+- [ ] TLS renewal healthy: more than a third of the certificate's life left (30 days of
+      90; for a seven-day certificate, more than two)
 - [ ] External heartbeat current; central logs receiving
 - [ ] Disk and log growth within expected range
 

@@ -179,18 +179,19 @@ fi
 # that is silently wrong is worse than one that carries less information.
 #
 # If a build stamp is wanted again later, generate it rather than typing it.
-WASP_RELEASE="10.76"
-WASP_VERSION="10.76"
+WASP_RELEASE="10.77"
+WASP_VERSION="10.77"
 # One line, this release only (10.45): validate-wordpress.sh prints it under
 # its header, and it used to carry every release back to 10.12. CHANGELOG.md
 # holds the history.
-WASP_VERSION_NOTE="10.76: pages are no longer refused because of letters in their name"
+WASP_VERSION_NOTE="10.77: two firewall rules do what they said, and checks that could not run say so"
 
 # Persist a durable record that this install skipped signature verification.
 # validate-wordpress.sh and wasp-testreport.sh surface it, so an unverified
 # lab build can never be quietly mistaken for a verified one later -- the
 # state lives on disk, not just in the install log that scrolls away.
 _mark_unverified() {
+  WASP_UNVERIFIED_REASON="${1:-unspecified}"   # lib/06 writes it onto the VM too (10.77)
   mkdir -p /etc/wp-install 2>/dev/null || true
   {
     echo "UNVERIFIED_INSTALL=1"
@@ -225,10 +226,12 @@ verify_key_dns() {
   command -v dig >/dev/null 2>&1 || command -v host >/dev/null 2>&1 || {
     echo "  (dig/host not present — skipping the DNS key cross-check)"; return 0; }
 
-  local published=""
+  local published="" _ad=""
   if command -v dig >/dev/null 2>&1; then
-    published=$(dig +short +timeout=5 +tries=2 TXT "$WASP_KEY_DNS" 2>/dev/null \
-                | tr -d '"' | tr -d '\r' | grep -E '^RW' | head -1)
+    # One question: the key and the AD flag come from the same answer (10.77).
+    local _ans; _ans=$(dig +dnssec +timeout=5 +tries=2 TXT "$WASP_KEY_DNS" 2>/dev/null) || _ans=""
+    published=$(printf '%s\n' "$_ans" | awk '$4 == "TXT" { print $5 }' | tr -d '"\r' | grep -E '^RW' | head -1)
+    _ad=$(printf '%s\n' "$_ans" | grep -c "flags:.* ad[ ;]") || _ad=0
   else
     published=$(host -t TXT "$WASP_KEY_DNS" 2>/dev/null \
                 | sed -n 's/.*"\(RW[^"]*\)".*/\1/p' | head -1)
@@ -246,10 +249,6 @@ verify_key_dns() {
     # was. `dig +dnssec` sets the AD (Authenticated Data) flag only when the
     # resolver validated the chain; without it this lookup is spoofable on the
     # network path and the match is weaker corroboration than it looks.
-    local _ad=""
-    if command -v dig >/dev/null 2>&1; then
-      _ad=$(dig +dnssec +timeout=5 TXT "$WASP_KEY_DNS" 2>/dev/null | grep -c "flags:.* ad[ ;]") || _ad=0
-    fi
     if [[ "${_ad:-0}" -gt 0 ]]; then
       echo "  ✔ Embedded key matches ${WASP_KEY_DNS} (DNSSEC-validated)"
     else
@@ -269,15 +268,11 @@ verify_key_dns() {
   echo "  this copy of install.sh is stale, or this copy of install.sh did not" >&2
   echo "  come from the project. Do not proceed until you know which." >&2
   echo "  Check independently: https://ironveil.systems/wasp-signing-key/" >&2
-  if [[ "${WASP_REQUIRE_SIGNATURE:-0}" == "1" ]]; then
-    echo "  FATAL: WASP_REQUIRE_SIGNATURE=1." >&2; exit 1
-  fi
-  # Not fatal by default: a stale checkout after a legitimate key rotation
-  # would otherwise brick every install, and the signature check below is the
-  # control that actually decides whether these files are authentic.
-  printf "  Continue anyway? [y/N] : " >&2
-  read -r _kc
-  [[ "${_kc}" =~ ^[Yy] ]] || { echo "  Aborted." >&2; exit 1; }
+  echo "" >&2
+  echo "  Stopped. After a key rotation, download install.sh again. If you have" >&2
+  echo "  compared the key yourself:  WASP_SKIP_KEY_DNS=1 ./install.sh" >&2
+  # A question here was answered with "y" by anyone in a hurry (10.77).
+  exit 1
 }
 
 verify_release() {
@@ -336,8 +331,7 @@ verify_release() {
       echo "  WASP_DEV_UNVERIFIED=1 — proceeding without signature verification." >&2
       echo "  This VM will be marked UNVERIFIED and cannot be certified." >&2
       echo "  Never use this for a client deployment." >&2
-      mkdir -p /etc/wp-install 2>/dev/null || true
-      printf 'WASP_DEV_UNVERIFIED=1\n' > /etc/wp-install/UNVERIFIED 2>/dev/null || true
+      _mark_unverified "WASP_DEV_UNVERIFIED=1"
     else
       echo "  An unverified install is not permitted." >&2
       echo "" >&2
@@ -456,7 +450,18 @@ verify_release() {
     echo "  which means a shipped file was modified after signing." >&2
     exit 1
   fi
-  echo "  All files match the signed manifest."
+  # And nothing beside them: a file the manifest does not list has no signature,
+  # and lib/06 copies whole folders onto the VM (10.77). The upgrade tool and CI
+  # already refused this.
+  local extra
+  extra=$( cd "$dir" && { find lib payload -type f ! -path '*/__pycache__/*'; find lib payload ! -type f ! -type d; } 2>/dev/null \
+    | awk 'FILENAME == ARGV[1] { p = $2; sub(/^\*/, "", p); m[p] = 1; next } !($0 in m)' MANIFEST.sha256 - )
+  if [[ -n "$extra" ]]; then
+    echo "FATAL: files the signed manifest does not list:" >&2
+    printf '%s\n' "$extra" | head -10 | sed 's/^/    /' >&2
+    exit 1
+  fi
+  echo "  All files match the signed manifest, and there are no others."
 }
 verify_release "$REPO_DIR"
 

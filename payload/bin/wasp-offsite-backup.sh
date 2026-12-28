@@ -1373,16 +1373,20 @@ case "${1:-status}" in
         if [ -z "$_dk" ]; then
           echo ""
           _note "This object is encrypted. Provide the recovery private key to"
-          _note "prove it can actually be decrypted. It is used for this drill"
-          _note "only and never written to disk."
+          _note "prove it can actually be decrypted. It goes to age through a pipe,"
+          _note "not into a file. While you do this the key is in this VM's memory:"
+          _note "if you have any doubt about this VM, stop, and do the drill on a"
+          _note "computer of your own (docs/KEY-CUSTODY.md)."
           printf "  Paste the AGE-SECRET-KEY line (or re-run with --key-file): "
           stty -echo 2>/dev/null; read -r _sk; stty echo 2>/dev/null; echo
           case "$_sk" in AGE-SECRET-KEY*) : ;; *) _bad "That is not an age private key"; exit 1 ;; esac
-          _dk="$_dw/.k"; printf '%s\n' "$_sk" > "$_dk"; chmod 600 "$_dk"; _sk=""
+        else
+          [ -r "$_dk" ] || { _bad "Cannot read key file ${_dk}"; exit 1; }
+          _sk=$(cat "$_dk")
         fi
-        [ -r "$_dk" ] || { _bad "Cannot read key file ${_dk}"; exit 1; }
         _plain="${_dw}/${_remote_newest%.age}"
-        if age -d -i "$_dk" -o "$_plain" "$_dw/$_remote_newest" 2>"$_ERRF"; then
+        # Until 10.77 a pasted key was written to a scratch file.
+        if printf '%s\n' "$_sk" | age -d -i - -o "$_plain" "$_dw/$_remote_newest" 2>"$_ERRF"; then
           _ok "Decrypted with the recovery key"
         else
           _bad "DECRYPTION FAILED — the remote object cannot be recovered with this key."

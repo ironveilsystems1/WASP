@@ -57,7 +57,13 @@ done
 
 if [ -t 0 ] && [ -t 1 ]; then _tty="-it"; else _tty="-i"; fi
 # shellcheck disable=SC2086
-exec podman run --rm $_tty --network container:wordpress --user 33:33 \
+# The way out is Squid, and wp-cli has to be told (10.77): plugin
+# verify-checksums timed out here, and called every plugin "skipped".
+_px=""
+grep -qE "^EGRESS_PROXY=[\"']?1[\"']?\$" /etc/wp-install/vars.sh 2>/dev/null \
+  && _px="-e HTTP_PROXY=http://10.89.10.2:3128 -e HTTPS_PROXY=http://10.89.10.2:3128 -e NO_PROXY=localhost,127.0.0.1,mariadb,10.89.10.0/24,10.89.20.0/24"
+# shellcheck disable=SC2086
+exec podman run --rm $_tty --network container:wordpress --user 33:33 $_px \
   --env-file "$ENV_FILE" -e WORDPRESS_DB_HOST=mariadb:3306 \
   -v "${SECRETS}:/var/www/private:ro" \
   -v /home/wpuser/wp/html:/var/www/html \
