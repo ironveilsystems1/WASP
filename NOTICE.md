@@ -32,6 +32,13 @@ Jeff Starr publishes the ruleset freely for use on any site. WASP uses
 it with two address rules narrowed to whole names (10.76); the file carries a header pointing at the original.
 If you find this useful, the author's work is worth supporting directly.
 
+### Natural Earth
+
+- Source: https://www.naturalearthdata.com/ (through the `world-atlas` package)
+- Used in: `payload/bin/wasp-attack-map.sh`, the coastlines of the map
+
+Public domain. `tools/landmask.py` turned its 1:110m land shapes into dots.
+
 ---
 
 ## Installed from upstream at provision time

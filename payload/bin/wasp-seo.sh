@@ -74,10 +74,12 @@ _wp() {
   fi
   _env=/etc/wordpress/wp.env; [ -r "$_env" ] || _env=/etc/wordpress/env
   _img=$(sed -n 's/^WPCLI_IMAGE=//p' /etc/wp-install/pinned.env 2>/dev/null | tr -d '"' | head -1)
+  # Read-only when the code is locked (10.78). Words on purpose.
+  # shellcheck disable=SC2046
   podman run --rm --network "container:wordpress" --user 33:33 \
     --env-file "$_env" -e WORDPRESS_DB_HOST=mariadb:3306 \
     -v "${SECRETS_DIR}:/var/www/private:ro" \
-    -v /home/wpuser/wp/html:/var/www/html \
+    $(/usr/local/bin/wasp-wp-run.sh --cli-mounts -- "$@" 2>/dev/null || echo "-v /home/wpuser/wp/html:/var/www/html") \
     "${_img:-docker.io/library/wordpress:cli}" wp --path=/var/www/html "$@"
 }
 _mu_ok() { [ -f "$MU" ] && grep -q 'wasp_seo_audit_print' "$MU" 2>/dev/null; }

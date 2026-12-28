@@ -6,6 +6,15 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.78 — Locked code, and a map of the attacks
+
+- **New: `wasp-code-lock.sh`, so a hacked plugin cannot change the site's code.** WordPress runs every plugin as the user that owns its files, so one with a hole could write into the others, the themes, WordPress and `.htaccess`. Locked, all of that is read-only for the running site. Uploads and known cache folders stay writable, and Apache runs no PHP there.
+- **It is off until you switch it on**, per site: `doas wasp-code-lock.sh check` says what the site would miss, `on` locks it and undoes that by itself if the site does not answer. [What stops working, and what it does not protect](docs/reference/plugins-and-themes.md#locked-code-a-hacked-plugin-cannot-change-the-others)
+- **Updates go on working** through `update.sh`, `wp-plugins.sh` and the menu. While they write, no plugin or theme is loaded. A paid plugin that fetches its own update cannot; install its zip.
+- `validate-wordpress.sh` fails a site that is set to locked and is not.
+- **New: `wasp-attack-map.sh`, a world map of the attacks in the terminal**, with countries, what was tried and on which site; `--live` draws it again every 30 seconds. It asks your own CrowdSec, so the monthly quota of CrowdSec's website does not hide anything, and nothing leaves the VM. [How](docs/reference/crowdsec.md#a-map-of-the-attacks)
+- Both are in the menu under Security.
+
 ## 10.77 — Rules that did less than they said
 
 An outside reading of 10.76 ran parts of the code and found these. Each is now tested, the firewall ones with real packets between machines (`test/test-review-1076.sh`).

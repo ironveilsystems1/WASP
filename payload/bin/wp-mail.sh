@@ -115,6 +115,8 @@ _wp() {
   # exist: "sendmail: can't connect to remote host (127.0.0.1)". Every other
   # mail check passes, because the relay, DNS and firewall are fine; the
   # credential simply was not visible to the process being asked to send.
+  # Read-only when the code is locked (10.78). Words on purpose.
+  # shellcheck disable=SC2046
   podman run --rm \
     --network "container:wordpress" \
     --user 33:33 \
@@ -122,7 +124,7 @@ _wp() {
     -e WORDPRESS_DB_HOST=mariadb:3306 \
     ${WPCLI_ENV:-} \
     -v /home/wpuser/wp/secrets:/var/www/private:ro \
-    -v /home/wpuser/wp/html:/var/www/html \
+    $(/usr/local/bin/wasp-wp-run.sh --cli-mounts -- "$@" 2>/dev/null || echo "-v /home/wpuser/wp/html:/var/www/html") \
     "$(_wpcli_image)" wp --path=/var/www/html "$@"
 }
 

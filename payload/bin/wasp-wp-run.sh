@@ -37,6 +37,8 @@
 #                 /etc/wp-install/wp-run-extra.env (site address, SMTP
 #                 credential, remoteip mask, AppSec forwarder)
 #   if present    apache-mods/remoteip.conf (a trusted proxy was configured)
+#   code lock     the docroot and .htaccess read-only, and the folders the site
+#                 may write to (wasp-code-lock.sh, 10.78)
 #   GeoIP image   geoip.conf, maxminddb.load and the GeoIP database -- only
 #                 for a localhost/wordpress-geoip image: the stock image has no
 #                 mod_maxminddb, and loading it there stops Apache.
@@ -49,9 +51,51 @@ MODE=run
 ENV_FILE="${WP_ENV_FILE:-/etc/wordpress/wp.env}"
 W="${WASP_WP_ROOT:-/home/wpuser/wp}"
 EXTRA_ENV="${WASP_WP_RUN_EXTRA:-/etc/wp-install/wp-run-extra.env}"
+LOCK="${WASP_CODE_LOCK:-/etc/wp-install/code-lock}"
+
+# ── The code lock (10.78, wasp-code-lock.sh) ─────────────────────────────────
+# Locked: the site's files read-only, and on top of them the folders it may write
+# to. The names come from a file only root writes, and are checked again here. A
+# link is never mounted: a plugin can make one while the site is unlocked, and
+# podman would follow it to wherever it points on the VM.
+_lock_on() {
+  grep -qx 'lock=on' "$LOCK" 2>/dev/null || return 1
+  # On a first start the image still has to copy WordPress in.
+  for _lf in index.php wp-config.php .htaccess wp-includes/version.php; do
+    [ -f "$W/html/$_lf" ] && [ ! -L "$W/html/$_lf" ] || { echo "⚠  Code lock: $_lf is missing in $W/html, so the site starts UNLOCKED." >&2; return 1; }
+  done
+}
+_lock_dirs() {
+  [ ! -L "$W/html" ] && [ ! -L "$W/html/wp-content" ] || return 0
+  { echo wp-content/uploads; sed -n 's/^write=//p' "$LOCK" 2>/dev/null; } | sort -u | while IFS= read -r _ld; do
+    case "$_ld" in *..*|*[!A-Za-z0-9_./-]*|wp-content/plugins*|wp-content/themes*|wp-content/mu-plugins*) continue ;; wp-content/?*) : ;; *) continue ;; esac
+    if [ -L "$W/html/$_ld" ]; then echo "⚠  Code lock: $_ld is a link, so it is not mounted." >&2
+    elif [ -d "$W/html/$_ld" ]; then echo "$W/html/$_ld:/var/www/html/$_ld"; fi
+  done
+}
+# Which wp-cli commands have to write code. Anything else gets it read-only.
+_cli_writes() {
+  case "${1:-} ${2:-}" in
+    "plugin install"|"plugin update"|"plugin delete"|"plugin uninstall"|"theme install"|"theme update"|"theme delete"|\
+    "core update"|"core download"|"language core"|"language plugin"|"language theme") return 0 ;;
+  esac
+  return 1
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    # For the tools that run wp-cli: the -v words for the site's files, and the
+    # options that go with them. "--" and the wp-cli command follow.
+    --cli-mounts|--cli-flags)
+      _want=$1; shift; [ "${1:-}" = -- ] && shift
+      if ! _lock_on 2>/dev/null; then [ "$_want" = --cli-flags ] || echo "-v $W/html:/var/www/html"; exit 0; fi
+      if _cli_writes "$@"; then
+        # It may write, so no code of the site runs meanwhile.
+        [ "$_want" = --cli-flags ] && echo "--skip-plugins --skip-themes" || echo "-v $W/html:/var/www/html"
+      elif [ "$_want" = --cli-mounts ]; then
+        printf '%s' "-v $W/html:/var/www/html:ro"; _lock_dirs | sed 's/^/ -v /' | tr -d '\n'; echo
+      fi
+      exit 0 ;;
     --image)        IMAGE="${2:-}"; shift 2 ;;
     --image=*)      IMAGE="${1#--image=}"; shift ;;
     --no-ip)        NO_IP=1; shift ;;
@@ -81,12 +125,18 @@ WP_CONFIG_EXTRA=$(printf '%s' "$WP_CONFIG_EXTRA" | sed 's/define("WP_DEBUG",fals
 
 # Mounts as "host:container[:opts]" words, one per line. None contains a space.
 _mounts() {
-  echo "$W/html:/var/www/html"
+  if _lock_on; then
+    echo "$W/html:/var/www/html:ro"; _lock_dirs
+    [ ! -f "$W/apache-conf/wasp-code-lock.conf" ] || echo "$W/apache-conf/wasp-code-lock.conf:/etc/apache2/conf-enabled/wasp-code-lock.conf:ro"
+    _ht=ro
+  else
+    echo "$W/html:/var/www/html"; _ht=rw
+  fi
   echo "$W/logs:/var/log/apache2"
   echo "$W/apache-conf/wp-security.conf:/etc/apache2/conf-enabled/wp-security.conf:ro"
   echo "$W/php-conf/security.ini:/usr/local/etc/php/conf.d/wp-security.ini:ro"
   echo "$W/apache-mods/headers.load:/etc/apache2/mods-enabled/headers.load:ro"
-  echo "$W/htaccess/.htaccess:/var/www/html/.htaccess:rw"
+  echo "$W/htaccess/.htaccess:/var/www/html/.htaccess:$_ht"
   # WP_EXTRA_VOLS is "-v a:b -v c:d"; keep the mount words.
   for _w in $WP_EXTRA_VOLS; do
     [ "$_w" = "-v" ] || echo "$_w"

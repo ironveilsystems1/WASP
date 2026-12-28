@@ -1028,6 +1028,15 @@ WP_DOCROOT="${WP_DOCROOT:-/home/wpuser/wp/html}"
 # ever appears in the host's process list.
 # _DB_AT names the throwaway MariaDB while an isolated candidate is prepared.
 _DB_AT=""
+# A shell that may write to the site's files. Normally the site's own container.
+# With locked code (10.78, wasp-code-lock.sh) that one cannot, by design, so a
+# container of the same image does it: no network, and only these files.
+_site_sh() {
+  if podman inspect wordpress --format '{{range .Mounts}}{{.Destination}} {{.RW}}{{"\n"}}{{end}}' 2>/dev/null | grep -qx '/var/www/html false'; then
+    _ssi=$(podman inspect wordpress --format '{{.ImageName}}' 2>/dev/null) && [ -n "$_ssi" ] || return 1
+    podman run --rm --network none --entrypoint sh -v /home/wpuser/wp/html:/var/www/html "$_ssi" -c "$1"
+  else podman exec wordpress sh -c "$1"; fi
+}
 _db_root() { podman exec -i "${_DB_AT:-mariadb}" sh -c 'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -N -B' 2>/dev/null; }
 _cand_event() {
   _ce="${WASP_EVENT:-/usr/local/bin/wasp-event.sh}"
@@ -1950,7 +1959,7 @@ do_wp_update() {
       echo "  → Syncing WordPress core files from the new image…"
       _core_before=$(podman exec wordpress sh -c \
         'sed -n "s/^[[:space:]]*\\\$wp_version[[:space:]]*=[[:space:]]*[\x27\"]\\([^\x27\"]*\\)[\x27\"].*/\\1/p" /var/www/html/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null || echo "unknown")
-      if podman exec wordpress sh -c '
+      if _site_sh '
              set -e
              [ -d /usr/src/wordpress ] || exit 3
              cd /usr/src/wordpress
@@ -1965,7 +1974,7 @@ do_wp_update() {
              done
              exit 0
            ' 2>/dev/null; then
-        podman exec wordpress chown -R www-data:www-data /var/www/html/wp-content >/dev/null 2>&1 || true
+        _site_sh 'chown -R www-data:www-data /var/www/html/wp-content' >/dev/null 2>&1 || true
         _core_after=$(podman exec wordpress sh -c \
           'sed -n "s/^[[:space:]]*\\\$wp_version[[:space:]]*=[[:space:]]*[\x27\"]\\([^\x27\"]*\\)[\x27\"].*/\\1/p" /var/www/html/wp-includes/version.php 2>/dev/null | head -1' 2>/dev/null || echo "unknown")
         if [ "$_core_before" = "$_core_after" ]; then

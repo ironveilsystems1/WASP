@@ -367,6 +367,10 @@ _wp() {
   # exist: "sendmail: can't connect to remote host (127.0.0.1)". Every other
   # mail check passes, because the relay, DNS and firewall are fine; the
   # credential simply was not visible to the process being asked to send.
+  # Locked code (10.78): only a command that installs, updates or deletes gets the
+  # files writable, and it loads no plugin or theme then.
+  _wr="${WASP_WP_RUN:-/usr/local/bin/wasp-wp-run.sh}"
+  # shellcheck disable=SC2046,SC2086
   podman run --rm \
     --network "container:wordpress" \
     --user "${WPCLI_UID}:${WPCLI_UID}" \
@@ -375,8 +379,8 @@ _wp() {
     ${_wpcli_proxy} \
     ${WPCLI_MOUNT:-} \
     -v /home/wpuser/wp/secrets:/var/www/private:ro \
-    -v "${WP_HTML_DIR}:/var/www/html" \
-    "$WPCLI_IMAGE" wp --path=/var/www/html "$@"
+    $("$_wr" --cli-mounts -- "$@" 2>/dev/null || echo "-v ${WP_HTML_DIR}:/var/www/html") \
+    "$WPCLI_IMAGE" wp --path=/var/www/html "$@" $("$_wr" --cli-flags -- "$@" 2>/dev/null)
 }
 
 # The wasp_integrity syslog line (SIEM CONTRACT, below) and, since 10.31, the

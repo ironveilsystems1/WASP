@@ -24,6 +24,7 @@ From the outside in. Each layer assumes the one before it has failed.
 | CrowdSec | Addresses that attack: scanners, password guessers | `doas wp-hardening.sh cs-doctor` |
 | Country filter *(optional)* | Whole countries | `doas wp-hardening.sh geoip-test <address>` |
 | 8G rules | Known attack patterns in addresses | `doas wp-hardening.sh status` |
+| Code lock *(optional)* | A hacked plugin changing other plugins, themes or WordPress | `doas wasp-code-lock.sh status` |
 | AppSec *(optional)* | Attacks inside forms and requests | `doas wasp-appsec.sh status` |
 | wp-admin rule | Anyone not on your networks | `doas wp-hardening.sh admin-rule` |
 | Hidden login, lockouts, two-factor | Stolen and guessed passwords | chapter 6 |

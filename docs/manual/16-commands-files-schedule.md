@@ -26,6 +26,8 @@ with `help` or with nothing.
 | Update WordPress and PHP | `doas update.sh wp` |
 | Upgrade WASP | `doas wasp-upgrade.sh check` |
 | Let someone in who is locked out | `doas wasp-users.sh` |
+| Stop a hacked plugin from changing the site's code | `doas wasp-code-lock.sh check`, then `on` |
+| See the attacks on a map | `doas wasp-attack-map.sh` |
 | Open a server the site needs | `doas wasp-egress.sh allow <domain>` |
 | See what the site tried to reach | `doas wasp-egress.sh discovery` |
 | Find out why mail fails | `doas wp-mail.sh doctor` |

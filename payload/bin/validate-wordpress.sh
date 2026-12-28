@@ -823,6 +823,19 @@ fi
 # error (site-wide fatal), enforcement could be ON while the Two Factor plugin
 # is absent (every admin blocked with no way to enrol -> lockout), or it could
 # be present and healthy. Distinguish them.
+# 10.78: optional, so "off" is information. Said to be on and not in force is a failure.
+if grep -qx 'lock=on' /etc/wp-install/code-lock 2>/dev/null; then
+  if /usr/local/bin/wasp-code-lock.sh test >/dev/null 2>&1; then
+    pass "Code lock: the running site cannot change plugins, themes, WordPress or .htaccess"
+  else
+    fail "Code lock is set, but the running site can still change its code (or uploads fail)" \
+         "A hacked plugin could leave code in other plugins, which survives its removal." \
+         "doas wasp-code-lock.sh test ; doas wasp-code-lock.sh on"
+  fi
+else
+  info "Code lock is off: a hacked plugin could change other code (doas wasp-code-lock.sh check)"
+fi
+
 MU_MFA=/home/wpuser/wp/html/wp-content/mu-plugins/03-wpvm-mfa-enforce.php
 if [ -f "$MU_MFA" ]; then
   if grep -q "WPVM_MFA_.*_PLACEHOLDER" "$MU_MFA" 2>/dev/null; then
@@ -842,7 +855,7 @@ if [ -f "$MU_MFA" ]; then
       [ -n "$_wpcli_img" ] || _wpcli_img="docker.io/library/wordpress:cli"
       if podman run --rm --network "container:wordpress" --user 33:33 \
            --env-file "$WP_ENV_FILE" -e WORDPRESS_DB_HOST=mariadb:3306 \
-           -v /home/wpuser/wp/html:/var/www/html \
+           -v /home/wpuser/wp/html:/var/www/html:ro \
            "$_wpcli_img" wp --path=/var/www/html plugin is-active two-factor >/dev/null 2>&1; then
         pass "MFA enforced for admins and the Two Factor plugin is active"
       else

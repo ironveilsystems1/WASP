@@ -92,12 +92,14 @@ _wpcli_image() {
   printf '%s' "$_wi"
 }
 _wp() {
+  # Read-only when the code is locked (10.78). Words on purpose.
+  # shellcheck disable=SC2046
   podman run --rm \
     --network "container:wordpress" \
     --user 33:33 \
     --env-file "$WP_ENV_FILE" \
     -e WORDPRESS_DB_HOST=mariadb:3306 \
-    -v /home/wpuser/wp/html:/var/www/html \
+    $(/usr/local/bin/wasp-wp-run.sh --cli-mounts -- "$@" 2>/dev/null || echo "-v /home/wpuser/wp/html:/var/www/html") \
     "$(_wpcli_image)" wp --path=/var/www/html "$@" 2>/dev/null
 }
 

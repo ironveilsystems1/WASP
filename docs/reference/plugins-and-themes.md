@@ -213,3 +213,31 @@ doas wp-hardening.sh enable  php-exec      # block them again
 Before turning it off, it is worth asking whether the plugin that needs shell
 access is worth the exposure — usually there is an alternative that does the
 same job in PHP.
+
+## Locked code: a hacked plugin cannot change the others
+
+WordPress runs every plugin as one user, and that user owns the site's files. One plugin
+with a hole can write into the others, and what it leaves there survives its removal.
+WASP finds such code afterwards. The code lock prevents it. It is **off** until you switch
+it on:
+
+```
+doas wasp-code-lock.sh check      # changes nothing: what would this site miss?
+doas wasp-code-lock.sh on         # a few seconds away; undone by itself if the site does not answer
+doas wasp-code-lock.sh test       # tries to write, as a hacked plugin would
+doas wasp-code-lock.sh off
+```
+
+| While it is locked | |
+|---|---|
+| Plugins, themes, WordPress, `wp-config.php`, `.htaccess` | Read-only for the running site |
+| Uploads, and the folders of known cache and firewall plugins | Writable. Apache runs no PHP in them |
+| Updates with `wp-plugins.sh`, `update.sh wp` or the menu | Work. They run in a container of their own, and load no plugin or theme meanwhile |
+| A paid plugin that fetches its own update | Does not, for the same reason. Use its zip: `wp-plugins.sh install-file` |
+| A plugin that rewrites `.htaccess` or keeps settings in files | Cannot. Unlock, save its settings, lock again |
+| Another folder that has to stay writable, or a cache plugin added later | `doas wasp-code-lock.sh allow wp-content/NAME`. Makes the folder if it is not there |
+
+**What it does not stop.** The hacked plugin still runs. It can read and change the
+database, make an administrator, and put a script into a page. The scans and the alerts
+are for that. A cache plugin that stores PHP and loads it again keeps one place where
+code can hide; the malware scan reads those folders.

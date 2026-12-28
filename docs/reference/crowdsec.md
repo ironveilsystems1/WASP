@@ -123,3 +123,26 @@ disk. Output rules are inserted above the restricted egress list's final
 drop, so `wasp-fw-rule.sh` refuses Proxmox management and mail ports outright.
 
 > **Before 10.13 AppSec was claimed and not running.** Every WASP VM installed the `crowdsecurity/appsec-wordpress` collection. Nothing had ever configured an AppSec listener, or anything to send requests to one, so those rules inspected nothing. The install banner nevertheless listed "appsec-wp" among the active layers. The banner and this page now say what runs. The compliance view (WASP Hive) scores application-layer filtering as **partial** without AppSec and **pass** with it.
+
+## A map of the attacks
+
+```
+doas wasp-attack-map.sh                      # the last 24 hours
+doas wasp-attack-map.sh --live               # drawn again every 30 seconds
+doas wasp-attack-map.sh --since 7d --site example.com
+```
+
+![The attack map, with invented attacks](../assets/screens/map.svg)
+
+A world map in the terminal, with the countries, what was tried, which site, and the
+latest few. It asks the CrowdSec this VM reports to. **The free account on CrowdSec's
+website hides alerts over its monthly quota; your own engine does not.** It keeps a week,
+at most 5,000 alerts, unless you changed that. On a VM that reports to a central LAPI you
+see every site that does.
+
+- Community blocklists are not drawn: those addresses never attacked you, they were
+  refused before they could.
+- A point is where an address is registered. The attacker is usually somewhere else.
+- Another machine's CrowdSec, such as a mail server's:
+  `ssh mail cscli alerts list --since 24h --limit 0 -o json | wasp-attack-map.sh --file -`
+- No dots on your console? `--ascii`.

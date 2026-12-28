@@ -201,6 +201,9 @@ install -m 0755 "${PAYLOAD_DIR}/bin/wasp-threats.sh" /usr/local/bin/wasp-threats
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-hive-report.sh" /usr/local/bin/wasp-hive-report.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-appsec.sh" /usr/local/bin/wasp-appsec.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-fw-rule.sh" /usr/local/bin/wasp-fw-rule.sh
+# 10.78: both optional, and neither changes anything until it is used.
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-code-lock.sh" /usr/local/bin/wasp-code-lock.sh
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-attack-map.sh" /usr/local/bin/wasp-attack-map.sh
 # 10.31: the SIEM event log (docs/SIEM.md). Created now, 33:33, so the
 # WordPress side can append from its first request; the first line records the
 # build.

@@ -1336,6 +1336,73 @@ EOF
     "✔ Test event written … wasp.type=siem.test wasp.test_id=t1795849200".
 EOF
     ;;
+  security.50) _card "50 — Map of the attacks, live" <<'EOF'
+  WHAT IT DOES
+    Draws a world map of where the attacks of the last 24 hours came from,
+    with the countries, what was tried and which site, and draws it again
+    every 30 seconds. New ones are marked.
+
+  WHEN TO USE IT
+    To see what is going on, or to show somebody. The CrowdSec website hides
+    alerts over the free account's monthly quota; this asks CrowdSec itself,
+    which keeps a week of them.
+
+  WHAT IT ASKS YOU
+    Nothing. Ctrl-C ends it. Another period or one site:
+      doas wasp-attack-map.sh --since 7d --site example.com
+
+  WHAT CHANGES
+    Nothing. The map shows where an address is registered, which is rarely
+    where the attacker is.
+EOF
+    ;;
+  security.51) _card "51 — Code lock: what would it stop?" <<'EOF'
+  WHAT IT DOES
+    Looks for plugins on this site that write outside the uploads folder, and
+    says what a code lock would take from them.
+
+  WHEN TO USE IT
+    Before switching the lock on.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  WHAT CHANGES
+    Nothing.
+EOF
+    ;;
+  security.52) _card "52 — Code lock: ON" <<'EOF'
+  WHAT IT DOES
+    Gives the running site its own files read-only: plugins, themes, WordPress
+    and .htaccess. A hacked plugin can then not hide code in the others.
+    Uploads and known cache folders stay writable. It tries to write
+    afterwards, and undoes itself if the site does not answer.
+
+  WHEN TO USE IT
+    On a site that is finished and runs well, after number 51.
+
+  WHAT IT ASKS YOU
+    A yes. The site is away for a few seconds.
+
+  WHAT CHANGES
+    Updates through WASP go on as before. A plugin that rewrites .htaccess or
+    its own files can no longer do that: unlock, change it, lock again.
+EOF
+    ;;
+  security.53) _card "53 — Code lock: OFF" <<'EOF'
+  WHAT IT DOES
+    Lets the running site write to its own files again.
+
+  WHEN TO USE IT
+    While you set up a plugin that needs it. Lock again afterwards.
+
+  WHAT IT ASKS YOU
+    A yes. The site is away for a few seconds.
+
+  WHAT CHANGES
+    A hacked plugin could change other code again until you lock.
+EOF
+    ;;
   security.41) _card "41 — Hotlink protection on/off" <<'EOF'
   WHAT IT DOES
     On: browsers refuse to show this site's uploaded images and files on
@@ -3644,6 +3711,10 @@ menu_security() {
    47) Address for security reports  ${DIM}wp-hardening.sh security-txt <email>${R}
    48) Paid plugins vs vendor's zip  ${DIM}wasp-known-good.sh paid${R}
    49) What is in quarantine, and why ${DIM}wp-malware-scan.sh quarantined${R}
+   50) Map of the attacks, live      ${DIM}wasp-attack-map.sh --live${R}
+   51) Code lock: what would it stop? ${DIM}wasp-code-lock.sh check${R}
+   52) Code lock: ON                 ${DIM}wasp-code-lock.sh on${R}
+   53) Code lock: OFF                ${DIM}wasp-code-lock.sh off${R}
     5) Plugin vulnerability scan     ${DIM}wp-plugins.sh vulns${R}
     6) Malware scan (quick)          ${DIM}wp-malware-scan.sh quick${R}
     7) Malware scan (full)           ${DIM}wp-malware-scan.sh full${R}
@@ -3761,6 +3832,10 @@ EOF
             fi
           else _missing wasp-known-good.sh; fi ;;
       49) _have wp-malware-scan.sh && run "What is in quarantine, and why" 0 wp-malware-scan.sh quarantined || _missing wp-malware-scan.sh ;;
+      50) _have wasp-attack-map.sh && run "Map of the attacks (Ctrl-C ends it)" 0 wasp-attack-map.sh --live || _missing wasp-attack-map.sh ;;
+      51) _have wasp-code-lock.sh && run "What a code lock would stop" 0 wasp-code-lock.sh check || _missing wasp-code-lock.sh ;;
+      52) _have wasp-code-lock.sh && run "Lock the site's code" 1 wasp-code-lock.sh on || _missing wasp-code-lock.sh ;;
+      53) _have wasp-code-lock.sh && run "Unlock the site's code" 1 wasp-code-lock.sh off || _missing wasp-code-lock.sh ;;
       46) _have wasp-known-good.sh && run "What each plugin and theme is compared with" 0 wasp-known-good.sh status || _missing wasp-known-good.sh ;;
       47) if _have wp-hardening.sh; then
             echo ""

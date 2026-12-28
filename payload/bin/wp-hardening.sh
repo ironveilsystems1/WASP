@@ -116,7 +116,18 @@ show_status() {
   echo "Proxmox:  qm guest exec <VMID> -- /usr/local/bin/wp-hardening.sh status"
 }
 
+# Both of these change wp-config.php from inside the site, which locked code
+# (10.78) does not allow. Saying "done" would be wrong.
+_code_locked() {
+  case "$1" in file-mods|debug) : ;; *) return 1 ;; esac
+  grep -qx 'lock=on' "${WASP_CODE_LOCK:-/etc/wp-install/code-lock}" 2>/dev/null || return 1
+  echo "✗ The site's code is locked, so nothing is changed." >&2
+  [ "$1" != file-mods ] || echo "  wp-admin cannot install anything now. From here:  doas wp-plugins.sh install-file <file.zip> --activate" >&2
+  echo "  Or unlock first:  doas wasp-code-lock.sh off" >&2
+}
+
 enable_feature() {
+  ! _code_locked "$1" || exit 1
   case "$1" in
     8g)
       sed -i 's/^# 8G DISABLED //' "$HTACCESS" 2>/dev/null || true
@@ -161,6 +172,7 @@ enable_feature() {
 }
 
 disable_feature() {
+  ! _code_locked "$1" || exit 1
   case "$1" in
     8g)
       sed -i 's/^  RewriteEngine On$/# 8G DISABLED   RewriteEngine On/g;s/^  RewriteCond /# 8G DISABLED   RewriteCond /g;s/^  RewriteRule /# 8G DISABLED   RewriteRule /g' \

@@ -115,7 +115,8 @@ is why they are called out rather than buried.
 | `/home/wpuser/wp/mysql` | MariaDB data directory (bind-mount, UID 999) |
 | `/home/wpuser/wp/mysql-preupdate-snapshot` | Transient filesystem-level MariaDB snapshot, created during `update.sh db` and removed once the update is confirmed healthy |
 | `/home/wpuser/wp/logs` | Apache access + `remoteip-debug` logs, read by CrowdSec |
-| `/home/wpuser/wp/htaccess/.htaccess` | 8G Firewall + slug + author-enum rules, mounted read-write |
+| `/home/wpuser/wp/htaccess/.htaccess` | 8G Firewall + slug + author-enum rules, mounted read-write (read-only while the code is locked) |
+| `/etc/wp-install/code-lock` | Whether the site's code is locked, and which folders stay writable (`wasp-code-lock.sh`) |
 | `/home/wpuser/wp/apache-conf/wp-security.conf` | Generated Apache security config |
 | `/var/log/wp-install.log` | Full first-boot install log |
 | `/var/log/wp-digest-pinning.log` | Exact pull/resolve errors for anything that fell back to tag-only |
