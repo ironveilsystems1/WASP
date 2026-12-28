@@ -607,6 +607,10 @@ if [ -s "$_k0" ]; then
     && _p "an options prefix is accepted (restrict,from=…)" \
     || _f "a legitimate options prefix was rejected" \
           "it is the way to scope one key to one source"
+  _PQ="AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTk$(printf 'A%.0s' $(seq 1 1760))"
+  [ "$(_kind "ssh-mldsa44-ed25519 $_PQ u@h")" = "ok" ] && [ "$(_kind "ssh-mldsa44-ed25519@openssh.com $_PQ u@h")" = "unknown" ] \
+    && _p "a post-quantum key (OpenSSH 10.6) is accepted, its experimental forerunner refused" \
+    || _f "post-quantum SSH key types are not told apart"
   [ "$(_kind 'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIK7Yz9kQf2vJ8mN3pQrS5tUvWxYz0a1B2c3 yk')" = "ok" ] \
     && _p "a FIDO sk-* key is accepted" || _f "FIDO key rejected" ""
 

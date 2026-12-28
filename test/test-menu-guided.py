@@ -60,10 +60,31 @@ def drive(shell, menu, env, keys, raw=False):
                 out += chunk
         return True
 
-    drain(1.0)
+    def waiting():
+        """The menu itself sleeps and has no child running: it wants a key."""
+        try:
+            st = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0]
+            return st == "S" and not open(f"/proc/{pid}/task/{pid}/children").read().split()
+        except OSError:
+            return True
+
+    def settle():
+        # A fixed pause sent the next key too early on a busy machine (10.76).
+        quiet, end = 0, time.time() + 20
+        while time.time() < end:
+            had = len(out)
+            if not drain(0.2):
+                return False
+            quiet = 0 if len(out) != had else quiet + 1
+            if quiet >= (2 if waiting() else 12):
+                break
+        return True
+
+    drain(0.5)
+    settle()
     for k in keys:
         os.write(fd, (k + "\n").encode())
-        if not drain(0.6):
+        if not settle():
             break
     try:
         os.kill(pid, 9)

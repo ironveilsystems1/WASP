@@ -6,6 +6,14 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.76 — A person called Chapman
+
+- **Fixed: ordinary pages and files answered 403 because of their name.** Two of the 8G address rules matched any run of letters: "pma" (phpMyAdmin) refused a page about a person called Chapman, ".log" a picture called my.logo.png, ".dat" a script called jquery.dataTables.js. They match whole names and real file endings now. 49 addresses that attackers ask for are still refused, tested on a real Apache.
+- **An upgrade corrects the rules on a VM**, in place and without a restart. Rules changed by hand, or switched off, stay as they are.
+- **The installer takes a post-quantum SSH key** (`ssh-mldsa44-ed25519`, OpenSSH 10.6). It called one unknown, although the VM accepts it. The computer you log in from needs 10.6 too.
+- **An update that changes the database was rehearsed on a VM**: the copy went from schema 57155 to 64486, production stayed as it was. [TODO](TODO.md)
+- **New: [an experimental roadmap](docs/EXPERIMENTAL.md)**: WASP on an operating system that cannot be changed while it runs (Fedora CoreOS), on Proxmox first and a rented server after. Also what is post-quantum today, and what is not.
+
 ## 10.75 — The checks run where they can
 
 Nothing on a VM changes. A VM on 10.74 has no reason to upgrade.

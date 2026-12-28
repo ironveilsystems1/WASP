@@ -15,7 +15,8 @@ cat > /home/wpuser/wp/htaccess/.htaccess << '8GEOF'
 # Embedded rather than downloaded, deliberately: this ruleset must exist before
 # WordPress serves its first request, and fetching it at install time would mean
 # trusting an unauthenticated download -- the supply-chain pattern this project
-# otherwise refuses. Used unmodified in substance. If it is useful to you, the
+# otherwise refuses. Two address rules are narrower than the author's (10.76):
+# they match whole names, not any run of letters. If it is useful to you, the
 # author's work is worth supporting directly.
 #
 # Installed by WASP (create-wordpress-vm.sh). See NOTICE.md.
@@ -37,9 +38,9 @@ cat > /home/wpuser/wp/htaccess/.htaccess << '8GEOF'
 # ── 8G[REQUEST URI] ─────────────────────────────────────────────────────────
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteCond %{REQUEST_URI} (\.(asp|bak|cfg|cgi|config|dat|dll|exe|git|gz|hta|ini|jsp|log|old|orig|sql|svn|swp|tar|tgz|zip)) [NC,OR]
+  RewriteCond %{REQUEST_URI} (/\.(git|svn|ht)|\.(aspx?|bak|cfg|cgi|config|dat|dll|exe|gz|ini|jspx?|log|old|orig|sql|sqlite3?|swp|tar|tgz|zip)[0-9~_-]*(\.(txt|gz|bz2|xz|php|html?|[0-9]+))?(/|$)) [NC,OR]
   RewriteCond %{REQUEST_URI} (etc/passwd|etc/shadow|proc/self) [NC,OR]
-  RewriteCond %{REQUEST_URI} (phpmyadmin|myadmin|pma|mysql) [NC,OR]
+  RewriteCond %{REQUEST_URI} (/phpmyadmin|/(myadmin|pma|mysql|mysqladmin|mysql-admin)[0-9._-]*(\.php)?(/|$)) [NC,OR]
   RewriteCond %{REQUEST_URI} (wp-config\.php|wp-config-sample) [NC,OR]
   RewriteCond %{REQUEST_URI} (wp-content/uploads/.*\.ph(p|tml)) [NC,OR]
   RewriteCond %{REQUEST_URI} (webshell|c99\.php|r57\.php|hack\.php) [NC,OR]

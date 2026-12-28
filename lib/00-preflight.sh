@@ -325,8 +325,11 @@ _ssh_key_kind() {
   esac
   # Find the first field that is a known key type; everything before it is
   # options. Note sk-* are FIDO/U2F resident keys and are entirely valid here.
+  # ssh-mldsa44-ed25519 (10.76) is the post-quantum type OpenSSH 10.6 brought;
+  # Alpine 3.25 has it. The experimental name of 10.4 (…@openssh.com) is refused:
+  # 10.6 dropped it, so such a key would lock its owner out.
   type=$(printf '%s' "$body" | tr ' \t' '\n\n' | grep -m1 -xE \
-    'ssh-ed25519|ssh-rsa|ssh-dss|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com')
+    'ssh-ed25519|ssh-mldsa44-ed25519|ssh-rsa|ssh-dss|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com')
   if [ -z "$type" ]; then printf 'unknown'; return 0; fi
   # The field after the type must be a base64 blob of plausible length. A
   # truncated paste — the single most common real failure, from a terminal

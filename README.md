@@ -133,6 +133,7 @@ twenty minutes and saves an evening.
 | Watch many sites on one page | [WASP Hive](docs/HIVE.md) |
 | Audit the code, yourself or with an AI agent | [AGENTS.md](AGENTS.md) |
 | Review WASP's security from outside | [For an outside review](docs/AUDIT.md) |
+| See what may come later | [Experimental roadmap](docs/EXPERIMENTAL.md) |
 | Report a security flaw | hello@ironveil.systems, privately: [SECURITY.md](SECURITY.md) |
 
 ## Why I built this
@@ -153,7 +154,7 @@ It's also honest about where it stops. Every control here states its own limits,
 
 ---
 
-WASP is currently `10.75`. What changed: [CHANGELOG.md](CHANGELOG.md).
+WASP is currently `10.76`. What changed: [CHANGELOG.md](CHANGELOG.md).
 [MIT licence](LICENSE), © 2026 IronVeil Systems. It stands on other people's work, above
 all Alpine Linux, Podman, CrowdSec, Squid, Trivy and Jeff Starr's
 [8G Firewall](https://perishablepress.com/8g-firewall/): all credited in [NOTICE.md](NOTICE.md).

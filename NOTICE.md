@@ -28,8 +28,8 @@ directly because it must exist before WordPress starts, and because fetching it
 at install time would mean trusting an unauthenticated download — the exact
 supply-chain pattern this project otherwise refuses.
 
-Jeff Starr publishes the ruleset freely for use on any site. WASP's use is
-unmodified in substance; the file carries a header pointing at the original.
+Jeff Starr publishes the ruleset freely for use on any site. WASP uses
+it with two address rules narrowed to whole names (10.76); the file carries a header pointing at the original.
 If you find this useful, the author's work is worth supporting directly.
 
 ---
