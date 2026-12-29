@@ -92,8 +92,8 @@ case "$*" in
   *PHP_VERSION*)           echo 8.3.27 ;;
   *"mariadb --version"*)   echo "mariadb from 11.4.8-MariaDB, client 15.2" ;;
   *"lapi status"*)         exit 0 ;;
-  *"decisions list"*)      echo '[{"id":1},{"id":2}]' ;;
-  *"alerts list"*)         echo '[{"scenario":"crowdsecurity/http-probing"},{"scenario":"crowdsecurity/http-probing"},{"scenario":"crowdsecurity/http-bad-user-agent"}]' ;;
+  *"decisions list"*)      echo '[{"source":{"cn":"FR","as_name":"Example Net"},"decisions":[{"value":"203.0.113.7","type":"ban","scenario":"crowdsecurity/http-probing","origin":"crowdsec","duration":"3h27m58s"}]},{"source":{},"decisions":[{"value":"203.0.113.8","type":"ban","scenario":"manual","origin":"cscli","duration":"1h"},{"value":"203.0.113.9","origin":"CAPI","duration":"1h"}]}]' ;;
+  *"alerts list"*)         cat "$ALERTS" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -104,11 +104,22 @@ printf '#!/bin/sh\necho wp-test-hive\n' > "$T/stub/hostname"
 _realcurl=$(command -v curl)
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/curl-argv"\nexec %s "$@"\n' "$T" "$_realcurl" > "$T/stub/curl"
 chmod +x "$T/bin/"* "$T/stub/"*
+_now3=$(date -u -d "@$((NOW - 300))" +%Y-%m-%dT%H:%M:%SZ)
+export ALERTS="$T/alerts.json"
+jq -n --arg t "$_now3" 'def a($ip; $w; $site): {created_at: $t, scenario: $w, events_count: 11, decisions: [{origin: "crowdsec"}],
+    source: {scope: "Ip", value: $ip, cn: "FR", latitude: 48.8, longitude: 2.3, as_name: "Example\u001b[2J Net"}, events: [{meta: [{key: "target_fqdn", value: $site}]}]};
+  [a("203.0.113.7"; "crowdsecurity/http-probing"; "www.example.com"), a("203.0.113.8"; "crowdsecurity/http-probing"; "example.com"),
+   a("203.0.113.9"; "crowdsecurity/http-bad-user-agent"; "shop.example.net"),
+   {created_at: $t, scenario: "update : +15000/-0 IPs", source: {scope: "crowdsecurity/community-blocklist"}, decisions: [{origin: "CAPI"}]}]' > "$ALERTS"
+mkdir -p "$T/host"
+printf 'at=%s\nresult=1 thing(s) to do\n' "$((NOW - 7000))" > "$T/host/last"
+printf '\n  [TO DO]  Alpine packages: 1 critical, 0 high, all with a fix\n           CRITICAL CVE-2026-20001  openssl 3.5.1-r0 -> 3.5.2-r0\n  [ok]     mariadb: no HIGH or CRITICAL flaw with a fix\n  [TO DO]  wordpress: 0 critical, 1 high, with a fix upstream\n           HIGH CVE-2026-20002  libxml2 2.13.1 -> 2.13.2\n' > "$T/host/report"
 
 _rep() {
   env WASP_ETC="$T/etc" WASP_BIN="$T/bin" HIVE_STATE="$T/state" \
       VULN_REPORT="$T/vulns/last-report.txt" VULN_STATE="$T/vulns/.last-scan" VERIFY_STATE="$T/vulns/.last-verify" \
       MALWARE_STATE="$T/malware" EGRESS_LEDGER="$T/ledger" BACKUP_DIR="$T/backups" SMTP_INI="$T/smtp.ini" \
+      WASP_HOST_STATE="$T/host" \
       PATH="$T/stub:${WASP_TEST_TOOLS:+$WASP_TEST_TOOLS:}$PATH" \
       ${WASP_TEST_SH:-sh} "$WASPDIR/payload/bin/wasp-hive-report.sh" "$@" 2>&1
 }
@@ -136,7 +147,7 @@ else
     && _p "malware findings and scan time" || _f "malware" "$(_q .malware)"
   [ "$(_q '.integrity.tooling') $(_q '.integrity.checksums') $(_q '.integrity.checksums_modified')" = "pass fail 2" ] \
     && _p "tooling integrity and the last checksum verification" || _f "integrity" "$(_q .integrity)"
-  [ "$(_q '.crowdsec.lapi_ok') $(_q '.crowdsec.decisions') $(_q '.crowdsec.alerts_24h') $(_q '.crowdsec.top_scenarios[0].count') $(_q '.crowdsec.bouncer')" = "true 2 3 2 active" ] \
+  [ "$(_q '.crowdsec.lapi_ok') $(_q '.crowdsec.decisions') $(_q '.crowdsec.alerts_24h') $(_q '.crowdsec.top_scenarios[0].count') $(_q '.crowdsec.bouncer')" = "true 2 4 2 active" ] \
     && _p "CrowdSec: LAPI, bans, alerts and top scenario" || _f "crowdsec" "$(_q .crowdsec)"
   [ "$(_q '.backups.offsite_configured') $(_q '.backups.local_at > 0') $(_q '.backups.offsite_at')" = "true true $((NOW - 7200))" ] \
     && _p "backup markers" || _f "backups" "$(_q .backups)"
@@ -157,6 +168,18 @@ else
     && _p "temporary egress from the ledger" || _f "egress" "$(_q .egress)"
   [ "$(_q '[.controls.mfa_enforce,.controls.login_slug,.controls.admin_ip_restricted,.controls.wordfence_feed,.controls.smtp_alerts,.controls.release_signature] | @csv')" = 'true,true,true,true,true,"verified"' ] \
     && _p "controls switched on are reported as on" || _f "controls" "$(_q .controls)"
+  [ "$(_q '[.attacks[] | .ip + ":" + .site] | join(",")')" = "203.0.113.7:www.example.com,203.0.113.8:example.com,203.0.113.9:shop.example.net" ] && [ "$(_q '.attacks[0] | [.cn, .lat, .hits, .blocked, (.at > 1700000000)] | @csv')" = '"FR",48.8,11,true,true' ] \
+    && _p "attacks: address, place, site, time; a blocklist update is not an attack" || _f "attacks" "$(_q .attacks)"
+  [ "$(_q '[.blocks[] | .ip + " " + .left] | join(",")')" = "203.0.113.7 3h27m58s,203.0.113.8 1h" ] \
+    && _p "blocks: this CrowdSec's own, not the community list" || _f "blocks" "$(_q .blocks)"
+  [ "$(_q '[.host.findings[] | [.where, .severity, .cve, .component, .fix] | join("|")] | join(";")')" = "Alpine packages|CRITICAL|CVE-2026-20001|openssl 3.5.1-r0|3.5.2-r0;wordpress|HIGH|CVE-2026-20002|libxml2 2.13.1|2.13.2" ] \
+    && _p "flaws in Alpine and in the images, from the host scan's report" || _f "host" "$(_q .host)"
+  [ "$(_q '[.vulns.findings[].fix] | join(",")')" = "5.2.2,2.0.5" ] && _p "each flaw with the version that fixes it" || _f "fix" "$(_q .vulns.findings)"
+  # With a central CrowdSec this VM sees every site's alerts: it counts its own.
+  printf 'enforcement=upstream\n' > "$T/etc/crowdsec-topology"
+  [ "$(_rep show | jq -r '[.crowdsec.alerts_24h, (.attacks | length)] | @csv')" = "2,3" ] \
+    && _p "with a central CrowdSec, the count is this site's; the map gets them all" || _f "upstream count" "$(_rep show | jq -c .crowdsec)"
+  printf 'enforcement=local\n' > "$T/etc/crowdsec-topology"
   # Every field the compliance map reads must exist in what this script sends;
   # one that does not is a control stuck at "unknown" on every VM.
   _missing=""
@@ -209,6 +232,15 @@ else _p "the token never appears on a command line (ps would show it)"; fi
 
 _o=$(_rep send); _rc=$?
 [ "$_rc" = 0 ] && [ "$(_db "SELECT COUNT(*) FROM reports")" = 2 ] && _p "send (the cron job) delivers again" || _f "send" "rc=$_rc"
+
+# 10.80: attacks are kept once, however often they are sent, and apart from the reports.
+{ [ "$(_db "SELECT COUNT(*) || ' ' || COUNT(DISTINCT site) FROM attacks")" = "3 2" ] && [ "$(_db "SELECT net FROM attacks LIMIT 1")" = "Example[2J Net" ] \
+  && _db "SELECT body FROM reports LIMIT 1" | jq -e '(has("attacks") or has("blocks")) | not' >/dev/null; } \
+  && _p "attacks: kept once after two reports, without control characters, and not in the stored report" || _f "attacks stored" "$(_db "SELECT COUNT(*) FROM attacks")"
+jq --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '. + [(.[0] | .created_at = $t | .source.value = "198.51.100.4")]' "$ALERTS" > "$T/a2" && mv "$T/a2" "$ALERTS"
+_o=$(_rep live); _rc=$?
+{ [ "$_rc" = 0 ] && [ "$(_db "SELECT COUNT(*) FROM attacks")" = 4 ] && [ "$(_db "SELECT COUNT(*) FROM reports")" = 2 ] && [ "$(_db "SELECT body FROM blocks" | jq length)" = 2 ]; } \
+  && _p "live: only what is new reaches the map, and no report is made" || _f "live" "rc=$_rc $(_db "SELECT COUNT(*) FROM attacks")"
 
 # 10.34: the list of linked domains goes once (newer than the last sent), the
 # Hive keeps it per VM, and its answer about them is kept for wp-links.sh.

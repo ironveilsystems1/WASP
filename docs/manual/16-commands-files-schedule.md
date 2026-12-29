@@ -22,6 +22,7 @@ with `help` or with nothing.
 | Add a Wordfence token, or the optional second | `doas wp-plugins.sh set-key wordfence <token>`, `doas wp-plugins.sh set-key wordfence2 <token>` |
 | Update a plugin | `doas wp-plugins.sh update-plugins <slug>` |
 | Install a plugin or theme I bought | `doas wp-plugins.sh install-file <file.zip> --activate` |
+| Install one the Hive keeps for all sites | `doas wasp-library.sh list`, then `install NAME` |
 | See what images are out of date | `doas update.sh check` |
 | Update WordPress and PHP | `doas update.sh wp` |
 | Upgrade WASP | `doas wasp-upgrade.sh check` |
@@ -51,6 +52,7 @@ Times are UTC.
 
 | When | What |
 |---|---|
+| Every 2 minutes | New attacks and blocks go to the Hive, if the site has joined one |
 | Every 5 minutes | WordPress's own scheduled tasks; is the site up |
 | Every 15 minutes | Temporary openings that have run out are closed |
 | Hourly | New administrators |

@@ -6,6 +6,16 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.80 — One library, and a map for the wall
+
+For VMs that report to a [WASP Hive](docs/HIVE.md), version 2.0. Without one, nothing changes.
+
+- **New: `wasp-library.sh`, to install a paid theme or a client's own plugin from the Hive** instead of copying the zip to every VM. The VM does not trust the Hive with it: a package must be signed with your key, or you type the SHA-256 your own computer shows. It also refuses an older version, looks for malware, keeps what it replaces and puts that back if the site stops answering. [How](docs/reference/plugins-and-themes.md#from-the-hives-library)
+- **The Hive gets the attacks and blocks** your CrowdSec saw, every two minutes (`wasp-hive-report.sh live`, from cron), for its map.
+- **...and the flaws under the site**: what the daily host scan finds in Alpine and in the running images, and the version that fixes each flaw.
+- **Fixed: the Hive was told of at most 50 attacks a day.** CrowdSec's tool stops at 50 unless asked for all. And on a VM that reports to a central CrowdSec, the number was every site's; it is now this site's.
+- All in the menu under Security.
+
 ## 10.79 — The machine underneath
 
 Nothing on a VM changes. A VM on 10.78 has no reason to upgrade.

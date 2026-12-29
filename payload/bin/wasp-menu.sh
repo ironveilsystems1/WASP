@@ -1403,6 +1403,40 @@ EOF
     A hacked plugin could change other code again until you lock.
 EOF
     ;;
+  security.54) _card "54 — What the Hive's library has" <<'EOF'
+  WHAT IT DOES
+    Lists the themes and plugins your WASP Hive keeps for this site, with the
+    version there and the version here.
+
+  WHEN TO USE IT
+    To see whether a paid theme or plugin has a newer version waiting.
+
+  WHAT IT ASKS YOU
+    Nothing.
+
+  WHAT CHANGES
+    Nothing.
+EOF
+    ;;
+  security.55) _card "55 — Install from the Hive's library" <<'EOF'
+  WHAT IT DOES
+    Fetches one theme or plugin from your WASP Hive, checks that it is yours,
+    looks for malware in it, and installs it or updates the one here.
+
+  WHEN TO USE IT
+    For what WordPress.org does not have: a paid theme, a client's own plugin.
+    Upload it to the Hive once instead of copying it to every VM.
+
+  WHAT IT ASKS YOU
+    Its name. If it is not signed with your key, also its SHA-256, read on the
+    computer you uploaded it from. Not from the Hive's own page: that is the
+    machine being checked.
+
+  WHAT CHANGES
+    The version here is kept first. If the site does not answer afterwards it
+    is put back:  doas wasp-library.sh undo NAME
+EOF
+    ;;
   security.41) _card "41 — Hotlink protection on/off" <<'EOF'
   WHAT IT DOES
     On: browsers refuse to show this site's uploaded images and files on
@@ -3715,6 +3749,8 @@ menu_security() {
    51) Code lock: what would it stop? ${DIM}wasp-code-lock.sh check${R}
    52) Code lock: ON                 ${DIM}wasp-code-lock.sh on${R}
    53) Code lock: OFF                ${DIM}wasp-code-lock.sh off${R}
+   54) What the Hive's library has   ${DIM}wasp-library.sh list${R}
+   55) Install from the Hive's library ${DIM}wasp-library.sh install <name>${R}
     5) Plugin vulnerability scan     ${DIM}wp-plugins.sh vulns${R}
     6) Malware scan (quick)          ${DIM}wp-malware-scan.sh quick${R}
     7) Malware scan (full)           ${DIM}wp-malware-scan.sh full${R}
@@ -3836,6 +3872,15 @@ EOF
       51) _have wasp-code-lock.sh && run "What a code lock would stop" 0 wasp-code-lock.sh check || _missing wasp-code-lock.sh ;;
       52) _have wasp-code-lock.sh && run "Lock the site's code" 1 wasp-code-lock.sh on || _missing wasp-code-lock.sh ;;
       53) _have wasp-code-lock.sh && run "Unlock the site's code" 1 wasp-code-lock.sh off || _missing wasp-code-lock.sh ;;
+      54) _have wasp-library.sh && run "What the Hive has for this site" 0 wasp-library.sh list || _missing wasp-library.sh ;;
+      55) if _have wasp-library.sh; then
+            ask "Name, as the list shows it" _ln
+            if [ -n "${_ln:-}" ]; then
+              printf '  Its SHA-256 from your computer (blank if it is signed): '; read -r _ls
+              if [ -n "${_ls:-}" ]; then run "Install ${_ln} from the Hive" 1 wasp-library.sh install "$_ln" --sha256 "$_ls"
+              else run "Install ${_ln} from the Hive" 1 wasp-library.sh install "$_ln"; fi
+            fi
+          else _missing wasp-library.sh; fi ;;
       46) _have wasp-known-good.sh && run "What each plugin and theme is compared with" 0 wasp-known-good.sh status || _missing wasp-known-good.sh ;;
       47) if _have wp-hardening.sh; then
             echo ""

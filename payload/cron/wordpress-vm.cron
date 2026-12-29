@@ -69,6 +69,8 @@
 # Report to a WASP Hive, if this VM has been enrolled in one (every 15 min).
 # Push only: the Hive holds no way in to this VM. See docs/HIVE.md.
 */15 * * * * [ -r /etc/wp-install/hive.conf ] && /usr/local/bin/wasp-hive-report.sh send >/dev/null 2>&1
+# The attacks and blocks since the last time, for the Hive's map (every 2 min).
+*/2 * * * * [ -r /etc/wp-install/hive.conf ] && /usr/local/bin/wasp-hive-report.sh live >/dev/null 2>&1
 # Weekly self-test (Sunday 05:30 UTC): restore the newest backup into a
 # throwaway database and verify the data is really there, and prove the
 # read-only candidate account genuinely refuses writes. Weekly rather than

@@ -116,6 +116,8 @@ is why they are called out rather than buried.
 | `/home/wpuser/wp/mysql-preupdate-snapshot` | Transient filesystem-level MariaDB snapshot, created during `update.sh db` and removed once the update is confirmed healthy |
 | `/home/wpuser/wp/logs` | Apache access + `remoteip-debug` logs, read by CrowdSec |
 | `/home/wpuser/wp/htaccess/.htaccess` | 8G Firewall + slug + author-enum rules, mounted read-write (read-only while the code is locked) |
+| `/etc/wp-install/library.pub` | The key that packages from a WASP Hive must be signed with (`wasp-library.sh key`) |
+| `/var/lib/wasp-library/` | The version each install from the Hive replaced, for `wasp-library.sh undo` |
 | `/etc/wp-install/code-lock` | Whether the site's code is locked, and which folders stay writable (`wasp-code-lock.sh`) |
 | `/home/wpuser/wp/apache-conf/wp-security.conf` | Generated Apache security config |
 | `/var/log/wp-install.log` | Full first-boot install log |

@@ -5,13 +5,16 @@
 #   wasp-hive-report.sh enroll <https://hive-host> <node-name> <token> <pin>
 #                        the line `hive-admin enroll` prints, pasted here
 #   wasp-hive-report.sh send          collect and push (cron, every 15 minutes)
+#   wasp-hive-report.sh live          only the attacks and blocks since the last
+#                        time, for the Hive's map (cron, every 2 minutes)
 #   wasp-hive-report.sh show          print the report, send nothing
 #   wasp-hive-report.sh status        where it reports, and when it last did
 #   wasp-hive-report.sh leave         stop reporting and forget the Hive
 #
 # PUSH, NOT PULL. The Hive never logs in to this VM and holds nothing that
 # could. This VM holds one token that can do one thing: replace this VM's own
-# row on the Hive. A Hive that is broken into can be made to show wrong
+# row on the Hive, and fetch themes and plugins the Hive offers
+# (wasp-library.sh, which trusts your signature and not the Hive). A Hive that is broken into can be made to show wrong
 # numbers; it cannot be used to reach, change or read anything on the fleet.
 # That is the line docs/FLEET.md draws -- "monitor with tools that observe,
 # not tools that control" -- and it is why nothing here accepts a command.
@@ -52,6 +55,7 @@ APPSEC_STATE=${APPSEC_STATE:-/var/lib/wasp-appsec}
 APPSEC_INI=${APPSEC_INI:-/home/wpuser/wp/secrets/appsec.ini}
 LINKS_STATE=${WASP_LINKS_STATE:-/var/lib/wasp-links}
 SEO_STATE=${WASP_SEO_STATE:-/var/lib/wasp-seo}
+HOST_STATE=${WASP_HOST_STATE:-/var/lib/wasp-host-scan}
 
 _ok()  { printf '  \033[32m✔\033[0m  %s\n' "$1"; }
 _bad() { printf '  \033[31m✗\033[0m  %s\n' "$1"; }
@@ -73,6 +77,30 @@ _load_conf() {
 
 _epoch_of() { [ -e "$1" ] && stat -c %Y "$1" 2>/dev/null || echo 0; }
 _num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
+
+# ── Attacks and blocks (10.80) ───────────────────────────────────────────────
+# From the CrowdSec this VM reports to. With a central one (crowdsec-topology:
+# upstream) that is every site's: the Hive keeps each alert once, whoever sends
+# it. Community blocklists are not attacks on you. The Hive cleans the text.
+_ATTACKS='[ .[]? | select((.source.scope // "") | ascii_downcase | . == "ip" or . == "range")
+  | { at: ((.created_at // "") | sub("\\.[0-9]+"; "") | sub("[+]00:00$"; "Z") | try fromdateiso8601 catch 0),
+      ip: (.source.value // .source.ip // ""), cn: (.source.cn // ""), lat: (.source.latitude // 0), lon: (.source.longitude // 0),
+      net: (.source.as_name // ""), what: (.scenario // ""), hits: (.events_count // 0),
+      site: ([ .events[]?.meta[]? | select(.key == "target_fqdn") | .value ] | first // ""),
+      blocked: ([ .decisions[]? | select(.origin != "CAPI" and .origin != "lists") ] | length > 0) } ] | .[:1000]'
+_BLOCKS='[ .[]? | .source as $s | .decisions[]? | select(.origin != "CAPI" and .origin != "lists")
+  | { ip: (.value // ""), kind: (.type // ""), why: (.scenario // ""), origin: (.origin // ""), left: (.duration // ""),
+      cn: ($s.cn // ""), net: ($s.as_name // "") } ] | .[:1500]'
+_alerts()    { podman exec crowdsec cscli alerts list --since "$1" --limit 0 -o json 2>/dev/null; }
+_decisions() { podman exec crowdsec cscli decisions list --limit 0 -o json 2>/dev/null; }
+# The flaws wasp-host-scan.sh found in Alpine and in the running images, from
+# its report: "CRITICAL CVE-…  package version -> fix", under a line per part.
+_host_findings() {
+  awk '/^  \[/ { w = $0; sub(/^  \[[^]]*\] +/, "", w); sub(/:.*/, "", w); next }
+       /^ +(CRITICAL|HIGH) [A-Z]+-/ { s = $1; c = $2; l = $0; sub(/^ +[A-Z]+ [^ ]+ +/, "", l); f = l; sub(/.* -> /, "", f); sub(/ -> .*/, "", l)
+         print w "\t" s "\t" c "\t" l "\t" f }' "$HOST_STATE/report" 2>/dev/null | head -200 \
+    | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {where: .[0], severity: .[1], cve: .[2], component: .[3], fix: .[4]})' 2>/dev/null
+}
 
 # ── Collect ──────────────────────────────────────────────────────────────────
 collect() {
@@ -105,17 +133,18 @@ collect() {
     _vsrc=$(sed -n 's/^  Sources: //p' "$VULN_REPORT" | head -1)
     _vfind=$(awk '
       /^  \[(CRITICAL|HIGH|MEDIUM|LOW)\] / {
-        if (sev != "") print sev "\t" comp "\t" title "\t" cve "\t" ex
+        if (sev != "") print sev "\t" comp "\t" title "\t" cve "\t" ex "\t" fix
         sev=substr($1, 2, length($1) - 2); comp=$0; sub(/^  \[[A-Z]+\] /, "", comp)
         ex = sub(/ +ACTIVELY EXPLOITED$/, "", comp) ? "true" : "false"
-        title=""; cve=""; n=0; next }
-      sev != "" && n < 3 { n++; line=$0; sub(/^ +/, "", line)
+        title=""; cve=""; fix=""; n=0; next }
+      sev != "" && n < 4 { n++; line=$0; sub(/^ +/, "", line)
         if (n == 1) title=line
-        else if (line ~ /^CVE-/) { split(line, a, " "); cve=a[1] } }
-      END { if (sev != "") print sev "\t" comp "\t" title "\t" cve "\t" ex }' "$VULN_REPORT" \
+        else if (line ~ /^CVE-/) { split(line, a, " "); cve=a[1] }
+        else if (line ~ /^fix: /) fix=substr(line, 6) }
+      END { if (sev != "") print sev "\t" comp "\t" title "\t" cve "\t" ex "\t" fix }' "$VULN_REPORT" \
       | head -100 \
       | jq -R -s 'split("\n") | map(select(length > 0) | split("\t")
-                  | {severity: .[0], component: .[1], title: .[2], cve: .[3], exploited: (.[4] == "true")})')
+                  | {severity: .[0], component: .[1], title: .[2], cve: .[3], exploited: (.[4] == "true"), fix: (.[5] // "")})')
   fi
 
   # Malware: the last live-site scan.
@@ -149,8 +178,14 @@ collect() {
   _csmode=local
   grep -q '^enforcement=upstream' "$ETC/crowdsec-topology" 2>/dev/null && _csmode=upstream
   _csup=false; podman exec crowdsec cscli lapi status >/dev/null 2>&1 && _csup=true
-  _csdec=$(podman exec crowdsec cscli decisions list -o json 2>/dev/null | jq 'if type=="array" then length else 0 end' 2>/dev/null)
-  _csal=$(podman exec crowdsec cscli alerts list --since 24h -o json 2>/dev/null)
+  _csblk=$(_decisions | jq -c "$_BLOCKS" 2>/dev/null); _csblk=${_csblk:-[]}
+  _csdec=$(printf '%s' "$_csblk" | jq length 2>/dev/null)
+  # 10.80: all of them (cscli stops at 50 unless told), and with a central
+  # CrowdSec only those on this site: the rest are other sites' alerts.
+  _csal=$(_alerts 24h)
+  _csatt=$(printf '%s' "$_csal" | jq -c "$_ATTACKS" 2>/dev/null); _csatt=${_csatt:-[]}
+  _csdom=$(printf '%s' "${WP_DOMAIN:-}" | tr 'A-Z' 'a-z'); _csdom=${_csdom#www.}
+  [ "$_csmode" = upstream ] && _csal=$(printf '%s' "$_csal" | jq -c --arg d "$_csdom" '[ .[]? | select([ .events[]?.meta[]? | select(.key == "target_fqdn") | .value | ascii_downcase | sub("^www\\."; "") ] | index($d) != null) ]' 2>/dev/null)
   _csaln=$(printf '%s' "$_csal" | jq 'if type=="array" then length else 0 end' 2>/dev/null)
   _cstop=$(printf '%s' "$_csal" | jq -c 'if type=="array" then (map(.scenario // "unknown") | group_by(.) | map({scenario: .[0], count: length}) | sort_by(-.count) | .[:5]) else [] end' 2>/dev/null)
   _csb=n/a
@@ -227,7 +262,15 @@ collect() {
   [ -e "$ETC/UNVERIFIED" ] && _sig=unverified
   _wf=false; grep -q '^WORDFENCE_API_KEY=.' "$ETC/vuln-sources.conf" 2>/dev/null && _wf=true
 
-  jq -n \
+  # 10.80: what is under the site (wasp-host-scan.sh, daily).
+  _hk() { sed -n "s/^$1=//p" "$HOST_STATE/last" 2>/dev/null | head -1; }
+  _hfind=$(_host_findings); _hfind=${_hfind:-[]}
+  _ht=$(mktemp -d) || return 1; chmod 700 "$_ht"
+  # In files: a thousand attacks are more than one argument may hold.
+  printf '%s' "$_csatt" > "$_ht/a"; printf '%s' "$_csblk" > "$_ht/b"; printf '%s' "$_hfind" > "$_ht/h"
+
+  jq -n --slurpfile fatt "$_ht/a" --slurpfile fblk "$_ht/b" --slurpfile fhost "$_ht/h" \
+    --argjson hat "$(_num "$(_hk at)")" --arg hres "$(_hk result)" \
     --arg node "$HIVE_NODE" --argjson now "$_now" --arg release "${WASP_RELEASE:-unknown}" \
     --arg hostname "$(hostname)" --arg domain "${WP_DOMAIN:-}" \
     --arg hl "$_hl" --argjson hrc "$(_num "$_hrc")" --argjson disk "$(_num "$_disk")" --argjson up "$(_num "$_up")" \
@@ -261,6 +304,8 @@ collect() {
       versions: {wordpress: $wpv, php: $phpv, mariadb: $dbv},
       vulns:    {at: $vat, result: $vres, sources: $vsrc, findings: $vfind},
       malware:  {at: $mat, findings: $mfind},
+      host:     {at: $hat, result: $hres, findings: $fhost[0]},
+      attacks:  $fatt[0], blocks: $fblk[0],
       integrity:{tooling: $ir, tooling_modified: $imod,
                  checksums_at: $pvat, checksums: $pvres, checksums_modified: $pvmod},
       crowdsec: {mode: $csmode, lapi_ok: $csup, decisions: $csdec, alerts_24h: $csaln,
@@ -281,18 +326,29 @@ collect() {
                  wpvulnerability: ($wpvuln != "0"), wordfence_feed: $wf,
                  smtp_alerts: $smtp, heartbeat: $hb, release_signature: $sig}
     }'
+  _jrc=$?; rm -rf "$_ht"; return $_jrc
 }
 
 # ── Push ─────────────────────────────────────────────────────────────────────
-push() {
+push() { # [live]
   _load_conf || { echo "Not enrolled. Run: wasp-hive-report.sh enroll …" >&2; return 1; }
   [ -r "$TOKEN_FILE" ] || { echo "Token missing: ${TOKEN_FILE}" >&2; return 1; }
   mkdir -p "$STATE"; chmod 700 "$STATE"
   _body="$STATE/report.json"
-  collect > "$_body" || return 1
+  _path=report
+  if [ "${1:-}" = live ]; then
+    # Overlapping on purpose: a missed run loses nothing, and the Hive keeps
+    # each alert once.
+    _path=live; _body="$STATE/live.json"
+    { _alerts 15m | jq -c "$_ATTACKS" 2>/dev/null || echo '[]'; } > "$STATE/live.a"
+    { _decisions | jq -c "$_BLOCKS" 2>/dev/null || echo null; } > "$STATE/live.b"
+    jq -n --slurpfile a "$STATE/live.a" --slurpfile b "$STATE/live.b" '{attacks: ($a[0] // [])} + (if $b[0] == null then {} else {blocks: $b[0]} end)' > "$_body" || return 1
+  else
+    collect > "$_body" || return 1
+  fi
   # The token goes in a header FILE: never on a command line, where `ps`
   # would show it to every local account.
-  _hdr="$STATE/auth.hdr"
+  _hdr="$STATE/auth${1:+.$1}.hdr"
   ( umask 077; printf 'Authorization: Bearer %s\nX-Hive-Node: %s\n' "$(cat "$TOKEN_FILE")" "$HIVE_NODE" > "$_hdr" )
   # The address recorded by `wasp-egress hive set` is the one the firewall
   # allows, so connect to exactly that address (the name still goes in SNI
@@ -306,9 +362,11 @@ push() {
   fi
   _code=$(curl -sS --max-time 30 -k --noproxy '*' ${_res:+--resolve "$_res"} --pinnedpubkey "sha256//${HIVE_PIN}" \
             -H @"$_hdr" -H 'Content-Type: application/json' \
-            --data-binary @"$_body" -o "$STATE/last-response" -w '%{http_code}' \
-            "${HIVE_URL%/}/api/v1/report" 2>"$STATE/last-error") || true
+            --data-binary @"$_body" -o "$STATE/last-response${1:+.$1}" -w '%{http_code}' \
+            "${HIVE_URL%/}/api/v1/${_path}" 2>"$STATE/last-error") || true
   rm -f "$_hdr"
+  # The quarter-hourly report says what is wrong; the map stays quiet about it.
+  [ "$_path" = report ] || { case "$_code" in 200) return 0 ;; *) return 1 ;; esac; }
   case "$_code" in
     200|204)
       date +%s > "$STATE/last-ok"; rm -f "$STATE/last-fail"
@@ -374,6 +432,9 @@ case "${1:-status}" in
   send)
     [ ! -e /etc/wp-install/staging ] || exit 0
     push >/dev/null 2>&1 || exit 1 ;;
+  live)
+    [ ! -e /etc/wp-install/staging ] || exit 0
+    push live >/dev/null 2>&1 || exit 1 ;;
   show)
     _load_conf || HIVE_NODE="(not enrolled)"
     collect ;;
@@ -397,5 +458,5 @@ case "${1:-status}" in
   leave)
     rm -f "$CONF" "$TOKEN_FILE" "$STATE/last-ok"
     _ok "This VM no longer reports. Revoke it on the Hive too: hive-admin revoke <node>" ;;
-  *) sed -n '4,10p' "$0"; exit 1 ;;
+  *) sed -n '4,12p' "$0"; exit 1 ;;
 esac

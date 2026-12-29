@@ -20,6 +20,9 @@ The third site is where habits stop being enough.
 </details>
 <!-- /diagram -->
 
+- **One place for what you bought.** Upload a paid theme or a client's own plugin to the Hive
+  once, signed with your key, and each site can fetch it: `doas wasp-library.sh install NAME`.
+  The site checks your signature itself, so the Hive still cannot put anything on it.
 - **One CrowdSec for all of them,** on the proxy. An address that attacks one site is
   banned from every site.
 - **One place that asks "is it up?"** and is not on the same server.

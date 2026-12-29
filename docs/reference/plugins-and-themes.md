@@ -214,6 +214,32 @@ Before turning it off, it is worth asking whether the plugin that needs shell
 access is worth the exposure — usually there is an alternative that does the
 same job in PHP.
 
+## From the Hive's library
+
+A [WASP Hive](../HIVE.md) 2.0 can keep the themes and plugins WordPress.org does not have, so
+that you upload each once instead of copying it to every VM:
+
+```sh
+doas wasp-library.sh list                  # there and here
+doas wasp-library.sh install NAME          # signed with your key
+doas wasp-library.sh install NAME --sha256 HASH    # not signed
+doas wasp-library.sh undo NAME
+```
+
+A server whose files every site installs is worth breaking into, so the VM does not take the
+Hive's word for anything. It wants your signature, or the SHA-256 that **your own computer**
+shows for the file (`sha256sum theme.zip`; on Windows `certutil -hashfile theme.zip SHA256`).
+The number on the Hive's page proves nothing: whoever changed the file would change it too.
+
+To sign, once on your computer: `minisign -G -p library.pub -s library.key`, and on each VM
+`doas wasp-library.sh key RW...` with the second line of `library.pub`. Then for each file
+`minisign -Sm theme.zip -s library.key`, and upload both. Use another key than the one your
+releases are signed with, and keep it off the servers.
+
+The VM reads the name and version from the zip itself, refuses one older than it has, runs the
+malware rules over it, and keeps what it replaces. If the site does not answer afterwards, the
+old version goes back. It works on a site with [locked code](#locked-code-a-hacked-plugin-cannot-change-the-others).
+
 ## Locked code: a hacked plugin cannot change the others
 
 WordPress runs every plugin as one user, and that user owns the site's files. One plugin
