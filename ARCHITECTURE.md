@@ -1,10 +1,11 @@
 # WASP — Architecture
 
 The diagrams move: each lights up one step at a time, and says it in words underneath. They are
-drawn by `tools/diagrams.py`, and a test fails if one is edited by hand. Nine views, because one would be unreadable:
-what exists, what a request passes through, where trust comes from, what may
-leave, how it gets built, how it changes safely, how another site's content gets
-in, and what maintains it afterwards. A ninth section walks the login path in
+described in `tools/diagrams.py` and drawn by `tools/draw.py`, and a test fails if one is edited by
+hand. Eleven views, because one would be unreadable: what exists, what a request passes through,
+where trust comes from, what may leave, how it gets built, how it changes safely, how another
+site's content gets in, what maintains it afterwards, how many sites are watched, what a hacked
+plugin can write to, and how a paid plugin reaches a site. Section 9 walks the login path in
 prose, since that one is a sequence of decisions rather than a shape.
 
 ---
@@ -42,7 +43,7 @@ compromised WordPress cannot reach past it and the database is not exposed
 even if a firewall rule is wrong.
 
 <!-- diagram:components -->
-<img src="docs/diagrams/components.svg" alt="Components and trust boundaries. A visitor arrives through your reverse proxy and the firewall. WordPress asks the database, over a network of their own. The database has no way to the internet, whatever the firewall says. WordPress may only leave through Squid, to addresses on its list. CrowdSec reads the logs, and the firewall drops who it bans. Each night a checked backup leaves, encrypted with a key the VM does not have." width="100%">
+<img src="docs/diagrams/components.svg" alt="Components and trust boundaries. A visitor arrives through your reverse proxy and the firewall. WordPress asks the database, over a network of their own. The database has no way to the internet, whatever the firewall says. WordPress may only leave through Squid, to addresses on its list. CrowdSec reads the logs; this firewall, or the proxy in front, drops who it bans. Each night a backup is made and checked; the off-site copy needs a key the VM does not have." width="100%">
 
 <details><summary>The same in words</summary>
 
@@ -50,8 +51,8 @@ even if a firewall rule is wrong.
 2. WordPress asks the database, over a network of their own.
 3. The database has no way to the internet, whatever the firewall says.
 4. WordPress may only leave through Squid, to addresses on its list.
-5. CrowdSec reads the logs, and the firewall drops who it bans.
-6. Each night a checked backup leaves, encrypted with a key the VM does not have.
+5. CrowdSec reads the logs; this firewall, or the proxy in front, drops who it bans.
+6. Each night a backup is made and checked; the off-site copy needs a key the VM does not have.
 
 </details>
 <!-- /diagram -->
@@ -466,11 +467,11 @@ mounted volume that an image update never touches — which is where roughly
 91% of WordPress vulnerabilities are.
 
 <!-- diagram:watching -->
-<img src="docs/diagrams/watching.svg" alt="What is watched, and how often. Is it up? Did somebody become an administrator?. Planted files, changed files, malware. Known flaws, from the plugins down to the kernel and Podman. The backup is restored, not assumed. You hear what is new, once, and a report every Monday. If the VM itself dies, someone outside notices." width="100%">
+<img src="docs/diagrams/watching.svg" alt="What is watched, and how often. Is it up? Did somebody become an administrator? Planted files, changed files, malware. Known flaws, from the plugins down to the kernel and Podman. The backup is restored, not assumed. You hear what is new, once, and a report every Monday. If the VM itself dies, someone outside notices." width="100%">
 
 <details><summary>The same in words</summary>
 
-1. Is it up? Did somebody become an administrator?.
+1. Is it up? Did somebody become an administrator?
 2. Planted files, changed files, malware.
 3. Known flaws, from the plugins down to the kernel and Podman.
 4. The backup is restored, not assumed.
@@ -609,7 +610,7 @@ means every peer on the overlay reaches wp-admin, which is rarely intended.
 
 ---
 
-### 2.1 AppSec: the one inspection that runs before WordPress, and its price
+### 9.2 AppSec: the one inspection that runs before WordPress, and its price
 
 AppSec is off unless `wasp-appsec.sh on` (or the installer) switched it on.
 When it is on, the PHP forwarder runs first in every PHP request. It sends
@@ -636,20 +637,21 @@ Three properties are deliberate:
 ## 10. WASP Hive: watching a fleet without holding it
 
 The fleet console is a separate Alpine VM. The arrows are the whole design.
-Every one that carries fleet data points **towards** the Hive, and none
-points from the Hive to a WASP VM. Its single outbound connection is
-optional and read-only, to a Wazuh manager.
+Every connection between a site and the Hive is opened by the site, and none by
+the Hive. It connects out for two optional things only: a read-only question to a Wazuh
+manager, and the front pages of the sites your sites link to (`LINKCHECK`).
 
 <!-- diagram:hive -->
-<img src="docs/diagrams/hive.svg" alt="Many sites on one page. Each site sends its own report, over a connection it opens. The Hive keeps them, and compares each with what it should be. Your team sees every site on one page. A site that goes quiet is shown as stale, not as healthy. It holds no key to any site: break in, and you have only a list." width="100%">
+<img src="docs/diagrams/hive.svg" alt="Many sites on one page. Each site sends its own report, over a connection it opens. New attacks follow every two minutes, and are kept for a year. The Hive compares each site with what it should be. Your team sees every site on one page. A site that goes quiet is shown as stale, not as healthy. It holds no key to any site: break in, and you still cannot change one." width="100%">
 
 <details><summary>The same in words</summary>
 
 1. Each site sends its own report, over a connection it opens.
-2. The Hive keeps them, and compares each with what it should be.
-3. Your team sees every site on one page.
-4. A site that goes quiet is shown as stale, not as healthy.
-5. It holds no key to any site: break in, and you have only a list.
+2. New attacks follow every two minutes, and are kept for a year.
+3. The Hive compares each site with what it should be.
+4. Your team sees every site on one page.
+5. A site that goes quiet is shown as stale, not as healthy.
+6. It holds no key to any site: break in, and you still cannot change one.
 
 </details>
 <!-- /diagram -->
@@ -705,3 +707,60 @@ the report is withheld and the mismatch is logged by name.
 code is right and the diagram is a bug — please report it.*
 
 — **IronVeil Systems DevOps**
+
+---
+
+## 11. The code lock
+
+WordPress runs every plugin as one user, and that user owns the site's files. One plugin with a
+hole can therefore write into all the others, and what it leaves there outlives its own removal.
+The lock mounts the site's code read-only into the running container (`wasp-code-lock.sh`, 10.78).
+It is off until somebody switches it on, because a site with a plugin that rewrites its own files
+has to be looked at first: `wasp-code-lock.sh check` says what it would miss.
+
+<!-- diagram:lock -->
+<img src="docs/diagrams/lock.svg" alt="The code lock. One plugin has a hole, and somebody uses it. Unlocked, it could write itself into every other plugin and stay. Locked, the site&#x27;s own code is read-only for it. Uploads stay writable, and Apache runs no PHP there. Your updates still work: they run apart, with no plugin loaded. The database stays open to it. That is what the scans and alerts watch." width="100%">
+
+<details><summary>The same in words</summary>
+
+1. One plugin has a hole, and somebody uses it.
+2. Unlocked, it could write itself into every other plugin and stay.
+3. Locked, the site's own code is read-only for it.
+4. Uploads stay writable, and Apache runs no PHP there.
+5. Your updates still work: they run apart, with no plugin loaded.
+6. The database stays open to it. That is what the scans and alerts watch.
+
+</details>
+<!-- /diagram -->
+
+Updates by WASP's own tools go through a separate container that may write and loads no plugin
+or theme. What the lock does not stop is a hacked plugin that keeps running: it still has the
+database. [How to use it](docs/reference/plugins-and-themes.md#locked-code-a-hacked-plugin-cannot-change-the-others).
+
+---
+
+## 12. The library: a paid plugin's way to a site
+
+A server whose files every site installs is worth breaking into. So the Hive only stores the
+file, and the site decides. The signature is made on a person's own computer, with a key neither
+the Hive nor any site has, and each VM checks it against the public half it was given on its own
+console. For a file without a signature somebody has to type its SHA-256.
+
+<!-- diagram:library -->
+<img src="docs/diagrams/library.svg" alt="A paid plugin&#x27;s way to a site. You download it from the vendor, and sign it on your own computer. The Hive takes it only with a new code from your authenticator. The site asks for it. The Hive cannot push anything to a site. The site checks your signature itself. Changed on the way, or on the Hive: refused. Then the malware rules, and only then is it installed." width="100%">
+
+<details><summary>The same in words</summary>
+
+1. You download it from the vendor, and sign it on your own computer.
+2. The Hive takes it only with a new code from your authenticator.
+3. The site asks for it. The Hive cannot push anything to a site.
+4. The site checks your signature itself.
+5. Changed on the way, or on the Hive: refused.
+6. Then the malware rules, and only then is it installed.
+
+</details>
+<!-- /diagram -->
+
+`wasp-library.sh` refuses an older version than the site has, a package whose folder is not the
+name it was offered under, and one the malware rules match. The exchange is one step: if it stops
+halfway or the site does not answer afterwards, what was live is live again.

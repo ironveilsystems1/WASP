@@ -6,6 +6,14 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.84 — Who it helps, and why
+
+Documentation only. The code a VM runs is that of 10.83, so there is no hurry to upgrade.
+
+- **New: [Who it helps](docs/WHO-IT-HELPS.md)**: schools, councils, clinics, charities and others whose old links now lead to casinos or worse, with what was found where, and what the daily check of links does and does not do. The "one in four school sites" in older notes had no source we could find again; the published count of more than 5,000 replaces it.
+- **The documentation was read against the code.** Corrected: what the Hive's web page can change, what a VM's token is good for, what the Hive connects to, that an off-site backup exists only if you set one up, and where a ban takes effect. New moving pictures: a header, the code lock, a paid plugin's way to a site, and a link that changed hands.
+- **Why it was built** is written again in the [README](README.md#why-i-built-this), with the published numbers and where they come from.
+
 ## 10.83 — What a fresh install showed
 
 - **Fixed: the installer said "no Proxmox backup job" about a VM that is backed up.** A job set to "every VM" copies a new VM too, whatever you answer. It says so now, and how to keep a VM out.

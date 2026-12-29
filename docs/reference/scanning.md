@@ -195,8 +195,24 @@ wp-links.sh destinations --unflag <domain>
 later the church lets its domain lapse, and someone buys it for a casino or an
 adult site. The link still says "St Mary's Church". Nothing on the school's
 site changed, so no scan of the site sees it, and the spam check judges a link
-by the domain's name: "stmarys-church" is a fine name. Studies of school sites
-put this at one in four.
+by the domain's name: "stmarys-church" is a fine name. Such links were found on
+[more than 5,000 school websites](https://www.tes.com/magazine/news/general/malicious-links-discovered-thousands-school-websites)
+in 2026. Councils, clinics and charities have the same trouble: [Who it helps](../WHO-IT-HELPS.md).
+
+<!-- diagram:links -->
+<img src="../../docs/diagrams/links.svg" alt="A link that changed hands. A school&#x27;s page links to the church down the road. The church lets the name lapse, and somebody buys it for the links. The link still says St Mary&#x27;s Church. It opens a casino. Nothing on the school&#x27;s site changed, so a scan of it finds nothing. So WASP asks where each link leads now, every day. You hear which page and why. The link goes, the words stay." width="100%">
+
+<details><summary>The same in words</summary>
+
+1. A school's page links to the church down the road.
+2. The church lets the name lapse, and somebody buys it for the links.
+3. The link still says St Mary's Church. It opens a casino.
+4. Nothing on the school's site changed, so a scan of it finds nothing.
+5. So WASP asks where each link leads now, every day.
+6. You hear which page and why. The link goes, the words stay.
+
+</details>
+<!-- /diagram -->
 
 **What it checks, for every other site the content links to:**
 

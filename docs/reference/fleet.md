@@ -30,6 +30,9 @@ When a red/green per VM is not enough, **WASP Hive** shows what is behind it, fo
 - file integrity, for WASP's own tooling and for core and plugins;
 - CrowdSec bans, alerts and top scenarios;
 - backups;
+- attacks, on a map and in a log, kept for a year;
+- a library of paid themes and plugins the VMs can fetch;
+- links that now lead somewhere bad ([who that helps](../WHO-IT-HELPS.md));
 - what egress is open right now;
 - which controls are on.
 
@@ -37,9 +40,9 @@ Trends cover 30 days. A compliance view maps that evidence onto **CIS Controls v
 
 It is built to hold status and never the keys:
 
-- **No connection to the VMs.** Each VM *pushes* a report every 15 minutes over TLS pinned to the Hive's own key. The Hive never connects to a VM and holds no credential that could.
-- **One token, one power.** Each VM's token can only replace that VM's own report.
-- **Read-only dashboard.** It needs a password and an authenticator code. Every change (enrolling a VM, adding a user) is made with `hive-admin` on the Hive's console.
+- **No connection to the VMs.** Each VM *pushes* a report every 15 minutes, and new attacks every two, over TLS pinned to the Hive's own key. The Hive never connects to a VM and holds no credential that could.
+- **One token, one VM.** A VM's token adds that VM's own reports and attacks, up to a daily limit, and fetches the library packages meant for it. Nothing else.
+- **Little can be changed on the page.** It needs a password and an authenticator code. An administrator can manage the library and the users there, with a new code for each change. Enrolling and revoking a VM happen only in `hive-admin`, on the Hive's console.
 - **No dependencies.** The server is Python's standard library only.
 
 **The Hive is its own project (since 10.51).** WASP-Hive has its own repository,

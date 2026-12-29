@@ -4,109 +4,12 @@
     python3 tools/diagrams.py            write docs/diagrams/*.svg and the text beside each
     python3 tools/diagrams.py --check    fail if a committed file differs (run by the test suite)
 
-Each SVG stands alone: fonts inside, no script, nothing fetched. The movement is
-CSS and SMIL, which browsers play even when the picture is an <img>, as on GitHub.
-A viewer who asks for less motion gets the still diagram, and the steps are written
-out in words wherever a diagram is used, between <!-- diagram:NAME --> marks.
+How they are drawn is in tools/draw.py. The steps are written out in words wherever a
+diagram is used, between <!-- diagram:NAME --> marks.
 """
-import base64, html, pathlib, re, sys
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "docs" / "diagrams"
-W, H, STEP = 1280, 720, 3.2
-C = dict(bg="#121211", panel="#1c1c1a", line="#3a3a36", edge="#5a5a54", text="#f1efe8", dim="#a5a298", mono="#d99a3c",
-         amber="#d98324", green="#4fb584", red="#e0503f", blue="#7ea6c4", gold="#e3b341")
-F = {("Chakra Petch", 600): "chakra-petch-600", ("Space Grotesk", 400): "space-grotesk-400", ("Space Grotesk", 600): "space-grotesk-600", ("IBM Plex Mono", 400): "ibm-plex-mono-400"}
-
-class D:
-    def __init__(s, name, title, sub):
-        s.name, s.title, s.sub, s.g, s.n, s.e, s.st, s.lab = name, title, sub, [], {}, {}, [], []
-    def group(s, x, y, w, h, t, m="", tone=None): s.g.append((x, y, w, h, t, m, tone))
-    def node(s, k, x, y, w, h, t, *lines, tone=None): s.n[k] = (x, y, w, h, t, lines, tone)
-    def edge(s, k, a, b, label="", dash=False, ta=.5, tb=.5, at=.5, mid=None, dy=-8):
-        """a and b are 'node.side'; mid moves the bend (a coordinate)."""
-        def pt(q, t):
-            n, side = q.split("."); x, y, w, h = s.n[n][:4]
-            return dict(l=(x, y + h * t), r=(x + w, y + h * t), t=(x + w * t, y), b=(x + w * t, y + h))[side], side in "lr"
-        (p, ph), (q, qh) = pt(a, ta), pt(b, tb)
-        if ph and qh: m = mid if mid is not None else (p[0] + q[0]) / 2; pts = [p, (m, p[1]), (m, q[1]), q]
-        elif not ph and not qh: m = mid if mid is not None else (p[1] + q[1]) / 2; pts = [p, (p[0], m), (q[0], m), q]
-        elif ph: pts = [p, (q[0], p[1]), q]
-        else: pts = [p, (p[0], q[1]), q]
-        o = [pts[0]]
-        for v in pts[1:]:
-            if abs(v[0] - o[-1][0]) + abs(v[1] - o[-1][1]) > .5: o.append(v)
-        s.e[k] = (o, label, dash, at, dy)
-    def step(s, cap, tone, nodes="", edges="", stop=False): s.st.append((cap, tone, nodes.split(), edges.split(), stop, None))
-    def both(s, left, right):
-        """Two things at once, one in each half: (caption, tone, nodes, edges, stop) twice."""
-        a, b = [(c, t, n.split(), e.split(), x) for c, t, n, e, x in (left, right)]
-        s.st.append((f"Ordinary: {a[0][0].lower() + a[0][1:]}. WASP: {b[0][0].lower() + b[0][1:]}", None, None, None, None, (a, b)))
-
-def path(pts, r=9):
-    d = f"M{pts[0][0]:g} {pts[0][1]:g}"
-    for i in range(1, len(pts) - 1):
-        (a, b), (x, y), (c, e) = pts[i - 1], pts[i], pts[i + 1]
-        def to(u, v):
-            L = ((u - x) ** 2 + (v - y) ** 2) ** .5; k = min(r, L / 2) / L; return x + (u - x) * k, y + (v - y) * k
-        p, q = to(a, b), to(c, e); d += f"L{p[0]:g} {p[1]:g}Q{x:g} {y:g} {q[0]:g} {q[1]:g}"
-    return d + f"L{pts[-1][0]:g} {pts[-1][1]:g}"
-def along(pts, t):
-    L = [((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** .5 for a, b in zip(pts, pts[1:])]; g = t * sum(L)
-    for (a, b), l in zip(zip(pts, pts[1:]), L):
-        if g <= l and l: return a[0] + (b[0] - a[0]) * g / l, a[1] + (b[1] - a[1]) * g / l
-        g -= l
-    return pts[-1]
-T = lambda x, y, c, t, a="", f="": f'<text x="{x:g}" y="{y:g}" class="{c}"{f" fill={chr(34)}{f}{chr(34)}" if f else ""}{a}>{html.escape(t)}</text>'
-
-def draw(d, still=False):
-    n = len(d.st); total = n * STEP; o = []
-    face = "".join(f'@font-face{{font-family:"{k[0]}";font-weight:{k[1]};src:url(data:font/woff2;base64,{base64.b64encode((ROOT / "docs/assets/fonts" / (v + ".woff2")).read_bytes()).decode()}) format("woff2")}}' for k, v in F.items())
-    css = face + f'''text{{font-family:"Space Grotesk",system-ui,sans-serif;fill:{C["dim"]};font-size:15px}}
-.b{{font:600 14px "Chakra Petch",sans-serif;letter-spacing:.24em;fill:{C["amber"]}}}.h{{font:600 30px "Chakra Petch",sans-serif;fill:{C["text"]}}}
-.g{{font:600 15px "Chakra Petch",sans-serif;letter-spacing:.1em;fill:{C["text"]}}}.n{{font:600 19px "Chakra Petch",sans-serif;fill:{C["text"]}}}
-.m{{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;fill:{C["mono"]}}}.l{{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px}}
-.c{{font-weight:600;font-size:22px;fill:{C["text"]}}}.s{{opacity:0}}'''
-    if any(x[5] for x in d.st): css += ".c2{font-size:18px}"
-    if not still:
-        for i in range(n):
-            a, b, f = 100 * i / n, 100 * (i + 1) / n, 100 * .28 / total
-            css += f"@keyframes k{i}{{0%,{a:.2f}%{{opacity:0}}{a + f:.2f}%,{b - f:.2f}%{{opacity:1}}{b:.2f}%,100%{{opacity:0}}}}.k{i}{{animation:k{i} {total:g}s linear infinite}}"
-        css += "@media (prefers-reduced-motion:reduce){.s{animation:none;opacity:0}}"
-    words = " ".join(f"{i + 1}. {c[0]}." for i, c in enumerate(d.st))
-    o.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t e"><title id="t">{html.escape(d.title)}</title><desc id="e">{html.escape(words)}</desc><style>{css}</style>')
-    o.append(f'<defs><pattern id="p" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#1e1e1c"/></pattern></defs><rect width="{W}" height="{H}" rx="10" fill="{C["bg"]}"/><rect width="{W}" height="{H}" rx="10" fill="url(#p)"/>')
-    o.append(T(36, 42, "b", "IRONVEIL SYSTEMS / WASP") + T(36, 78, "h", d.title) + T(W - 36, 42, "", d.sub, ' text-anchor="end"'))
-    for x, y, w, h, t, m, tone in d.g:
-        o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="#ffffff" fill-opacity=".018" stroke="{C.get(tone, C["line"])}" stroke-dasharray="6 5"/>' + T(x + 14, y + 24, "g", t) + (T(x + 14, y + 43, "l", m) if m else ""))
-    for pts, lab, dash, at, dy in d.e.values():
-        o.append(f'<path d="{path(pts)}" fill="none" stroke="{C["edge"]}" stroke-width="1.5"{" stroke-dasharray=" + chr(34) + "4 5" + chr(34) if dash else ""}/>')
-    for x, y, w, h, t, lines, tone in d.n.values():
-        o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="5" fill="{C["panel"]}" stroke="{C.get(tone, C["line"])}"/>')
-        hh = 19 + 19 * len(lines); yy = y + (h - hh) / 2 + 15; o.append(T(x + 14, yy, "n", t))
-        for i, l in enumerate(lines): o.append(T(x + 14, yy + 20 + 19 * i, "m" if l.startswith("`") else "", l.strip("`")))
-    def labels(only=None, col=None):
-        for k, (pts, lab, dash, at, dy) in d.e.items():
-            if lab and (only is None or k in only):
-                x, y = along(pts, at); w = 7.85 * len(lab) + 12
-                o.append(f'<rect x="{x - w / 2:g}" y="{y + dy - 14:g}" width="{w:g}" height="20" rx="3" fill="{C["bg"]}"/>' + T(x, y + dy, "l", lab, ' text-anchor="middle"', col or ""))
-    labels()
-    if not still:
-        parts = [(i, x, W / 2, "c") for i, x in enumerate(d.st) if not x[5]] + [(i, y, W * (.26 + .48 * j), "c c2") for i, x in enumerate(d.st) if x[5] for j, y in enumerate(x[5])]
-        for i, st, cx, cls in parts:
-            cap, tone, ns, es, stop = st[:5]; col = C[tone]; o.append(f'<g class="s k{i}">')
-            for k in es:
-                q = path(d.e[k][0]); o.append(f'<path d="{q}" fill="none" stroke="{col}" stroke-opacity=".22" stroke-width="8"/><path d="{q}" fill="none" stroke="{col}" stroke-width="2.4"/>')
-            for k in ns:
-                x, y, w, h = d.n[k][:4]; o.append(f'<rect x="{x - 3}" y="{y - 3}" width="{w + 6}" height="{h + 6}" rx="8" fill="none" stroke="{col}" stroke-opacity=".22" stroke-width="8"/><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="5" fill="{col}" fill-opacity=".07" stroke="{col}" stroke-width="2"/>')
-            labels(es, col)
-            for j, k in enumerate(es):
-                a = (i * STEP + .25 + (STEP - .9) * j / len(es)) / total; b = (i * STEP + .25 + (STEP - .9) * (j + 1) / len(es)) / total; q = path(d.e[k][0])
-                o.append(f'<circle r="5.5" fill="#fff" stroke="{col}" stroke-width="3" opacity="0"><animateMotion dur="{total:g}s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;{a:.4f};{b:.4f};1" path="{q}"/><animate attributeName="opacity" dur="{total:g}s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;{a:.4f};{b:.4f}"/></circle>')
-            if stop:
-                pts = d.e[es[-1]][0]; x, y = along(pts, 1 - 20 / max(40, sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(pts, pts[1:])))); o.append(f'<circle cx="{x:g}" cy="{y:g}" r="15" fill="{C["bg"]}" stroke="{col}" stroke-width="2.4"/><path d="M{x - 6:g} {y - 6:g}l12 12m0 -12l-12 12" stroke="{col}" stroke-width="3"/>')
-            o.append(f'<rect x="{36 + i * (W - 72) / n:g}" y="{H - 14}" width="{(W - 72) / n - 6:g}" height="3" fill="{col}"/>' + T(cx, H - 32, cls, cap, ' text-anchor="middle"' + (f' style="fill:{col}"' if cls != "c" else "")) + "</g>")
-        for i in range(n): o.append(f'<rect x="{36 + i * (W - 72) / n:g}" y="{H - 14}" width="{(W - 72) / n - 6:g}" height="3" fill="{C["line"]}" opacity=".6"/>')
-    return "\n".join(o) + "</svg>\n"
+import pathlib, sys
+sys.dont_write_bytecode = True; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from draw import D, F, W, draw, full, run  # noqa: E402  (build-manual.py takes draw, F and full from here)
 
 ALL = []
 def new(*a): d = D(*a); ALL.append(d); return d
@@ -116,16 +19,16 @@ d = new("components", "Components and trust boundaries", "one VM, one site")
 d.group(230, 104, 1014, 548, "ALPINE VM", "on your Proxmox host")
 d.group(414, 160, 420, 330, "wp-front  10.89.10.0/24", "the only network with a way in or out"); d.group(906, 160, 314, 180, "wp-db  10.89.20.0/24", "--internal: no way out", "red")
 d.node("net", 36, 200, 150, 250, "Internet", "untrusted"); d.node("nft", 250, 200, 124, 250, "nftables", "the firewall")
-d.node("wp", 444, 216, 250, 88, "WordPress", "Apache, PHP 8.5", "`cap-drop ALL + 6`"); d.node("sq", 444, 382, 250, 88, "Squid", "always on, a list of", "allowed destinations")
+d.node("wp", 444, 216, 250, 88, "WordPress", "Apache, PHP 8.5", "`cap-drop ALL + 6`"); d.node("sq", 444, 382, 250, 88, "Squid", "always on, a list of allowed", "places. Patched on the VM")
 d.node("db", 930, 222, 266, 92, "MariaDB", "no host port", "`cap-drop ALL + 5`"); d.node("cs", 444, 526, 250, 88, "CrowdSec", "reads the logs, decides", "who is banned")
-d.node("bk", 930, 384, 266, 74, "Nightly backup", "checked before it is kept"); d.node("enc", 930, 494, 266, 74, "Encrypted copy", "the VM cannot read it back")
+d.node("bk", 930, 384, 266, 74, "Nightly backup", "checked before it is kept"); d.node("enc", 930, 494, 266, 92, "Off-site copy", "if you set one up: encrypted,", "the VM cannot read it back")
 d.edge("in", "net.r", "nft.l", ta=.24, tb=.24); d.edge("in2", "nft.r", "wp.l", ":80", ta=.24, tb=.5); d.edge("sql", "wp.r", "db.l", "3306", at=.3); d.edge("up", "wp.b", "sq.t", ":3128", at=.5, dy=5)
 d.edge("out", "sq.l", "nft.r", ":443", tb=.904); d.edge("out2", "nft.l", "net.r", ta=.904, tb=.904); d.edge("log", "wp.r", "cs.r", "logs", dash=True, ta=.85, mid=770, at=.6)
 d.edge("ban", "cs.l", "nft.b", "bans", dash=True, at=.4); d.edge("dump", "db.b", "bk.t"); d.edge("bk2", "bk.b", "enc.t"); d.edge("no", "db.r", "db.r", ta=.5, tb=.5)
-d.e["no"] = ([(1100, 222), (1100, 160)], "", True, .5, 0)
+d.e["no"] = ([(1180, 222), (1180, 160)], "", True, .5, 0)
 d.step("A visitor arrives through your reverse proxy and the firewall", "amber", "net nft wp", "in in2"); d.step("WordPress asks the database, over a network of their own", "green", "wp db", "sql")
 d.step("The database has no way to the internet, whatever the firewall says", "red", "db", "no", True); d.step("WordPress may only leave through Squid, to addresses on its list", "green", "wp sq", "up out out2")
-d.step("CrowdSec reads the logs, and the firewall drops who it bans", "gold", "cs nft", "log ban"); d.step("Each night a checked backup leaves, encrypted with a key the VM does not have", "blue", "db bk enc", "dump bk2")
+d.step("CrowdSec reads the logs; this firewall, or the proxy in front, drops who it bans", "gold", "cs nft", "log ban"); d.step("Each night a backup is made and checked; the off-site copy needs a key the VM does not have", "blue", "db bk enc", "dump bk2")
 
 # 2 ─ one request
 d = new("request", "What a request passes through", "cheapest check first")
@@ -196,14 +99,14 @@ d.e["top"] = ([(183, 244), (183, 262), (606, 262), (606, 567), (586, 567)], "", 
 d.e["mail"] = ([(586, 590), (930, 590), (930, 346), (980, 346)], "", False, .5, 0); d.e["beat"] = ([(586, 590), (930, 590), (930, 546), (980, 546)], "", False, .5, 0); d.e["hv"] = ([(866, 202), (980, 202)], "", True, .5, 0)
 d.step("Is it up? Did somebody become an administrator?", "amber", "site adm ntf", "top"); d.step("Planted files, changed files, malware", "red", "mal ntf", "mal"); d.step("Known flaws, from the plugins down to the kernel and Podman", "gold", "vul host pod ntf", "mid"); d.step("The backup is restored, not assumed", "green", "bk ntf", "bk"); d.step("You hear what is new, once, and a report every Monday", "green", "ntf you", "mail"); d.step("If the VM itself dies, someone outside notices", "blue", "ntf hb", "beat")
 
-# 9 ─ many sites
+# 9 ─ many sites (the same picture is in WASP-Hive)
 d = new("hive", "Many sites on one page", "WASP Hive looks and cannot touch")
-for i in range(3): d.node(f"v{i}", 50, 140 + i * 156, 270, 112, f"Site {i + 1}", "sends what its own checks", "already found", "`every 15 minutes`")
-d.group(520, 120, 420, 490, "THE HIVE", "its own small VM"); d.node("web", 550, 190, 360, 92, "Receives and shows", "a report can only replace", "that one site's report"); d.node("db", 550, 330, 360, 92, "Reports, users, history", "tokens kept as hashes"); d.node("cmp", 550, 470, 360, 92, "Compared with", "what every site should have")
+for i in range(3): d.node(f"v{i}", 50, 140 + i * 156, 270, 112, f"Site {i + 1}", "opens every connection itself", "`report    every 15 minutes`", "`attacks   every 2 minutes`")
+d.group(520, 120, 420, 490, "THE HIVE", "its own small VM"); d.node("web", 550, 190, 360, 92, "Receives, checks, shows", "a token is good for one site's", "own reports, and no other's"); d.node("db", 550, 330, 360, 92, "Reports, attacks, users, library", "tokens kept as hashes, attacks a year"); d.node("cmp", 550, 470, 360, 92, "Compared with", "what every site should have")
 d.node("you", 1010, 190, 220, 92, "Your team", "password and", "two-factor"); d.node("st", 1010, 450, 220, 92, "Silent for 45 min", "shown as stale,", "whatever it last said", tone="gold")
-for i in range(3): d.edge(f"r{i}", f"v{i}.r", "web.l", "" if i != 1 else "reports, one way", tb=.25 + i * .25, mid=480 - i * 26, at=.2 if i == 1 else .5, dy=-8)
+for i in range(3): d.edge(f"r{i}", f"v{i}.r", "web.l", "" if i != 1 else "one way", tb=.25 + i * .25, mid=480 - i * 26, at=.2 if i == 1 else .5, dy=-8)
 d.edge("s", "web.b", "db.t"); d.edge("c", "cmp.t", "db.b"); d.edge("u", "you.l", "web.r"); d.edge("z", "db.r", "st.l", dash=True); d.e["no"] = ([(550, 262), (500, 262), (500, 630), (185, 630), (185, 564)], "no way back", True, .6, 5)
-d.step("Each site sends its own report, over a connection it opens", "amber", "v0 v1 v2 web", "r0 r1 r2"); d.step("The Hive keeps them, and compares each with what it should be", "blue", "web db cmp", "s c"); d.step("Your team sees every site on one page", "green", "you web", "u"); d.step("A site that goes quiet is shown as stale, not as healthy", "gold", "db st", "z"); d.step("It holds no key to any site: break in, and you have only a list", "red", "web", "no", True)
+d.step("Each site sends its own report, over a connection it opens", "amber", "v0 v1 v2 web", "r0 r1 r2"); d.step("New attacks follow every two minutes, and are kept for a year", "red", "v1 web db", "r1 s"); d.step("The Hive compares each site with what it should be", "blue", "db cmp", "c"); d.step("Your team sees every site on one page", "green", "you web", "u"); d.step("A site that goes quiet is shown as stale, not as healthy", "gold", "db st", "z"); d.step("It holds no key to any site: break in, and you still cannot change one", "red", "web", "no", True)
 
 # 10 ─ an ordinary server beside WASP
 d = new("compare", "The same attack, twice", "an ordinary server, and WASP")
@@ -220,31 +123,36 @@ d.both(("Then it tries the other sites on the server", "red", "awp aoth", "a5 a6
 d.both(("An update meets your visitors first", "red", "aup awp", "a4", False), ("An update has to work beside the site first", "green", "bup bwp", "b4", False))
 d.both(("Nobody knows if the backup works until it is needed", "red", "adb abk", "a7", False), ("The backup is restored every week, to be sure", "green", "bdb bbk", "b7", False))
 
-def block(dg, md):
-    rel = "../" * (len(md.relative_to(ROOT).parts) - 1) + f"docs/diagrams/{dg.name}.svg"
-    if md.parent == ROOT / "docs": rel = f"diagrams/{dg.name}.svg"
-    alt = html.escape(dg.title + ". " + " ".join(c[0] + "." for c in dg.st), quote=True)
-    steps = "\n".join(f"{i + 1}. {c[0]}." for i, c in enumerate(dg.st))
-    return f'<!-- diagram:{dg.name} -->\n<img src="{rel}" alt="{alt}" width="100%">\n\n<details><summary>The same in words</summary>\n\n{steps}\n\n</details>\n<!-- /diagram -->'
+# 11 ─ the code lock
+d = new("lock", "The code lock", "off until you switch it on: wasp-code-lock.sh on")
+d.group(36, 112, 340, 500, "RUNNING CODE", "one user, every plugin"); d.group(446, 112, 440, 500, "THE SITE'S FILES", "", "green"); d.group(956, 112, 288, 500, "STILL OPEN TO IT", "", "gold")
+d.node("bad", 60, 180, 292, 92, "A plugin with a hole", "somebody else runs it now", tone="red"); d.node("upd", 60, 490, 292, 92, "Updates you start", "a container of their own;", "no plugin is loaded in it")
+d.node("plg", 470, 170, 392, 84, "Other plugins, themes", "read-only for the running site"); d.node("cor", 470, 290, 392, 84, "WordPress, wp-config.php, .htaccess", "read-only for the running site"); d.node("upl", 470, 410, 392, 92, "Uploads, known cache folders", "writable, or nothing could be uploaded.", "Apache runs no PHP in them")
+d.node("db", 980, 180, 240, 92, "The database", "it can read it,", "and change it"); d.node("scan", 980, 420, 240, 92, "Scans and alerts", "new administrators,", "changed pages and files")
+d.edge("w", "bad.r", "plg.l", at=.5); d.edge("w2", "bad.r", "cor.l", ta=.8, mid=410); d.edge("w3", "bad.b", "upl.l"); d.edge("u", "upd.r", "cor.l", tb=.8, mid=430); d.edge("u2", "upd.r", "plg.l", tb=.8, mid=430)
+d.e["q"] = ([(320, 180), (320, 98), (920, 98), (920, 226), (980, 226)], "", True, .5, 0); d.edge("see", "db.b", "scan.t")
+d.step("One plugin has a hole, and somebody uses it", "red", "bad"); d.step("Unlocked, it could write itself into every other plugin and stay", "red", "bad plg cor", "w w2"); d.step("Locked, the site's own code is read-only for it", "green", "plg cor", "w", True); d.step("Uploads stay writable, and Apache runs no PHP there", "gold", "upl", "w3"); d.step("Your updates still work: they run apart, with no plugin loaded", "green", "upd plg cor", "u u2"); d.step("The database stays open to it. That is what the scans and alerts watch", "gold", "db scan", "q see")
 
-def main():
-    check = "--check" in sys.argv; bad = []; OUT.mkdir(exist_ok=True); names = {x.name: x for x in ALL}
-    def put(p, s):
-        if not p.exists() or p.read_text() != s:
-            bad.append(str(p.relative_to(ROOT)))
-            if not check: p.write_text(s)
-    for x in ALL: put(OUT / f"{x.name}.svg", draw(x))
-    for old in OUT.glob("*.svg"):
-        if old.stem not in names: bad.append(f"{old.name}: no diagram of that name")
-    used = set()
-    for md in sorted([*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]):
-        s = md.read_text()
-        def r(m):
-            if m[1] not in names: sys.exit(f"{md}: no diagram called {m[1]}")
-            used.add(m[1]); return block(names[m[1]], md)
-        t = re.sub(r"<!-- diagram:([a-z]+) -->(?:.*?<!-- /diagram -->)?", r, s, flags=re.S)
-        if t != s: put(md, t)
-    for k in names.keys() - used: bad.append(f"{k}: drawn, and shown nowhere")
-    if check and bad: print("diagrams: out of date, run python3 tools/diagrams.py\n  " + "\n  ".join(bad)); return 1
-    print(f"diagrams: {len(ALL)} " + ("up to date" if check else "written") + ("" if check else (", changed: " + ", ".join(bad) if bad else ", nothing changed"))); return 0
+# 12 ─ a paid plugin, from the vendor to the site (the same picture is in WASP-Hive)
+d = new("library", "A paid plugin's way to a site", "your signature, checked by the site")
+d.group(36, 112, 290, 500, "YOUR COMPUTER"); d.group(366, 112, 290, 500, "THE HIVE", "keeps it, vouches for nothing"); d.group(696, 112, 548, 500, "THE SITE'S VM", "trusts your key, not the Hive")
+d.node("zip", 56, 176, 250, 84, "The vendor's zip", "from your account there"); d.node("sig", 56, 320, 250, 92, "You sign it", "with minisign and a key", "that never leaves here"); d.node("code", 56, 480, 250, 92, "A new code", "from your authenticator,", "for each batch")
+d.node("chk", 386, 176, 250, 92, "Looked at", "one theme or plugin, no path", "that leads outside it"); d.node("lib", 386, 400, 250, 92, "The library", "the zip and its signature,", "for all sites or some")
+d.node("ask", 716, 176, 240, 92, "Somebody asks", "`wasp-library.sh`", "`install NAME`"); d.node("ver", 716, 330, 240, 92, "Signature good?", "against the key you", "gave this VM"); d.node("mal", 716, 484, 240, 92, "Malware rules", "and not older than", "what is here")
+d.node("no", 984, 330, 240, 92, "Refused", "nothing is installed", tone="red"); d.node("in", 984, 484, 240, 92, "Installed", "if the site stops answering,", "the old one goes back", tone="green")
+d.edge("a", "zip.b", "sig.t"); d.edge("b", "sig.r", "chk.l", mid=346); d.edge("c", "code.r", "chk.l", tb=.8, mid=356, dash=True); d.edge("e", "chk.b", "lib.t"); d.edge("f", "ask.l", "lib.r", "asks", mid=676, tb=.35, at=.62, dy=5); d.edge("g", "lib.r", "ver.l", tb=.6, ta=.75, mid=686); d.edge("n", "ver.r", "no.l"); d.edge("h", "ver.b", "mal.t"); d.edge("i", "mal.r", "in.l")
+d.step("You download it from the vendor, and sign it on your own computer", "amber", "zip sig", "a"); d.step("The Hive takes it only with a new code from your authenticator", "blue", "code chk lib", "b c e"); d.step("The site asks for it. The Hive cannot push anything to a site", "amber", "ask lib", "f"); d.step("The site checks your signature itself", "green", "lib ver", "g"); d.step("Changed on the way, or on the Hive: refused", "red", "ver no", "n", True); d.step("Then the malware rules, and only then is it installed", "green", "mal in", "h i")
+
+# 13 ─ a link that changed hands (the same picture is in WASP-Hive)
+d = new("links", "A link that changed hands", "nothing on your site changed")
+d.group(36, 112, 560, 270, "WHAT HAPPENS", "", "red"); d.group(36, 410, 1208, 220, "WHAT WASP ASKS, EVERY DAY", "where does each link lead now?", "green"); d.group(640, 112, 604, 270, "WHAT EVERYBODY SEES")
+d.node("ch", 60, 160, 230, 84, "stmarys.example", "the church down the road"); d.node("lap", 60, 276, 230, 84, "Not renewed", "the name is free again"); d.node("buy", 340, 276, 230, 84, "Bought", "for the links to it", tone="red"); d.node("cas", 340, 160, 230, 84, "Casino, or worse", "at the same address", tone="red")
+d.node("pg", 664, 160, 250, 92, "The school's page", "\"Our community\", with a link", "that says St Mary's Church"); d.node("kid", 970, 160, 250, 92, "A pupil clicks it", "from a page the school", "vouches for"); d.node("scan", 664, 280, 556, 80, "A scan of the site", "finds nothing: the page is as it was, and the name still looks fine", tone="gold")
+d.node("dns", 60, 490, 262, 112, "DNS", "adult or malware? still there?", "with a domain seller?", "`no Hive needed`"); d.node("hv", 356, 490, 262, 112, "Registry and page", "a new owner? on sale?", "gambling words?", "`by the Hive`"); d.node("ml", 652, 490, 262, 112, "An email", "the page, the words,", "and why"); d.node("fix", 948, 490, 272, 112, "Link out, words stay", "`wp-links.sh clean`", "`--links stmarys.example`", tone="green")
+d.edge("a", "pg.l", "ch.r", ta=.3, tb=.3, mid=616); d.e["a"] = ([(664, 188), (616, 188), (616, 148), (175, 148), (175, 160)], "", False, .5, 0)
+d.edge("b", "ch.b", "lap.t"); d.edge("c", "lap.r", "buy.l"); d.edge("e", "buy.t", "cas.b"); d.edge("f", "kid.l", "pg.r"); d.e["g"] = ([(1095, 160), (1095, 100), (606, 100), (606, 202), (570, 202)], "", True, .5, 0)
+d.edge("s", "pg.b", "scan.t", ta=.5, tb=125 / 556, dash=True); d.edge("h", "dns.r", "hv.l"); d.edge("i", "hv.r", "ml.l"); d.edge("j", "ml.r", "fix.l"); 
+d.step("A school's page links to the church down the road", "amber", "pg ch", "a"); d.step("The church lets the name lapse, and somebody buys it for the links", "red", "lap buy", "b c"); d.step("The link still says St Mary's Church. It opens a casino", "red", "kid cas", "f g"); d.step("Nothing on the school's site changed, so a scan of it finds nothing", "gold", "scan", "s", True); d.step("So WASP asks where each link leads now, every day", "green", "dns hv", "h"); d.step("You hear which page and why. The link goes, the words stay", "green", "ml fix", "i j")
+
+def main(): return run(ALL, ["banner-wasp"])
 if __name__ == "__main__": sys.exit(main())

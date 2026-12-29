@@ -20,7 +20,7 @@ never happen, so WASP is built around two questions:
 ## What is inside
 
 <!-- diagram:components -->
-<img src="../../docs/diagrams/components.svg" alt="Components and trust boundaries. A visitor arrives through your reverse proxy and the firewall. WordPress asks the database, over a network of their own. The database has no way to the internet, whatever the firewall says. WordPress may only leave through Squid, to addresses on its list. CrowdSec reads the logs, and the firewall drops who it bans. Each night a checked backup leaves, encrypted with a key the VM does not have." width="100%">
+<img src="../../docs/diagrams/components.svg" alt="Components and trust boundaries. A visitor arrives through your reverse proxy and the firewall. WordPress asks the database, over a network of their own. The database has no way to the internet, whatever the firewall says. WordPress may only leave through Squid, to addresses on its list. CrowdSec reads the logs; this firewall, or the proxy in front, drops who it bans. Each night a backup is made and checked; the off-site copy needs a key the VM does not have." width="100%">
 
 <details><summary>The same in words</summary>
 
@@ -28,8 +28,8 @@ never happen, so WASP is built around two questions:
 2. WordPress asks the database, over a network of their own.
 3. The database has no way to the internet, whatever the firewall says.
 4. WordPress may only leave through Squid, to addresses on its list.
-5. CrowdSec reads the logs, and the firewall drops who it bans.
-6. Each night a checked backup leaves, encrypted with a key the VM does not have.
+5. CrowdSec reads the logs; this firewall, or the proxy in front, drops who it bans.
+6. Each night a backup is made and checked; the off-site copy needs a key the VM does not have.
 
 </details>
 <!-- /diagram -->

@@ -3,7 +3,7 @@
 You do not need to build a fleet manager, and you should not. What you need is
 three separate problems solved by three tools, plus one small piece of glue
 that WASP is uniquely placed to provide. Since 10.12 that glue ships with WASP
-as **[WASP Hive](HIVE.md)**, a read-only console for problem 2 below. This
+as **[WASP Hive](HIVE.md)**, a console for problem 2 below that looks and cannot touch. This
 document says which tool answers which question, where the seams are, and what
 the one warning is.
 

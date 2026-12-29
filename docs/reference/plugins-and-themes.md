@@ -226,6 +226,21 @@ doas wasp-library.sh install NAME --sha256 HASH    # not signed
 doas wasp-library.sh undo NAME
 ```
 
+<!-- diagram:library -->
+<img src="../../docs/diagrams/library.svg" alt="A paid plugin&#x27;s way to a site. You download it from the vendor, and sign it on your own computer. The Hive takes it only with a new code from your authenticator. The site asks for it. The Hive cannot push anything to a site. The site checks your signature itself. Changed on the way, or on the Hive: refused. Then the malware rules, and only then is it installed." width="100%">
+
+<details><summary>The same in words</summary>
+
+1. You download it from the vendor, and sign it on your own computer.
+2. The Hive takes it only with a new code from your authenticator.
+3. The site asks for it. The Hive cannot push anything to a site.
+4. The site checks your signature itself.
+5. Changed on the way, or on the Hive: refused.
+6. Then the malware rules, and only then is it installed.
+
+</details>
+<!-- /diagram -->
+
 A server whose files every site installs is worth breaking into, so the VM does not take the
 Hive's word for anything. It wants your signature, or the SHA-256 that **your own computer**
 shows for the file (`sha256sum theme.zip`; on Windows `certutil -hashfile theme.zip SHA256`).
@@ -250,6 +265,21 @@ WordPress runs every plugin as one user, and that user owns the site's files. On
 with a hole can write into the others, and what it leaves there survives its removal.
 WASP finds such code afterwards. The code lock prevents it. It is **off** until you switch
 it on:
+
+<!-- diagram:lock -->
+<img src="../../docs/diagrams/lock.svg" alt="The code lock. One plugin has a hole, and somebody uses it. Unlocked, it could write itself into every other plugin and stay. Locked, the site&#x27;s own code is read-only for it. Uploads stay writable, and Apache runs no PHP there. Your updates still work: they run apart, with no plugin loaded. The database stays open to it. That is what the scans and alerts watch." width="100%">
+
+<details><summary>The same in words</summary>
+
+1. One plugin has a hole, and somebody uses it.
+2. Unlocked, it could write itself into every other plugin and stay.
+3. Locked, the site's own code is read-only for it.
+4. Uploads stay writable, and Apache runs no PHP there.
+5. Your updates still work: they run apart, with no plugin loaded.
+6. The database stays open to it. That is what the scans and alerts watch.
+
+</details>
+<!-- /diagram -->
 
 ```
 doas wasp-code-lock.sh check      # changes nothing: what would this site miss?

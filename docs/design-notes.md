@@ -243,7 +243,7 @@ command for checking them from a workstation is printed instead.
 One page a second by default, and never the login, admin or API paths: the
 proxy's own crawler detection should not ban this VM for checking its site.
 
-DESTINATIONS (10.34). One school site in four links somewhere it never meant
+DESTINATIONS (10.34). Thousands of school sites link somewhere they never meant
 to: a church, a club or a supplier let its domain lapse, and whoever bought it
 serves gambling or pornography at the old address. Nothing on the site
 changed, so no scan of the site sees it; the spam check judges a link by the

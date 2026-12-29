@@ -18,7 +18,7 @@ GH = "https://github.com/ironveilsystems1/WASP/blob/main/"
 b64 = lambda p: base64.b64encode((R / p).read_bytes()).decode()
 def pic(m):
     d = next(x for x in dg.ALL if x.name == m[1]); svg = base64.b64encode(dg.draw(d, still=True).encode()).decode()
-    return f'\n<figure><img src="data:image/svg+xml;base64,{svg}"><ol>' + "".join(f"<li>{html.escape(c[0])}.</li>" for c in d.st) + "</ol></figure>\n"
+    return f'\n<figure><img src="data:image/svg+xml;base64,{svg}"><ol>' + "".join(f"<li>{html.escape(dg.full(c[0]))}</li>" for c in d.st) + "</ol></figure>\n"
 ch = sorted(M.glob("[0-9]*.md")); body = []; toc = []
 for f in ch:
     s = re.sub(r"<!-- diagram:([a-z]+) -->.*?<!-- /diagram -->", pic, f.read_text(), flags=re.S)

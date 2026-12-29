@@ -3,9 +3,25 @@
 WASP Hive is the read-only fleet console an MSP runs beside its WASP VMs: one
 page with every VM's health, known vulnerabilities, malware findings, file
 integrity, CrowdSec activity, backups, open egress and security controls, and a
-compliance view across five frameworks. It observes and cannot control.
+compliance view across five frameworks, a map of the attacks, and a library of paid themes and
+plugins the VMs can fetch. It observes and cannot control.
 
-**Since 10.51 the Hive itself is a separate project, WASP-Hive**, with its own
+<!-- diagram:hive -->
+<img src="diagrams/hive.svg" alt="Many sites on one page. Each site sends its own report, over a connection it opens. New attacks follow every two minutes, and are kept for a year. The Hive compares each site with what it should be. Your team sees every site on one page. A site that goes quiet is shown as stale, not as healthy. It holds no key to any site: break in, and you still cannot change one." width="100%">
+
+<details><summary>The same in words</summary>
+
+1. Each site sends its own report, over a connection it opens.
+2. New attacks follow every two minutes, and are kept for a year.
+3. The Hive compares each site with what it should be.
+4. Your team sees every site on one page.
+5. A site that goes quiet is shown as stale, not as healthy.
+6. It holds no key to any site: break in, and you still cannot change one.
+
+</details>
+<!-- /diagram -->
+
+**Since 10.51 the Hive itself is a separate project, [WASP Hive](https://github.com/ironveilsystems1/hive)**, with its own
 repository, releases and Proxmox installer (until 10.50 it lived here and was
 a role of this installer). Its guide (installing it, users, Wazuh, the
 compliance map, backing it up) is in that repository. This page covers what a
@@ -15,7 +31,7 @@ it sends.
 ## How it is secured (both ends)
 
 **Push, not pull.** Each WASP VM sends a report every 15 minutes
-(`wasp-hive-report.sh send`, from cron). The Hive never connects to a VM and
+(`wasp-hive-report.sh send`, from cron) and new attacks every two (`live`). The Hive never connects to a VM and
 holds no credential that could. Its database holds status, not keys. If the
 Hive is broken into, the attacker can show wrong numbers; they cannot reach,
 read or change anything on the fleet. A dashboard that held SSH keys or API
@@ -24,8 +40,9 @@ one is worth very little to an attacker, by design.
 
 **One token per VM, one power.** `hive-admin enroll` creates a random token
 for a single VM. It is shown once and stored on the Hive as a SHA-256 hash,
-compared in constant time. The only thing it can do is replace that VM's own
-report. The Hive takes the node name from the token, not from the report body,
+compared in constant time. It can do two things: add that VM's own
+reports and attacks, up to [a limit](https://github.com/ironveilsystems1/hive/blob/main/docs/HIVE.md#what-one-vm-may-store-25), and fetch the library packages that VM may have.
+The Hive takes the node name from the token, not from the report body,
 so a VM cannot write another VM's row. A VM also cannot claim evidence that
 only the Hive holds (see *Wazuh*). On the VM the token sits in a 0600 file and
 is passed to curl in a header file, never on a command line, where `ps` would
@@ -41,7 +58,7 @@ middle. Do not re-enroll until you know which. The pin is of the key, not the
 certificate, so the certificate can be renewed with the same key without
 touching the VMs.
 
-**The dashboard is read-only, and the sign-in is hard.**
+**The sign-in is hard, and there is little to do with it.**
 
 - **Sign-in:** a password (PBKDF2-SHA256, 600,000 iterations) **and** a TOTP
   code from an authenticator app. A code cannot be used twice. Five failures
@@ -58,10 +75,10 @@ touching the VMs.
   untrusted. The page builds its DOM with `textContent`, never `innerHTML`. A
   VM reporting `<img onerror=…>` as its hostname gets exactly that text
   displayed.
-- **No write path:** the web interface can sign in, sign out and read,
-  nothing else. Enrolling, revoking and adding users happen in `hive-admin`
-  on the Hive's console. A login page that can also add users is a login page
-  worth attacking.
+- **Two things can be written from the web:** the library (Hive 2.0) and the users (2.2), by an
+  administrator, with a new authenticator code for every change. No VM takes what is in the
+  library on the Hive's word. Enrolling and revoking a VM happen only in `hive-admin`, on the
+  Hive's console.
 
 **Small.** The server is Python's standard library and nothing else: no pip,
 no npm, no CDN. A console that sees the whole fleet's weak spots should not
@@ -175,6 +192,9 @@ report costs a few file reads and three `podman exec` calls.
 | `integrity` | `wasp-verify-integrity.sh` (installed tooling vs the signed manifest) and the weekly core/plugin checksum verification |
 | `crowdsec` | LAPI reachable, bouncer state, active bans, alerts in 24h, top five scenarios; `appsec`: on or off, listening, failure action, memory, watchdog restarts and requests blocked in 24h |
 | `backups` | newest local dump, last off-VM upload, whether off-VM is configured, last error |
+| `attacks`, `blocks` | what CrowdSec saw and blocked on this VM's own site; also sent every two minutes by `live`. The Hive keeps each attack once |
+| `host` | the daily scan of Alpine, Podman and the running images: every flaw with a fix, and why it is "not affected" where that holds |
+| `seo` | whether search engines may index the site, and pages without a description |
 | `egress.temporary` | what `wasp-egress` has open temporarily, and when it closes |
 | `controls` | MFA, admin IP restriction, login slug, egress proxy, VM egress restriction, profile, release signature, alert mail, heartbeat, vulnerability sources |
 | `links` | 10.34: how many other sites the content links to, how many the VM's own check flagged, and whether Cloudflare's family filter was usable; once a day also `domains`, the list itself (see *Where links lead*) |
@@ -270,10 +290,6 @@ connects out to addresses that come from the VMs, so:
 **Checking without a Hive.** WASP-Hive's `linkcheck.py` runs the same checks on
 any machine with Python 3: `wp-links.sh destinations --export > links.json` on
 the VM, then `python3 linkcheck.py links.json` (or `--domain <name>`).
-
----
-
-
 
 ---
 

@@ -3,26 +3,29 @@
 The third site is where habits stop being enough.
 
 - **One page for all of them.** [WASP Hive](../HIVE.md) is a small separate VM. Each
-  site reports to it every fifteen minutes: version, scans, backups, flaws. It can look
+  site reports to it every fifteen minutes: version, scans, backups, flaws. New attacks follow
+  every two, for the map. It can look
   and cannot touch, so breaking into it gives nobody your sites. Join a VM by pasting
   the line the Hive prints: `doas wasp-hive-report.sh enroll <line>`.
 <!-- diagram:hive -->
-<img src="../../docs/diagrams/hive.svg" alt="Many sites on one page. Each site sends its own report, over a connection it opens. The Hive keeps them, and compares each with what it should be. Your team sees every site on one page. A site that goes quiet is shown as stale, not as healthy. It holds no key to any site: break in, and you have only a list." width="100%">
+<img src="../../docs/diagrams/hive.svg" alt="Many sites on one page. Each site sends its own report, over a connection it opens. New attacks follow every two minutes, and are kept for a year. The Hive compares each site with what it should be. Your team sees every site on one page. A site that goes quiet is shown as stale, not as healthy. It holds no key to any site: break in, and you still cannot change one." width="100%">
 
 <details><summary>The same in words</summary>
 
 1. Each site sends its own report, over a connection it opens.
-2. The Hive keeps them, and compares each with what it should be.
-3. Your team sees every site on one page.
-4. A site that goes quiet is shown as stale, not as healthy.
-5. It holds no key to any site: break in, and you have only a list.
+2. New attacks follow every two minutes, and are kept for a year.
+3. The Hive compares each site with what it should be.
+4. Your team sees every site on one page.
+5. A site that goes quiet is shown as stale, not as healthy.
+6. It holds no key to any site: break in, and you still cannot change one.
 
 </details>
 <!-- /diagram -->
 
 - **One place for what you bought.** Upload a paid theme or a client's own plugin to the Hive
   once, signed with your key, and each site can fetch it: `doas wasp-library.sh install NAME`.
-  The site checks your signature itself, so the Hive still cannot put anything on it.
+  The site checks your signature itself, so the Hive still cannot put anything on it. The
+  Hive's Library page has the signing steps for Windows, Mac and Linux.
 - **One CrowdSec for all of them,** on the proxy. An address that attacks one site is
   banned from every site.
 - **One place that asks "is it up?"** and is not on the same server.

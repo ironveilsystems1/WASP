@@ -4,11 +4,11 @@ WASP is quiet when all is well and emails when it is not. Once a week it writes
 regardless. **If Monday's report does not come, that is the alert.**
 
 <!-- diagram:watching -->
-<img src="../../docs/diagrams/watching.svg" alt="What is watched, and how often. Is it up? Did somebody become an administrator?. Planted files, changed files, malware. Known flaws, from the plugins down to the kernel and Podman. The backup is restored, not assumed. You hear what is new, once, and a report every Monday. If the VM itself dies, someone outside notices." width="100%">
+<img src="../../docs/diagrams/watching.svg" alt="What is watched, and how often. Is it up? Did somebody become an administrator? Planted files, changed files, malware. Known flaws, from the plugins down to the kernel and Podman. The backup is restored, not assumed. You hear what is new, once, and a report every Monday. If the VM itself dies, someone outside notices." width="100%">
 
 <details><summary>The same in words</summary>
 
-1. Is it up? Did somebody become an administrator?.
+1. Is it up? Did somebody become an administrator?
 2. Planted files, changed files, malware.
 3. Known flaws, from the plugins down to the kernel and Podman.
 4. The backup is restored, not assumed.
