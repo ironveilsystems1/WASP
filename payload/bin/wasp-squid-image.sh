@@ -15,11 +15,43 @@
 #   wasp-squid-image.sh build <image@digest>   builds; prints the image's name
 #   wasp-squid-image.sh flaws <image>          HIGH/CRITICAL flaws with a fix,
 #                                              one per line; exit 3 = not scanned
+#   wasp-squid-image.sh builds                 what was built here, and when
+#
+# Two builds of the same pinned image on different days are different images. So
+# each leaves a record (10.83): its own image ID, the base, the time, and every
+# package with its version, in /var/lib/wasp-squid-image/. Newest ten kept.
 # =============================================================================
 set -u
 CACHE="${TRIVY_CACHE_DIR:-/var/cache/trivy}"
 NAME=localhost/squid-patched
+REC="${WASP_SQUID_RECORDS:-/var/lib/wasp-squid-image}"
 _e() { echo "$*" >&2; }
+
+_record() { # image, base. A build without its record is still a good build, and says so.
+  _st="${1##*:}"
+  mkdir -p "$REC" && chmod 755 "$REC" || return 1
+  _id=$(podman image inspect "$1" --format '{{.Id}}' 2>/dev/null) && [ -n "$_id" ] || return 1
+  # Read from the image's files. Nothing in it is started for this.
+  _rm=$(podman image mount "$1" 2>/dev/null) || return 1
+  awk '/^Package: /{p=$2} /^Status: /{i=($0 ~ / installed$/)} /^Version: /{v=$2} /^$/{if(p!="" && i) print p, v; p=""; i=0} END{if(p!="" && i) print p, v}' \
+    "$_rm/var/lib/dpkg/status" 2>/dev/null | sort > "$REC/$_st.packages.new"
+  podman image unmount "$1" >/dev/null 2>&1
+  grep -q '^squid[a-z-]* ' "$REC/$_st.packages.new" || { rm -f "$REC/$_st.packages.new"; return 1; }
+  mv "$REC/$_st.packages.new" "$REC/$_st.packages" || return 1
+  printf 'built=%s\nimage=%s\nid=%s\nbase=%s\npackages=%s\npackages_sha256=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$_id" "$2" \
+    "$(grep -c . "$REC/$_st.packages")" "$(sha256sum "$REC/$_st.packages" | cut -c1-64)" > "$REC/$_st.build" || return 1
+  for _o in $(ls -1 "$REC" | sed -n 's/\.build$//p' | sort -r | tail -n +11); do rm -f "$REC/$_o.build" "$REC/$_o.packages"; done
+}
+
+builds() {
+  ls "$REC"/*.build >/dev/null 2>&1 || { echo "  No patched Squid image was recorded on this VM."; return 0; }
+  _run=$(podman inspect squid --format '{{.Image}}' 2>/dev/null); _run=${_run#sha256:}
+  for _b in $(ls -1 "$REC" | sed -n 's/\.build$//p' | sort -r); do
+    _id=$(sed -n 's/^id=//p' "$REC/$_b.build"); _id=${_id#sha256:}
+    echo "  $(sed -n 's/^built=//p' "$REC/$_b.build")  image $(printf '%.12s' "$_id")  squid $(awk '/^squid[a-z-]* /{print $2; exit}' "$REC/$_b.packages")$([ -n "$_run" ] && [ "$_run" = "$_id" ] && echo '  <- running')"
+  done
+  echo "  Every package of each: ${REC}/"
+}
 
 build() {
   _base="$1"
@@ -43,6 +75,7 @@ EOF
     rm -rf "${_d:?}"; return 1
   fi
   rm -rf "${_d:?}"
+  _record "$_ref" "$_base" || _e "  !  Built, but what is in it could not be recorded in ${REC}"
   printf '%s\n' "$_ref"
 }
 
@@ -71,5 +104,6 @@ flaws() {
 case "${1:-}" in
   build) build "${2:-}" ;;
   flaws) [ -n "${2:-}" ] || { _e "Which image?"; exit 2; }; flaws "$2" ;;
-  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  builds) builds ;;
+  *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

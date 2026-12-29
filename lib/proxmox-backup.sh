@@ -58,6 +58,18 @@ wasp_pve_job_covers() {
   return 1
 }
 
+# wasp_pve_covering <job-lines> <vmid>
+#   The enabled jobs that copy this VM without being asked, one id per line: an
+#   "every VM" job copies a new VM too, whatever was answered in the installer.
+wasp_pve_covering() {
+  local l
+  while IFS= read -r l; do
+    [[ -n "$l" && "$(wasp_pve_job_field "$l" 2)" == 1 ]] || continue
+    wasp_pve_job_covers "$l" "$2" && wasp_pve_job_field "$l" 1
+  done <<< "$1"
+  return 0
+}
+
 # wasp_pve_job_describe <job-line>   one line for a person
 wasp_pve_job_describe() {
   local line="$1" id en sch st all vm ex pool cm what

@@ -233,7 +233,7 @@ The number on the Hive's page proves nothing: whoever changed the file would cha
 
 To sign, once on your computer: `minisign -G -p library.pub -s library.key`, and on each VM
 `doas wasp-library.sh key RW...` with the second line of `library.pub`. Then for each file
-`minisign -Sm theme.zip -s library.key`, and upload both. Use another key than the one your
+`minisign -S -s library.key -m theme.zip`, and upload both. Use another key than the one your
 releases are signed with, and keep it off the servers.
 
 The VM reads the name and version from the zip itself. It refuses a zip that would unpack to

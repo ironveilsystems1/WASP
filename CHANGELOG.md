@@ -6,6 +6,14 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.83 — What a fresh install showed
+
+- **Fixed: the installer said "no Proxmox backup job" about a VM that is backed up.** A job set to "every VM" copies a new VM too, whatever you answer. It says so now, and how to keep a VM out.
+- **Each patched Squid image leaves a record on the VM**: its image ID, the pinned image under it, the time, and every package with its version. Two builds on different days are different images, and until now nothing said which one ran. `wasp-squid-image.sh builds` lists them.
+- **"Not affected" is explained better**: it means not usable as the VM runs now, not never. [How](docs/reference/scanning.md#flaws-marked-not-affected)
+- **[TODO.md](TODO.md)**: a full code audit with Cloudflare's open audit tool is at the top of the open work, with what it costs and [how to help](https://ko-fi.com/ironveilsystems).
+- **Proven on hardware**: a new VM installed from the signed 10.82, asked for a signature.
+
 ## 10.82 — The filter's own flaws
 
 - **Fixed: Squid ran with six HIGH flaws that had a fix.** Squid is the filter every site's outgoing traffic passes through. `update.sh squid` said "already on target" because the pinned image had not changed; Canonical had not rebuilt it for 13 months, while Ubuntu had long fixed the packages in it. WASP now adds Ubuntu's security updates in a layer over the pinned image, on the VM. `update.sh squid` offers that when the running image has a flaw with a fix, and a new VM starts with it.

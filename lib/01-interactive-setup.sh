@@ -2628,7 +2628,7 @@ unset _ASC
 # the first 10.44 install the VM ran with no backup but its own nightly dump
 # until someone remembered the job. Presettable:
 # WASP_PVE_BACKUP_JOB=<job id>|none, WASP_PVE_BACKUP_OFFSITE=yes|no.
-PVE_BACKUP_JOB=""; PVE_BACKUP_STORAGE=""; PVE_BACKUP_OFFSITE="no"; PVE_BACKUP_HOURS="36"; PVE_BACKUP_NOTE=""
+PVE_BACKUP_JOB=""; PVE_BACKUP_COVERED=""; PVE_BACKUP_STORAGE=""; PVE_BACKUP_OFFSITE="no"; PVE_BACKUP_HOURS="36"; PVE_BACKUP_NOTE=""
 echo ""
 echo -e "  ${BLD}Proxmox backup: which backup job should copy this VM?${CL}"
 _PVJ=$(wasp_pve_backup_jobs 2>/dev/null || true)
@@ -2652,7 +2652,16 @@ else
     _c="${_c:-$_def}"
   fi
   case "$_c" in
-    ''|n|N|no|none) msg_warn "No Proxmox backup job: the VM has only its own nightly database dump, on its own disk." ;;
+    ''|n|N|no|none)
+      _cov=$(wasp_pve_covering "$_PVJ" "$VMID" | paste -sd, -)
+      if [[ -n "$_cov" ]]; then
+        msg_warn "Job ${_cov} copies every VM on this host, so it copies this one too."
+        msg_warn "  To keep it out: exclude VM ${VMID} in Datacenter > Backup. If it may be copied, tell the VM later:"
+        msg_warn "  doas wasp-offsite-backup.sh proxmox"
+      else
+        msg_warn "No Proxmox backup job: the VM has only its own nightly database dump, on its own disk."
+      fi
+      PVE_BACKUP_COVERED="${_cov:+job ${_cov}, which copies every VM}"; unset _cov ;;
     *)
       _jid=""
       if [[ "$_c" =~ ^[0-9]+$ ]] && (( _c >= 1 && _c <= _i )); then _jid="${_PVIDS[$_c]}"
@@ -3202,7 +3211,9 @@ printf  "  %-18s WordPress + MariaDB (internal) + CrowdSec\n" "Containers:"
 printf  "  %-18s %s\n"  "Network:"     "${NET_MODE}${VM_STATIC_IP:+ ($VM_STATIC_IP/$VM_PREFIX)}"
 printf  "  %-18s %s\n"  "AppSec (WAF):" "$([[ "$APPSEC_MODE" == light ]] && echo 'light ruleset, on at install' || echo 'off (wasp-appsec.sh on, later)')"
 printf  "  %-18s %s\n"  "WASP Hive:"   "$([[ -n "$HIVE_ENROLL" ]] && echo "joins ${HIVE_ENROLL%% *}" || echo 'not reporting')"
-printf  "  %-18s %s\n"  "Proxmox backup:" "$([[ -n "$PVE_BACKUP_JOB" ]] && echo "job ${PVE_BACKUP_JOB} → ${PVE_BACKUP_STORAGE} (off this host: ${PVE_BACKUP_OFFSITE})" || echo 'NONE — only the VM'"'"'s own nightly dump')"
+_pvs="${PVE_BACKUP_COVERED:-NONE — only the nightly dump on the VM itself}"
+[[ -n "$PVE_BACKUP_JOB" ]] && _pvs="job ${PVE_BACKUP_JOB} → ${PVE_BACKUP_STORAGE} (off this host: ${PVE_BACKUP_OFFSITE})"
+printf  "  %-18s %s\n"  "Proxmox backup:" "$_pvs"; unset _pvs
 printf  "  %-18s %s\n"  "GeoIP:"       "$([[ $GEOIP_ENABLED -eq 1 ]] && echo "${GEOIP_MODE} (${GEOIP_WHITELIST:-$GEOIP_BLOCKLIST})" || echo 'disabled')"
 printf  "  %-18s %s\n"  "Comments:"    "$([[ $SITE_COMMENTS == off ]] && echo 'off (wasp-site.sh comments on)' || echo 'on')"
 printf  "  %-18s %s\n"  "Statistics:"  "$([[ -n "$UMAMI_SCRIPT_URL" ]] && echo "Umami (${UMAMI_SCRIPT_URL})" || echo 'none')"

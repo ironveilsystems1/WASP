@@ -41,7 +41,10 @@ open(os.path.join(d, "text.zip"), "w").write("not a zip")
 P
 minisign -GW -p "$T/pub" -s "$T/key" >/dev/null 2>&1; minisign -GW -p "$T/pub2" -s "$T/key2" >/dev/null 2>&1
 PUB=$(sed -n 2p "$T/pub")
-for f in acme-2.0 acme-2.10 acme-1.9 bad; do minisign -Sm "$T/z/$f.zip" -s "$T/key" -t "$f" >/dev/null 2>&1 </dev/null; done
+# As the Library page says to, with no comment of our own: minisign then writes one
+# with tabs in it, and until 2.6 the Hive refused every such signature.
+for f in acme-2.0 acme-2.10 acme-1.9 bad; do minisign -S -s "$T/key" -m "$T/z/$f.zip" >/dev/null 2>&1 </dev/null; done
+grep -q "$(printf '\t')" "$T/z/acme-2.10.zip.minisig" || echo "  [note] this minisign writes no tab"
 
 # ── The Hive, with one user and two VMs ──────────────────────────────────────
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
@@ -89,7 +92,7 @@ def upload(path, sig=None, nodes=None, tk=None):
 P
 export HIVEPY="$H/hive" U SECRET DB="$T/hive/data/hive.db" Z="$T/z" KEY2="$T/key2"
 python3 - "$T" <<'P' > "$T/up.out" 2>&1
-import sys, os; sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import sys, os, hashlib; sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
 from up import *; import up
 Z = os.environ["Z"]; n = lambda f: os.path.join(Z, f)
 def t(ok, what, got=""): print(("P " if ok else "F ") + what + ("" if ok else "\t" + str(got)))
@@ -99,6 +102,12 @@ s = ticket("000000"); t(s[0] == 403, "a wrong code buys no upload", s[:2])
 s = upload(n("tool.zip"), tk=""); t(s[0] == 403, "being signed in is not enough: an upload needs a fresh code", s)
 tk = ticket()[1]["ticket"]; a = upload(n("tool.zip"), tk=tk); b = upload(n("tool.zip"), tk=tk)
 t(a[0] == 200 and a[1]["slug"] == "tool" and a[1]["version"] == "1.0" and a[1]["signature"] == "none" and b[0] == 403, "a plugin is recognised and kept; the code was good for one upload", (a, b))
+sh = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+many = lambda f: call("/api/v1/library/ticket", json.dumps({"totp": code(), "files": f}).encode())
+tk = many([sh(n("tool.zip")), "a" * 64])[1]["ticket"]; a = upload(n("tool.zip"), tk=tk); b = upload(n("tool.zip"), tk=tk); c = upload(n("acme-2.0.zip"), tk=tk)
+t(a[0] == 200 and b[0] != 200 and c[0] != 200 and "not the file" in c[1]["error"], "one code for several files: each named file once, and no other", (a[:2], b[:2], c[:2]))
+s = call("/api/v1/library/remove", json.dumps({"sha256": sh(n("tool.zip"))}).encode(), {"X-Hive-Ticket": tk}); t(s[0] == 403, "...and it removes nothing", s[:2])
+s = [many(x)[0] for x in ([], ["x"], ["a" * 64] * 21, "a" * 64)]; t(s == [400] * 4, "...a wrong list of files is refused", s)
 c = code(); ticket(c); s = call("/api/v1/library/ticket", json.dumps({"totp": c}).encode()); t(s[0] == 403, "the same code twice is refused", s[:2])
 s = upload(n("acme-2.10.zip"), n("acme-2.10.zip.minisig")); t(s[0] == 200 and s[1]["signature"] == "good" and s[1]["kind"] == "theme", "a signed theme: the signature is checked", s)
 s = upload(n("acme-2.0.zip"), n("acme-2.10.zip.minisig")); t(s[0] == 400 and "signature" in s[1]["error"], "another file's signature is refused", s)

@@ -16,9 +16,9 @@ for c in test/check-*.py; do python3 "$c" || _bad "$c"; done
 echo ""
 echo "── syntax sweeps ─────────────────────────────────────────"
 mapfile -t files < <(find . -type f -exec sh -c 'head -1 "$1" 2>/dev/null | grep -qE "^#!.*sh" && echo "$1"' _ {} \;)
-f=0; for x in "${files[@]}"; do bash -n "$x" 2>/dev/null || { echo "  bash -n FAIL: $x"; f=1; rc=1; }; done
+f=0; for x in "${files[@]}"; do bash -n "$x" 2>/dev/null || { echo "  bash -n FAIL: $x"; f=1; _bad "syntax (bash -n): $x"; }; done
 [ $f = 0 ] && echo "  bash -n: all ${#files[@]} files OK"
-f=0; for x in "${files[@]}"; do case "$x" in ./payload/*) sh -n "$x" 2>/dev/null || { echo "  sh -n FAIL: $x"; f=1; rc=1; };; esac; done
+f=0; for x in "${files[@]}"; do case "$x" in ./payload/*) sh -n "$x" 2>/dev/null || { echo "  sh -n FAIL: $x"; f=1; _bad "syntax (sh -n): $x"; };; esac; done
 [ $f = 0 ] && echo "  sh -n (payload/, POSIX): all OK"
 
 # PHP mu-plugin checks, only when php is available. A syntax error in an
@@ -33,7 +33,7 @@ if command -v php >/dev/null 2>&1; then
     sed -e 's/WPVM_SLUG_PLACEHOLDER/testslug/' \
         -e 's/WPVM_MFA_ENFORCE_PLACEHOLDER/1/' \
         -e 's/WPVM_MFA_GRACE_PLACEHOLDER/7/' "$m" > /tmp/.mulint.$$ 2>/dev/null
-    php -l /tmp/.mulint.$$ >/dev/null 2>&1 || { echo "  php -l FAIL: $m"; pf=1; rc=1; }
+    php -l /tmp/.mulint.$$ >/dev/null 2>&1 || { echo "  php -l FAIL: $m"; pf=1; _bad "syntax (php -l): $m"; }
   done
   rm -f /tmp/.mulint.$$
   [ $pf = 0 ] && echo "  php -l: all mu-plugins OK"

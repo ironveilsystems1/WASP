@@ -58,6 +58,13 @@ d=$(wasp_pve_job_describe "$l")
 [ "$d" = "backup-nightly  21:00 to pbs01  (VMs 101,102)  — client sites" ] && _p "described for a person: $d" || _f "describe" "$d"
 d=$(wasp_pve_job_describe "$(wasp_pve_job_line backup-all)")
 case "$d" in *"every VM except 999"*) _p "every VM, with its exclusions" ;; *) _f "describe all" "$d" ;; esac
+
+# 10.83: an "every VM" job copies a new VM whatever was answered: said, not "no backup".
+c=$(wasp_pve_covering "$jobs" 955); [ "$c" = backup-all ] && _p "a new VM is covered by the every-VM job alone" || _f "covering 955" "$c"
+c=$(wasp_pve_covering "$jobs" 999); [ -z "$c" ] && _p "...not one that job excludes" || _f "covering 999" "$c"
+c=$(wasp_pve_covering "$(printf '%s\n' "$jobs" | awk -F'\t' -v OFS='\t' '$1=="backup-all"{$2=0} 1')" 955); [ -z "$c" ] && _p "...nor by a job that is switched off" || _f "covering off" "$c"
+o=$(msg_warn() { echo "$*"; }; VMID=955; _PVJ="$jobs"; _c=n; eval "$(sed -n "/^ *''|n|N|no|none)\$/,/unset _cov ;;/p" "$REPO/lib/01-interactive-setup.sh" | sed '1s/.*//;$s/ ;;$//')"; echo "[$PVE_BACKUP_COVERED]")
+case "$o" in *"Job backup-all copies every VM"*"exclude VM 955"*"[job backup-all, which copies every VM]") _p "answering n to that says so, in the summary too" ;; *) _f "answer n" "$o" ;; esac
 d=$(wasp_pve_job_describe "$(wasp_pve_job_line backup-off)")
 case "$d" in *DISABLED*) _p "a disabled job says so" ;; *) _f "describe off" "$d" ;; esac
 [ "$(wasp_pve_job_field "$(wasp_pve_job_line backup-pool)" 2)" = 1 ] && _p "no 'enabled' field means enabled, as Proxmox does" || _f "enabled default" ""
@@ -110,6 +117,8 @@ printf '%s' "$o" | grep -q '^JOB=backup-all ST=local OFF=no H=192$' && _p "a wee
 o=$(_q 'backup-off\nn\n')
 printf '%s' "$o" | grep -q '^JOB=backup-off ' && printf '%s' "$o" | grep -q 'DISABLED' && _p "chosen by id; a disabled job is warned about" || _f "q id" "$o"
 o=$(_q 'n\n')
+printf '%s' "$o" | grep -q '^JOB= ' && printf '%s' "$o" | grep -q 'backup-all copies every VM' && _p "n, beside an every-VM job: said that it is copied all the same" || _f "q n, every VM" "$o"
+cp "$T/jobs.json" "$T/keep"; printf '%s' '[{"id":"backup-nightly","enabled":1,"schedule":"21:00","storage":"pbs01","vmid":"101"}]' > "$T/jobs.json"; o=$(_q 'n\n'); cp "$T/keep" "$T/jobs.json"
 printf '%s' "$o" | grep -q '^JOB= ' && printf '%s' "$o" | grep -q 'only its own nightly database dump' && _p "n: no job, and what that leaves, said" || _f "q n" "$o"
 o=$(_q '9\n')
 printf '%s' "$o" | grep -q '^JOB= ' && printf '%s' "$o" | grep -q 'is not one of the jobs' && _p "a number that is not listed: no job, said" || _f "q 9" "$o"

@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.82 (2026-12-28).*
+*As of 10.83 (2026-12-28).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -22,8 +22,11 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 
 | Capability | Evidence |
 |---|---|
+| A new VM from the published, signed 10.82 | 2026-12-28, a test VM on Proxmox 9.3, a signature demanded: 188 s on the host, then 3 and a half minutes for the first start. The Squid image was built there with Ubuntu's fixes, 0 flaws with a fix left. After a restart all four containers came up unaided and the site answered |
+| A signed plugin from the Hive's library, on real machines | 2026-12-28, a new Hive and a new WASP VM: signed with minisign as the page says, uploaded with an authenticator code, installed, the site up. Refused with no key on the VM, and with another key. It found that the Hive (before 2.6) refused every signature with minisign's own comment |
+| The six production sites on 10.82 with the patched Squid | 2026-12-28, one at a time: files match the release, the egress test passed on each, and the front pages were the same size before and after |
 | Flaws nobody can use are marked, with the reason (10.82) | 2026-12-28, a test VM: 54 different flaws in the running images, 31 marked (30 in MariaDB's `gosu`, 1 found only in CrowdSec's start-up tools and add-ons); the other 23, 20 of them in CrowdSec itself or its system, still count |
-| Ubuntu's fixes added to the Squid image (10.82) | 2026-12-28, a test VM: 6 flaws with a fix before, 0 after (Squid 6.13 to 6.14); the egress test 11 of 11 with the new image; a second run found nothing to do. Not yet: a new VM built with it by the installer |
+| Ubuntu's fixes added to the Squid image (10.82) | 2026-12-28, a test VM: 6 flaws with a fix before, 0 after (Squid 6.13 to 6.14); the egress test 11 of 11 with the new image; a second run found nothing to do. The installer builds it on a new VM too (see above) |
 | The egress test tells a refusal from an error (10.81) | 2026-12-28, a test VM: 11 of 11 refused, none "not tested" |
 | A backup in Proxmox Backup Server comes back as a second machine | 2026-12-28, a test VM on 10.81: 20 GB backed up in 70 s and restored as another VM, its network unplugged, in 85 s. Half a minute after starting: all four containers up, the site answering 200, `wp db check` clean, the code still locked |
 | Signed releases: the signature is checked before any file is read, then every file against the signed manifest | In production since August 2026. A correct release verifies; a release with a file altered after signing is refused, naming the file. The 10.20 fleet upgrade (2026-11-15) verified on three VMs against each VM's pinned key |
@@ -113,6 +116,7 @@ ticked once.
 
 | Item | Why it matters | State |
 |---|---|---|
+| 📌 **Full code audit with [Cloudflare's security-audit-skill](https://github.com/cloudflare/security-audit-skill)** · [help pay for it on Ko-fi](https://ko-fi.com/ironveilsystems) | Many reviewers read the whole code, and a second one checks each finding. One question from its checklist already found that a single VM could fill the Hive's disk (fixed in Hive 2.5) | Not run yet. Order: the Hive, WASP, then the Wazuh installer. Cloudflare's figure for a medium project is $17 to $51 of AI use a run, and it advises two runs for code that matters. In a throwaway VM, with the code read-only. Its findings are leads, each proven here before a fix. Not a replacement for an audit by an outside person |
 | Sites from Wix and Squarespace | Neither has a whole-site export, so these are the hardest to move in | Planned: a tool that reads the published site and makes pages, posts, images and redirects as drafts, with a report of what it could not take. The design is rebuilt by a person. First only the report, on one real site |
 | Security Onion beside Wazuh | It watches the network, which WASP and Wazuh do not. WASP's events are already plain JSON ([docs/SIEM.md](docs/SIEM.md)) that any SIEM reads | Planned, nothing built. First a proof by hand on Security Onion 3.x: one VM's events over TCP with TLS into a Custom TCP Logs integration, then the Hive as the one sender, then a network sensor behind the reverse proxy. Its API for reading alerts back needs a Pro licence |
 | Google Workspace through the Gmail API | SMTP with an app password works, but Google's servers change addresses and drift out of the firewall pin (the relay takes the mail meanwhile) | Considered: a service account with domain-wide delegation, over HTTPS like Microsoft 365 |
