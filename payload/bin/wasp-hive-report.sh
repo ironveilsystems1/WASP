@@ -63,13 +63,14 @@ _note(){ printf '     %s\n' "$1"; }
 
 # Parsed, never sourced: three keys, assigned by case.
 _load_conf() {
-  HIVE_URL=""; HIVE_NODE=""; HIVE_PIN=""
+  HIVE_URL=""; HIVE_NODE=""; HIVE_PIN=""; HIVE_CENTRAL=0
   [ -r "$CONF" ] || return 1
   while IFS= read -r _l || [ -n "$_l" ]; do
     case "$_l" in
       url=*)  HIVE_URL=${_l#url=} ;;
       node=*) HIVE_NODE=${_l#node=} ;;
       pin=*)  HIVE_PIN=${_l#pin=} ;;
+      central=1) HIVE_CENTRAL=1 ;;
     esac
   done < "$CONF"
   [ -n "$HIVE_URL" ] && [ -n "$HIVE_NODE" ] && [ -n "$HIVE_PIN" ]
@@ -79,18 +80,28 @@ _epoch_of() { [ -e "$1" ] && stat -c %Y "$1" 2>/dev/null || echo 0; }
 _num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
 
 # ── Attacks and blocks (10.80) ───────────────────────────────────────────────
-# From the CrowdSec this VM reports to. With a central one (crowdsec-topology:
-# upstream) that is every site's: the Hive keeps each alert once, whoever sends
-# it. Community blocklists are not attacks on you. The Hive cleans the text.
+# From the CrowdSec this VM reports to. A central one (crowdsec-topology:
+# upstream) answers with every site's. Since 10.81 a VM sends only those on its own
+# site: one client's VM has no business passing on another client's visitors.
+# One VM of yours, not a client's, can be told to send them all, for what no site
+# reports itself (wasp-hive-report.sh central on).
+# Community blocklists are not attacks on you. The Hive cleans the text.
 _ATTACKS='[ .[]? | select((.source.scope // "") | ascii_downcase | . == "ip" or . == "range")
   | { at: ((.created_at // "") | sub("\\.[0-9]+"; "") | sub("[+]00:00$"; "Z") | try fromdateiso8601 catch 0),
       ip: (.source.value // .source.ip // ""), cn: (.source.cn // ""), lat: (.source.latitude // 0), lon: (.source.longitude // 0),
       net: (.source.as_name // ""), what: (.scenario // ""), hits: (.events_count // 0),
       site: ([ .events[]?.meta[]? | select(.key == "target_fqdn") | .value ] | first // ""),
-      blocked: ([ .decisions[]? | select(.origin != "CAPI" and .origin != "lists") ] | length > 0) } ] | .[:1000]'
+      blocked: ([ .decisions[]? | select(.origin != "CAPI" and .origin != "lists") ] | length > 0) } ]
+  | if $d == "" then . else map(select(.site | ascii_downcase | sub("^www\\."; "") | . == $d or endswith("." + $d))) end'
 _BLOCKS='[ .[]? | .source as $s | .decisions[]? | select(.origin != "CAPI" and .origin != "lists")
   | { ip: (.value // ""), kind: (.type // ""), why: (.scenario // ""), origin: (.origin // ""), left: (.duration // ""),
       cn: ($s.cn // ""), net: ($s.as_name // "") } ] | .[:1500]'
+# Nothing to filter by: "" = all. Otherwise this site's domain.
+_scope() {
+  { grep -q '^enforcement=upstream' "$ETC/crowdsec-topology" 2>/dev/null && [ "${HIVE_CENTRAL:-0}" != 1 ]; } || return 0
+  _sd=$(printf '%s' "${WP_DOMAIN:-$(sed -n 's/^WP_DOMAIN=//p' "$ETC/vars.sh" 2>/dev/null | head -1 | tr -d "\"'")}" | tr 'A-Z' 'a-z'); _sd=${_sd#www.}
+  printf '%s' "${_sd:-this-vm-has-no-domain}"
+}
 _alerts()    { podman exec crowdsec cscli alerts list --since "$1" --limit 0 -o json 2>/dev/null; }
 _decisions() { podman exec crowdsec cscli decisions list --limit 0 -o json 2>/dev/null; }
 # The flaws wasp-host-scan.sh found in Alpine and in the running images, from
@@ -182,8 +193,12 @@ collect() {
   _csdec=$(printf '%s' "$_csblk" | jq length 2>/dev/null)
   # 10.80: all of them (cscli stops at 50 unless told), and with a central
   # CrowdSec only those on this site: the rest are other sites' alerts.
-  _csal=$(_alerts 24h)
-  _csatt=$(printf '%s' "$_csal" | jq -c "$_ATTACKS" 2>/dev/null); _csatt=${_csatt:-[]}
+  # An answer that did not come, or was cut, is said to be that: no attacks and
+  # "could not ask" look the same otherwise (10.81).
+  _csst=ok; _csal=$(_alerts 24h) || _csst=failed
+  _csatt=$(printf '%s' "$_csal" | jq -c --arg d "$(_scope)" "$_ATTACKS" 2>/dev/null) || _csst=failed
+  _csatt=${_csatt:-[]}
+  [ "$(printf '%s' "$_csatt" | jq length)" -le 1000 ] || { _csst=cut; _csatt=$(printf '%s' "$_csatt" | jq -c 'sort_by(-.at) | .[:1000]'); }
   _csdom=$(printf '%s' "${WP_DOMAIN:-}" | tr 'A-Z' 'a-z'); _csdom=${_csdom#www.}
   [ "$_csmode" = upstream ] && _csal=$(printf '%s' "$_csal" | jq -c --arg d "$_csdom" '[ .[]? | select([ .events[]?.meta[]? | select(.key == "target_fqdn") | .value | ascii_downcase | sub("^www\\."; "") ] | index($d) != null) ]' 2>/dev/null)
   _csaln=$(printf '%s' "$_csal" | jq 'if type=="array" then length else 0 end' 2>/dev/null)
@@ -279,7 +294,7 @@ collect() {
     --argjson mat "$_mat" --argjson mfind "${_mfind:-[]}" \
     --arg ir "$_ir" --argjson imod "$(_num "${_imod:-0}")" \
     --argjson pvat "$_pvat" --arg pvres "$_pvres" --argjson pvmod "$_pvmod" \
-    --arg csmode "$_csmode" --argjson csup "$_csup" --argjson csdec "$(_num "$_csdec")" \
+    --arg csst "$_csst" --arg csmode "$_csmode" --argjson csup "$_csup" --argjson csdec "$(_num "$_csdec")" \
     --argjson csaln "$(_num "$_csaln")" --argjson cstop "${_cstop:-[]}" --arg csb "$_csb" \
     --argjson ase "$_ase" --argjson asl "$_asl" --arg asf "$_asf" --argjson asm "$_asm" \
     --argjson asr "$(_num "$_asr")" --argjson asb "$(_num "$_asb")" \
@@ -308,7 +323,7 @@ collect() {
       attacks:  $fatt[0], blocks: $fblk[0],
       integrity:{tooling: $ir, tooling_modified: $imod,
                  checksums_at: $pvat, checksums: $pvres, checksums_modified: $pvmod},
-      crowdsec: {mode: $csmode, lapi_ok: $csup, decisions: $csdec, alerts_24h: $csaln,
+      crowdsec: {attacks_state: $csst, mode: $csmode, lapi_ok: $csup, decisions: $csdec, alerts_24h: $csaln,
                  top_scenarios: $cstop, bouncer: $csb,
                  appsec: {enabled: $ase, listening: $asl, failure_action: $asf, mem_mb: $asm,
                           watchdog_restarts_24h: $asr, blocked_24h: $asb}},
@@ -340,7 +355,7 @@ push() { # [live]
     # Overlapping on purpose: a missed run loses nothing, and the Hive keeps
     # each alert once.
     _path=live; _body="$STATE/live.json"
-    { _alerts 15m | jq -c "$_ATTACKS" 2>/dev/null || echo '[]'; } > "$STATE/live.a"
+    { _alerts 15m | jq -c --arg d "$(_scope)" "$_ATTACKS | .[:1000]" 2>/dev/null || echo '[]'; } > "$STATE/live.a"
     { _decisions | jq -c "$_BLOCKS" 2>/dev/null || echo null; } > "$STATE/live.b"
     jq -n --slurpfile a "$STATE/live.a" --slurpfile b "$STATE/live.b" '{attacks: ($a[0] // [])} + (if $b[0] == null then {} else {blocks: $b[0]} end)' > "$_body" || return 1
   else
@@ -455,6 +470,17 @@ case "${1:-status}" in
       echo "  Not enrolled. On the Hive:  hive-admin enroll <node-name>"
       echo "  then paste the line it prints here."
     fi ;;
+  central)
+    _load_conf || { echo "Not enrolled. Run: wasp-hive-report.sh enroll …" >&2; exit 1; }
+    case "${2:-}" in
+      on|off)
+        sed '/^central=/d' "$CONF" > "$CONF.new" || exit 1
+        [ "$2" = off ] || echo central=1 >> "$CONF.new"
+        chmod 644 "$CONF.new" && mv "$CONF.new" "$CONF" || exit 1
+        if [ "$2" = on ]; then _ok "This VM sends the attacks on every site its CrowdSec knows of."; _note "For a VM of your own. Not for a client's."
+        else _ok "This VM sends the attacks on its own site only."; fi ;;
+      *) [ "$HIVE_CENTRAL" = 1 ] && echo "on: every site's attacks" || echo "off: this site's attacks only" ;;
+    esac ;;
   leave)
     rm -f "$CONF" "$TOKEN_FILE" "$STATE/last-ok"
     _ok "This VM no longer reports. Revoke it on the Hive too: hive-admin revoke <node>" ;;

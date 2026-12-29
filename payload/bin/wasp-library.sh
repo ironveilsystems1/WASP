@@ -42,7 +42,18 @@ _die()  { echo "  ✗ $1" >&2; [ -z "${2:-}" ] || echo "    $2" >&2; exit 1; }
 _ev()   { [ -x "$BIN/wasp-event.sh" ] && WASP_EVENT_SOURCE=wasp-library "$BIN/wasp-event.sh" "$@" >/dev/null 2>&1; return 0; }
 _plain() { LC_ALL=C tr -cd ' -~\n'; }
 
-T=""; trap '[ -z "$T" ] || rm -rf "${T:?}"' EXIT; trap 'exit 130' INT TERM HUP
+# An exchange that is under way (10.81): "live folder<TAB>the one to put back". Stopped
+# halfway, by an error or by Ctrl-C, the old one goes back before the work folder
+# is cleared -- it used to be cleared with the only good copy in it.
+T=""; SWAP=""
+_unswap() {
+  [ -n "$SWAP" ] || return 0
+  _sl=${SWAP%%"$TAB"*}; _so=${SWAP#*"$TAB"}
+  if [ -d "$_so" ]; then rm -rf "${_sl:?}"; mv "$_so" "$_sl" || { T=""; echo "  ✗ The version that was live is in $_so" >&2; }; fi
+  SWAP=""
+}
+TAB="$(printf '\t')"
+trap '_unswap; [ -z "$T" ] || rm -rf "${T:?}"' EXIT; trap 'exit 130' INT TERM HUP
 
 _conf() {
   HIVE_URL=$(sed -n 's/^url=//p' "$CONF" 2>/dev/null | head -1)
@@ -94,11 +105,27 @@ _here_ver() { # kind slug
   _hf=$(_main_of "$C/plugins/$2") && _ver_of "$_hf"
   return 0
 }
-# Numbers only: 1.9 is older than 1.10; nothing is said about 2.0-beta and 2.0.
+# 1.9 is older than 1.10, and 2.0-beta is older than 2.0 (10.81): as PHP's
+# version_compare orders them, dev < alpha < beta < RC < the release < -p1.
 _older() { # a older than b?
   [ "$1" != "$2" ] || return 1
-  printf '%s\n%s\n' "$1" "$2" | tr -c '0-9.\n' '.' | awk 'NR == 1 { split($0, a, "."); next } { split($0, b, ".")
-    for (i = 1; i <= 8; i++) { if (a[i] + 0 < b[i] + 0) exit 0; if (a[i] + 0 > b[i] + 0) exit 1 } exit 1 }'
+  printf '%s\n%s\n' "$1" "$2" | tr 'A-Z' 'a-z' | sed 's/^v//; s/[^a-z0-9]/./g; s/\([0-9]\)\([a-z]\)/\1.\2/g; s/\([a-z]\)\([0-9]\)/\1.\2/g; s/\.\.*/./g; s/\.$//' | awk '
+    function rank(x) { if (x == "") return 0; if (x ~ /^[0-9]/) return 1; if (x ~ /^(rc|c)$/) return -1; if (x ~ /^(b|beta)$/) return -2
+      if (x ~ /^(a|alpha)$/) return -3; if (x ~ /^(p|pl|patch)$/) return 2; return -4 }
+    NR == 1 { n = split($0, a, "."); next } { m = split($0, b, ".")
+      for (i = 1; i <= (n > m ? n : m); i++) {
+        x = (i <= n) ? a[i] : ""; y = (i <= m) ? b[i] : ""
+        # 2.0 and 2.0.0 are the same version.
+        if ((x == "" && y ~ /^0+$/) || (y == "" && x ~ /^0+$/)) continue
+        if (rank(x) != rank(y)) exit !(rank(x) < rank(y))
+        if (rank(x) == 1 && x + 0 != y + 0) exit !(x + 0 < y + 0)
+      } exit 1 }'
+}
+# The newest version this VM ever took of each package. A theme that is removed,
+# and then "installed" again as an old signed version, is the same trick (10.81).
+_seen()     { awk -F '\t' -v k="$1/$2" '$1 == k { v = $2 } END { print v }' "$KEEP/versions" 2>/dev/null; }
+_remember() { # kind slug version
+  { grep -v "^$1/$2$TAB" "$KEEP/versions" 2>/dev/null; printf '%s\t%s\n' "$1/$2" "$3"; } > "$KEEP/versions.new" && mv "$KEEP/versions.new" "$KEEP/versions"
 }
 _key() { grep -xE 'RW[A-Za-z0-9+/=]{54}' "$KEYF" 2>/dev/null | head -1; }
 
@@ -167,6 +194,14 @@ do_install() { # 1 = check without installing
   unzip -l "$_z" > "$T/names" 2>/dev/null || _die "It is not a zip that can be read."
   awk '$1 ~ /^[0-9]+$/ && NF >= 4 { sub(/^ *[0-9]+ +[^ ]+ +[^ ]+ +/, ""); print }' "$T/names" | grep -v '^__MACOSX/' > "$T/paths"
   grep -qE '(^|/)\.\.(/|$)|^/|\\' "$T/paths" && _die "A path in it leads outside its own folder. Nothing was installed."
+  [ -z "$(tr 'A-Z' 'a-z' < "$T/paths" | sort | uniq -d | head -1)" ] || _die "It holds the same file twice. Nothing was installed." "Which of the two is used depends on the program that opens it."
+  # Before anything is unpacked (10.81): a small zip can hold a very large file.
+  _zmb=$(( $(stat -c %s "$_z") / 1048576 + 1 )); _znum=$(wc -l < "$T/paths")
+  _umb=$(awk '$1 ~ /^[0-9]+$/ && NF >= 4 { n += $1 } END { printf "%d", n / 1048576 + 1 }' "$T/names")
+  { [ "$_umb" -le "${WASP_LIBRARY_MAX_MB:-1024}" ] && [ "$_znum" -le 60000 ] && [ "$_umb" -le $((_zmb * 60 + 20)) ]; } \
+    || _die "It would unpack to ${_umb} MB in ${_znum} files, from ${_zmb} MB. Nothing was unpacked."
+  _free=$(df -Pm "$KEEP" | awk 'NR == 2 { print $4 }')
+  [ "${_free:-0}" -ge $((_umb * 3 + 300)) ] || _die "Not enough disk space: ${_free} MB free, $((_umb * 3 + 300)) MB wanted."
   _tops=$(cut -d/ -f1 "$T/paths" | sort -u)
   [ "$_tops" = "$_name" ] || _die "The zip holds '$(printf '%s' "$_tops" | tr '\n' ' ' | _plain | cut -c1-60)', not ${_name}. Nothing was installed."
   mkdir "$T/x"; unzip -q -o "$_z" -d "$T/x" >/dev/null 2>&1 || _die "It does not unpack."
@@ -178,6 +213,10 @@ do_install() { # 1 = check without installing
   _dir="$C/${_kind}s/$_name"; _old=""; [ -d "$_dir" ] && _old=$(_here_ver "$_kind" "$_name")
   if [ -n "$_old" ] && [ -n "$_new" ] && _older "$_new" "$_old"; then
     _die "The Hive's ${_name} is ${_new}, older than ${_old} here. Nothing was installed." "An older version can bring back a hole that was closed. If you want it all the same: wp-plugins.sh install-file"
+  fi
+  _top=$(_seen "$_kind" "$_name")
+  if [ -n "$_top" ] && [ -n "$_new" ] && _older "$_new" "$_top"; then
+    _die "The Hive's ${_name} is ${_new}, and this VM has had ${_top}. Nothing was installed." "If you want the older one all the same: wp-plugins.sh install-file"
   fi
   _ok "A ${_kind}: ${_name} ${_new:-(it gives no version)}${_old:+   (here now: ${_old})}"
 
@@ -202,23 +241,46 @@ do_install() { # 1 = check without installing
   chmod 755 "$KEEP" "$T" "$T/dl"; chmod 644 "$_z"          # wp-cli's container reads it as another user
   "$BIN/wp-plugins.sh" install-file "$_z" --sha256 "$_got" $_act > "$T/out" 2>&1; _irc=$?
   chmod 700 "$KEEP"
-  if [ "$_irc" != 0 ] || [ ! -d "$_dir" ]; then sed 's/^/    /' "$T/out" | tail -12 >&2; _die "It was not installed."; fi
   grep -E '✗|⚠|Activated' "$T/out" | sed 's/^ */    /'
-  _ev library.installed info "Installed from the WASP Hive's library" name="$_name" kind="$_kind" version="$_new" was="${_old:-none}" sha256="$_got"
-  if ! "$BIN/wp-health-check.sh" wordpress 80 >/dev/null 2>&1; then
-    echo "  ✗ The site does not answer as it should since." >&2
-    [ -n "$_old" ] && { _back "$_kind" "$_name"; exit 1; }
-    _die "It was not there before, so there is nothing to put back." "Switch it off: doas wp-plugins.sh deactivate ${_name}"
+  # What failed must not stay (10.81): neither half a plugin after a full disk,
+  # nor one that takes the site down.
+  _why=""
+  if [ "$_irc" != 0 ] || [ ! -d "$_dir" ]; then _why="It was not installed as it should be"; sed 's/^/    /' "$T/out" | tail -12 >&2
+  elif [ "$(_here_ver "$_kind" "$_name")" != "$_new" ]; then _why="What is there now is not ${_new:-the version from the zip}"
+  elif [ -n "$_act" ] && ! grep -q 'Activated and verified active' "$T/out"; then _why="It did not become active"
+  elif ! "$BIN/wp-health-check.sh" wordpress 80 >/dev/null 2>&1; then _why="The site does not answer as it should since"; fi
+  if [ -n "$_why" ]; then
+    echo "  ✗ ${_why}." >&2
+    _ev library.failed high "A package from the Hive was taken out again: ${_why}" name="$_name" kind="$_kind" version="$_new" sha256="$_got"
+    if [ -n "$_old" ]; then _back "$_kind" "$_name"
+    elif [ -d "$_dir" ]; then
+      [ "$_kind" = plugin ] && "$BIN/wp-plugins.sh" deactivate "$_name" >/dev/null 2>&1
+      rm -rf "${KEEP:?}/failed-${_name:?}"
+      mv "$_dir" "$KEEP/failed-$_name" || _die "It could not be taken out: $_dir"
+      _ok "Taken out of the site. It was not there before. To look at it: $KEEP/failed-$_name"
+    fi
+    "$BIN/wp-health-check.sh" wordpress 80 >/dev/null 2>&1 && _note "The site answers." || echo "  ✗ The site still does not answer: doas validate-wordpress.sh" >&2
+    exit 1
   fi
+  _remember "$_kind" "$_name" "$_new"
+  _ev library.installed info "Installed from the WASP Hive's library" name="$_name" kind="$_kind" version="$_new" was="${_old:-none}" sha256="$_got"
   _ok "${_name} ${_new} is installed, and the site answers"
+  [ -z "$_old" ] || _note "This keeps the files of the version before, not the database: an update can change that too."
 }
 
 _back() { # kind slug
   _d="$C/${1}s"; _t="$KEEP/${1}s-${2}.tar.gz"
   [ -n "$T" ] || T=$(mktemp -d "$KEEP/.work.XXXXXX") || exit 1
-  { mkdir "$T/back" && tar -xzf "$_t" -C "$T/back" && [ -d "$T/back/$2" ]; } || _die "The kept copy cannot be read: $_t"
-  # Unpacked first, then exchanged: a full disk must not leave half a theme.
-  mv "$_d/$2" "$T/replaced" && cp -a "$T/back/$2" "$_d/$2" || { [ -d "$T/replaced" ] && [ ! -d "$_d/$2" ] && mv "$T/replaced" "$_d/$2"; _die "Could not put it back; the kept copy is $_t"; }
+  # Unpacked in full and compared before the live one is touched.
+  rm -rf "$T/back"
+  { mkdir "$T/back" && tar -xzf "$_t" -C "$T/back" && [ -d "$T/back/$2" ] \
+    && [ "$(tar -tzf "$_t" | grep -vc '/$')" = "$(find "$T/back/$2" ! -type d | wc -l)" ]; } || _die "The kept copy cannot be unpacked: $_t" "The site's files were not touched."
+  rm -rf "$T/replaced"
+  SWAP="$_d/$2$TAB$T/replaced"
+  if [ -d "$_d/$2" ]; then mv "$_d/$2" "$T/replaced" || { SWAP=""; _die "The version here could not be set aside. Nothing was changed."; }; fi
+  # On one filesystem this is a rename: all of it or nothing.
+  mv "$T/back/$2" "$_d/$2" || { _unswap; _die "Could not put it back. What was live is live again; the kept copy is $_t"; }
+  SWAP=""
   _ok "The version from before is back: ${2} $(_here_ver "$1" "$2")"
   _ev library.undone info "The previous version was put back" name="$2" kind="$1"
 }

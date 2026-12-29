@@ -177,8 +177,8 @@ else
   [ "$(_q '[.vulns.findings[].fix] | join(",")')" = "5.2.2,2.0.5" ] && _p "each flaw with the version that fixes it" || _f "fix" "$(_q .vulns.findings)"
   # With a central CrowdSec this VM sees every site's alerts: it counts its own.
   printf 'enforcement=upstream\n' > "$T/etc/crowdsec-topology"
-  [ "$(_rep show | jq -r '[.crowdsec.alerts_24h, (.attacks | length)] | @csv')" = "2,3" ] \
-    && _p "with a central CrowdSec, the count is this site's; the map gets them all" || _f "upstream count" "$(_rep show | jq -c .crowdsec)"
+  [ "$(_rep show | jq -r '[.crowdsec.alerts_24h, (.attacks | length), .crowdsec.attacks_state] | @csv')" = '2,2,"ok"' ] \
+    && _p "a central CrowdSec: only the attacks on this VM's own site leave it" || _f "central, own site" "$(_rep show | jq -c '[.crowdsec.alerts_24h, .attacks]')"
   printf 'enforcement=local\n' > "$T/etc/crowdsec-topology"
   # Every field the compliance map reads must exist in what this script sends;
   # one that does not is a control stuck at "unknown" on every VM.

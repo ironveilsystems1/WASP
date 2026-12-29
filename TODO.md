@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.80 (2026-12-28).*
+*As of 10.81 (2026-12-28).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -57,7 +57,8 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | Two-factor enforcement and lockout recovery | `test/test-mfa-enforcement.php` | Lock a test administrator out deliberately and bring them back through the console |
 | The CrowdSec key hidden during install (10.58) | `test/test-one-profile.sh`: the shipped code, watched by an account with no rights | The next install that is given a key: "CrowdSec enrolled", and `grep hidepid /proc/mounts` empty afterwards |
 | CrowdSec AppSec request inspection (10.13) | `test/test-appsec.sh` | Proven through the site on 2026-12-24 (VM 951). Still: its memory recorded over a week; the upstream-LAPI key path, which has never run |
-| Themes and plugins from the Hive's library, `wasp-library.sh`; attacks, blocks and server flaws in the report (10.80) | `test/test-library.sh` and `test/test-hive-report.sh` against a real Hive, also under BusyBox | A real paid theme, signed, on a client's site |
+| Themes and plugins from the Hive's library, `wasp-library.sh`; attacks, blocks and server flaws in the report (10.80) | `test/test-library.sh` and `test/test-hive-report.sh` against a real Hive, also under BusyBox. The reports run on seven real VMs since 2026-12-28 | A real paid theme, signed, on a client's site |
+| The egress test tells a refusal from an error (10.81) | `test/test-review-1076.sh`, with stand-ins for curl's answers | `wasp-egress.sh test` on a real VM: every line refused, none "not tested" |
 | WASP Hive: moved to its own repository, WASP-Hive, with its own installer (10.51) | Its tests went with it (server, link check, installer). Here: `test/test-hive-report.sh` runs this repository's reporter against a WASP-Hive checkout (`WASP_TEST_HIVE`), and WASP-Hive's CI runs the same file against public WASP | WASP-Hive's own TODO: its installer and `install-hive.sh` on a real Proxmox host and Alpine VM |
 | `.wpress` archives in the 7.x format | `test/test-wpress-reader.php` (the plugin's 4.5 archiver and a third-party 7.x builder) | A real 7.x export |
 | Getting someone back in: `wasp-users.sh` (passwords three ways, unlock, two-factor time and reset) (10.33) | `test/test-users-wordpress.sh` (real WordPress, the login guard and MFA enforcement mu-plugins, the Two Factor plugin) | On a field VM: a real locked-out client unlocked, a reset link received and used, a lost-phone reset and re-enrolment, behind the custom login slug |

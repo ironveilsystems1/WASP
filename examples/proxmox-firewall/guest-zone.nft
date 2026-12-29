@@ -1,0 +1,13 @@
+# /etc/guest-zone.nft -- only for a Proxmox host that is itself the VPN's way in
+# and has the Firewall box on for a VM. docs/PROXMOX-FIREWALL.md says why.
+#
+# It allows and blocks nothing: traffic between VMs is tracked in a zone of its
+# own. vmbr1 is the bridge the VMs are on.
+table bridge guest-zone
+delete table bridge guest-zone
+table bridge guest-zone {
+  chain pre {
+    type filter hook prerouting priority -320; policy accept;
+    meta ibrname "vmbr1" meta pkttype != host counter ct zone set 80
+  }
+}

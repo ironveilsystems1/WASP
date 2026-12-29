@@ -6,6 +6,16 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.81 — What an outside review of 10.80 found
+
+- **Fixed: putting back an old theme or plugin could lose it.** If `wasp-library.sh` failed halfway, on a full disk for example, half a plugin stayed live and the good copy was thrown away. The exchange is now one step, and whatever stops it, what was live is live again. A new plugin that takes the site down, or does not become active, is taken out.
+- **Fixed: a site's VM sent the Hive the attacks on every site** when they share a central CrowdSec. It sends its own now. One VM of yours can send them all: `wasp-hive-report.sh central on`.
+- **Fixed: the egress test took any error for a refusal.** A bad certificate or a page that answers 500 means the request got out, and now counts as a hole. Silence counts as blocked only if the VM itself reaches the same address in that moment; otherwise the line says "not tested".
+- **The library refuses more:** a zip that unpacks to far more than its size, the same file twice, `2.0-beta` over `2.0`, and an old version of something you removed earlier.
+- **Fixed: a VM could stay "critical" for months over a problem that was gone.** `wasp-triage.sh --recheck-blockers` could not re-test the sign-in to a central CrowdSec.
+- The Hive is told when a VM could not ask its CrowdSec, or had to cut the list. No attacks and no answer looked the same.
+- **[The Proxmox firewall guide](docs/PROXMOX-FIREWALL.md) covers rules per VM**, and why a VPN on the host then no longer reaches them.
+
 ## 10.80 — One library, and a map for the wall
 
 For VMs that report to a [WASP Hive](docs/HIVE.md), version 2.0. Without one, nothing changes.

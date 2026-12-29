@@ -86,10 +86,29 @@ announces itself is noise, a monitoring server you forgot is not.
 
 ## The VMs' own Firewall box
 
-Each network card of a VM has a *Firewall* box. Leave it off for a WASP VM: the VM has
-its own rules, and OPNsense stands between the networks. It is of use when two VMs share
-one network, since the router never sees what they say to each other. This page has not
-been tested with it on.
+Each network card of a VM has a *Firewall* box, and each VM can have a file with rules,
+`/etc/pve/firewall/<number>.fw`. Leave the box off for a WASP VM: it has its own rules, and
+the router stands between the networks. It is of use for the others: two VMs that share a
+network, where the router never sees what they say to each other, and machines without rules
+of their own. [`guest-web.fw`](../examples/proxmox-firewall/guest-web.fw) is an example.
+
+What a VM starts itself stays allowed, so a remote-support agent that calls out goes on
+working. Write the file first and tick the box last, one VM at a time.
+
+### If the VPN ends on the Proxmox host
+
+Then test **from the VPN** after the first box is ticked, not from the host. With NetBird on
+the host and OPNsense as a VM, every VM became unreachable over the VPN, while the same
+address answered from the host itself. The path crosses the VMs' bridge twice: the host puts
+its own address on the packet and sends it to the router, and the router sends it back over
+the same bridge to the VM. Once a box is ticked, Proxmox tracks connections on the bridge too,
+in the same table as the host. The second crossing looks like a clash with the first and is
+dropped, without a line in the log.
+
+The cure is to track what passes between VMs separately:
+[`guest-zone.nft`](../examples/proxmox-firewall/guest-zone.nft) and
+[`guest-zone.service`](../examples/proxmox-firewall/guest-zone.service). It allows and blocks
+nothing by itself. Seen and cured on Proxmox VE 9.3 with the nftables firewall, December 2026.
 
 ## A firewall is not a login
 

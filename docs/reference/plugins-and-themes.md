@@ -236,9 +236,13 @@ To sign, once on your computer: `minisign -G -p library.pub -s library.key`, and
 `minisign -Sm theme.zip -s library.key`, and upload both. Use another key than the one your
 releases are signed with, and keep it off the servers.
 
-The VM reads the name and version from the zip itself, refuses one older than it has, runs the
-malware rules over it, and keeps what it replaces. If the site does not answer afterwards, the
-old version goes back. It works on a site with [locked code](#locked-code-a-hacked-plugin-cannot-change-the-others).
+The VM reads the name and version from the zip itself. It refuses a zip that would unpack to
+far more than its size, one older than it has or ever had from the library, and one in which
+the malware rules find something. It keeps what it replaces. If the install stops halfway, the
+new one does not become active although you asked for that, or the site does not answer
+afterwards, the old version goes back whole; something new is taken out again and kept in
+`/var/lib/wasp-library/failed-NAME`. Only files are kept: an update can also change the
+database, and that is not undone, so make a backup first for a shop. It works on a site with [locked code](#locked-code-a-hacked-plugin-cannot-change-the-others).
 
 ## Locked code: a hacked plugin cannot change the others
 

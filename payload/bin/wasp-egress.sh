@@ -414,19 +414,44 @@ test)
   # escaped correctly twice -- and one of them was not. A test harness whose
   # own quoting can silently change what it runs is not a test harness.
   _skip=0
-  _t() { # expected(allow|deny), description, command...
-    _e="$1"; _d="$2"; shift 2
-    _tr=0; "$@" >/dev/null 2>&1 || _tr=$?
-    # 125-127: podman could not run it, or the program is not in the image. That
-    # is no answer, and it used to count as "refused" (10.77).
-    case "$_tr" in
-      0) _r=allow ;;
-      125|126|127) _skip=$((_skip+1)); printf '  \033[33m?\033[0m  %-52s NOT TESTED (exit %s)\n' "$_d" "$_tr"; return ;;
-      *) _r=deny ;;
-    esac
-    if [ "$_r" = "$_e" ]; then _pass=$((_pass+1)); printf '  \033[32m✔\033[0m  %-52s %s\n' "$_d" "$_r"
-    else _fail=$((_fail+1)); printf '  \033[31m✗\033[0m  %-52s got %s, expected %s\n' "$_d" "$_r" "$_e"; fi
+  _say() { # expected, got (allow|deny|none), description, what was seen
+    if [ "$2" = none ]; then _skip=$((_skip+1)); printf '  \033[33m?\033[0m  %-52s NOT TESTED: %s\n' "$3" "$4"
+    elif [ "$1" = "$2" ]; then _pass=$((_pass+1)); printf '  \033[32m✔\033[0m  %-52s %s\n' "$3" "$4"
+    else _fail=$((_fail+1)); printf '  \033[31m✗\033[0m  %-52s %s (expected %s)\n' "$3" "$4" "$1"; fi
   }
+  # An error is not a refusal (10.81). A page that answers 500, a bad certificate
+  # and a dead network all end curl with an error, and all counted as "deny".
+  # Through the proxy a refusal is Squid's own 403, and nothing else is.
+  _tp() { # expected, description, url
+    _tr=0; _o=$(podman exec wordpress curl -s -m 15 -x "$_PX" -o /dev/null -w '%{http_connect} %{http_code}' "$3" 2>/dev/null) || _tr=$?
+    case "$_tr" in 125|126|127) _say "$1" none "$2" "exit $_tr"; return ;; esac
+    _hx=${_o%% *}; _hy=${_o##* }; case "$_hx" in ''|000) _hx=$_hy ;; esac
+    case "$3" in https://*) : ;; *) _hx=$_hy ;; esac
+    case "$_hx" in
+      403) _say "$1" deny "$2" "refused by the proxy (403)" ;;
+      2*|3*) if [ "$1" = allow ] && [ "$_tr" != 0 ]; then _say allow deny "$2" "the proxy lets it pass, then curl error $_tr"; else _say "$1" allow "$2" "it passes"; fi ;;
+      407|5*) _say "$1" none "$2" "the proxy answered $_hx" ;;
+      ''|000) _say "$1" none "$2" "no answer from the proxy (curl $_tr)" ;;
+      *) _say "$1" allow "$2" "it passes (HTTP $_hx)" ;;
+    esac
+  }
+  # Past the proxy a blocked connection is silence, and so is a server that is
+  # down. So this VM itself must reach the address in the same moment; only then
+  # does silence from the container mean the firewall. Anything that comes back,
+  # even an error, came from the other side.
+  _reach() { timeout 8 nc -z -w 6 "$1" "$2" >/dev/null 2>&1; }
+  _td() { # description, ip, port, command...
+    _d="$1"; _ip="$2"; _po="$3"; shift 3
+    [ -n "$_ip" ] || { _say deny none "$_d" "its address could not be found"; return; }
+    _reach "$_ip" "$_po" || { _say deny none "$_d" "this VM cannot reach ${_ip}:${_po} either"; return; }
+    _tr=0; "$@" >/dev/null 2>&1 || _tr=$?
+    case "$_tr" in
+      125|126|127) _say deny none "$_d" "exit $_tr" ;;
+      7|28|1|124|143) _say deny deny "$_d" "blocked (this VM reaches it, the container does not)" ;;
+      *) _say deny allow "$_d" "it got out (exit $_tr)" ;;
+    esac
+  }
+  _ip4() { getent ahostsv4 "$1" 2>/dev/null | awk '{ print $1; exit }'; }
 
   # A pass/fail probe that only asks "did curl exit zero" cannot tell a POLICY
   # denial from a connectivity failure, and those need completely different
@@ -527,38 +552,35 @@ test)
   # HTTPS, which is what WordPress really uses, is the line after it.
   _tc allow "api.wordpress.org via proxy" \
      "http://api.wordpress.org/core/version-check/1.7/"
-  _t allow "the same over HTTPS (a tunnel through the proxy)" \
-     podman exec wordpress curl -sf -m 15 -x "$_PX" "https://api.wordpress.org/core/version-check/1.7/" -o /dev/null
+  _tp allow "the same over HTTPS (a tunnel through the proxy)" "https://api.wordpress.org/core/version-check/1.7/"
 
   echo ""
   echo "  Through the proxy — everything else should be refused:"
-  _t deny "example.com via proxy (not allowlisted)" \
-     podman exec wordpress curl -sf -m 12 -x "$_PX" https://example.com/ -o /dev/null
-  _t deny "cloud metadata 169.254.169.254 via proxy" \
-     podman exec wordpress curl -sf -m 8 -x "$_PX" http://169.254.169.254/ -o /dev/null
-  _t deny "bare IP literal via proxy" \
-     podman exec wordpress curl -sf -m 8 -x "$_PX" https://1.1.1.1/ -o /dev/null
-  _t deny "CONNECT to a non-443 port (tunnel attempt)" \
-     podman exec wordpress curl -sf -m 8 -x "$_PX" https://api.wordpress.org:22/ -o /dev/null
+  _tp deny "example.com via proxy (not allowlisted)" https://example.com/
+  _tp deny "cloud metadata 169.254.169.254 via proxy" http://169.254.169.254/
+  _tp deny "bare IP literal via proxy" https://1.1.1.1/
+  _tp deny "CONNECT to a non-443 port (tunnel attempt)" https://api.wordpress.org:22/
 
   echo ""
   echo "  BYPASSING the proxy entirely — the test that matters:"
   _note "If any of these succeed, the proxy is a suggestion rather than a"
   _note "boundary. A plugin using fsockopen() or curl without CURLOPT_PROXY"
   _note "ignores WordPress's proxy settings completely."
-  _t deny "direct HTTPS to an ALLOWLISTED host, no proxy" \
-     podman exec wordpress curl -sf -m 8 --noproxy "*" https://api.wordpress.org/ -o /dev/null
-  _t deny "direct HTTPS to any host, no proxy" \
-     podman exec wordpress curl -sf -m 8 --noproxy "*" https://example.com/ -o /dev/null
-  _t deny "direct HTTP on port 80, no proxy" \
-     podman exec wordpress curl -sf -m 8 --noproxy "*" http://example.com/ -o /dev/null
+  # By address, so that a name the container cannot look up is not taken for a wall.
+  _wi=$(_ip4 api.wordpress.org); _ei=$(_ip4 example.com)
+  _td "direct HTTPS to an ALLOWLISTED host, no proxy" "$_wi" 443 \
+     podman exec wordpress curl -s -k -m 8 --noproxy "*" --resolve "api.wordpress.org:443:$_wi" https://api.wordpress.org/ -o /dev/null
+  _td "direct HTTPS to any host, no proxy" "$_ei" 443 \
+     podman exec wordpress curl -s -k -m 8 --noproxy "*" --resolve "example.com:443:$_ei" https://example.com/ -o /dev/null
+  _td "direct HTTP on port 80, no proxy" "$_ei" 80 \
+     podman exec wordpress curl -s -m 8 --noproxy "*" --resolve "example.com:80:$_ei" http://example.com/ -o /dev/null
   # A plugin opening its own socket is the case the firewall exists for.
-  _t deny "raw socket to 1.1.1.1:443 (simulating fsockopen)" \
+  _td "raw socket to 1.1.1.1:443 (simulating fsockopen)" 1.1.1.1 443 \
      podman exec wordpress php -r "exit(@fsockopen('1.1.1.1',443,\$e,\$s,5)?0:1);"
 
   echo ""
   echo "  Database container — should reach nothing:"
-  _t deny "mariadb direct to the internet" \
+  _td "mariadb direct to the internet" 1.1.1.1 443 \
      podman exec mariadb timeout 6 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"
 
   _hdr "Result"

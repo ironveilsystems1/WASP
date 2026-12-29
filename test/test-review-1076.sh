@@ -151,8 +151,26 @@ if command -v age-keygen >/dev/null; then
 fi
 
 # ── the egress test: no answer is not a refusal ──
-_t_src=$(sed -n '/^  _t() { # expected/,/^  }$/p' "$REPO/payload/bin/wasp-egress.sh")
-r=$( _pass=0; _fail=0; _skip=0; eval "$_t_src"; _t deny a no-such-program >/dev/null 2>&1; _t deny b false >/dev/null; _t deny c true >/dev/null; echo "$_pass $_fail $_skip" )
-[ "$r" = "1 1 1" ] && _p "the egress test: a probe that could not run is 'not tested', not 'refused'" || _f "egress test" "$r"
+_t_src=$(sed -n '/^  _say() { # expected/,/^  _ip4() /p' "$REPO/payload/bin/wasp-egress.sh")
+_eg() { # exit, what curl prints, reachable from the VM -> "passed failed nottested" for: proxy deny, proxy allow, direct
+  ( _pass=0; _fail=0; _skip=0; _PX=x; eval "$_t_src"; _rc=$1; _out=$2; _vm=$3
+    podman() { printf '%s' "$_out"; return "$_rc"; }; _reach() { [ "$_vm" = 1 ]; }
+    case "$4" in tpd) _tp deny a https://x/ ;; tph) _tp deny a http://x/ ;; tpa) _tp allow a https://x/ ;; td) _td a 192.0.2.1 443 podman exec x ;; esac >/dev/null
+    echo "$_pass$_fail$_skip" ); }
+_want() { _r=$(_eg "$2" "$3" "$4" "$5"); [ "$_r" = "$1" ] && _p "the egress test: $6" || _f "egress: $6" "$_r"; }
+_want 100 56 "403 000" 1 tpd "the proxy's own 403 is a refusal"
+_want 100 0 "000 403" 1 tph "...for a plain http address too"
+_want 010 22 "200 403" 1 tpd "a site that answers 403 was reached: no refusal"
+_want 010 60 "200 000" 1 tpd "a bad certificate means it got through"
+_want 001 28 "000 000" 1 tpd "no answer from the proxy proves nothing"
+_want 001 56 "503 000" 1 tpd "...nor does a proxy that cannot connect"
+_want 001 127 "" 1 tpd "...nor a program that is not there"
+_want 100 0 "200 200" 1 tpa "what is allowed passes"
+_want 010 28 "200 000" 1 tpa "...and is a failure when it does not work"
+_want 100 28 "" 1 td "past the proxy: silence, while the VM itself gets there, is the firewall"
+_want 001 28 "" 0 td "...silence while the VM cannot get there either proves nothing"
+_want 010 0 "" 1 td "...an answer is a hole"
+_want 010 52 "" 1 td "...and so is an error that came from the other side"
+_want 001 126 "" 1 td "...a probe that could not run is not tested"
 
 echo ""; echo "  review 10.76: ${PASS} passed, ${FAIL} failed"; [ "$FAIL" = 0 ]

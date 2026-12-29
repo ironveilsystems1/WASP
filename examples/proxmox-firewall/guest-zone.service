@@ -1,0 +1,15 @@
+# /etc/systemd/system/guest-zone.service, then: systemctl enable --now guest-zone
+[Unit]
+Description=Track traffic between guests separately, so the VPN reaches them
+After=network-pre.target
+Before=pve-guests.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/guest-zone.nft
+ExecReload=/usr/sbin/nft -f /etc/guest-zone.nft
+ExecStop=/usr/sbin/nft delete table bridge guest-zone
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+# /etc/pve/firewall/<VM number>.fw -- an application behind the reverse proxy.
+# Also tick Firewall on the VM's network card, or none of this is in force.
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+log_level_in: info
+
+[RULES]
+IN ACCEPT -source 10.0.10.10 -p tcp -dport 80 # the reverse proxy
+IN ACCEPT -source 10.0.1.0/24 -p tcp -dport 22,80 # administration
+IN Ping(ACCEPT) -source 10.0.0.0/16

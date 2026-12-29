@@ -52,7 +52,7 @@ python3 - "$H/hive" "$T/hive/data/hive.db" "$SECRET" <<'P'
 import sys, time; sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
 import hive_server as hs
 s = hs.Store(sys.argv[2])
-with s.conn() as c: c.execute("INSERT INTO users VALUES ('ops',?,?,0,?,0)", (hs.hash_password("correct horse battery"), sys.argv[3], int(time.time())))
+with s.conn() as c: c.execute("INSERT INTO users VALUES ('ops',?,?,0,?,0)", (hs.hash_password("correct horse battery"), sys.argv[3], int(time.time()))); c.execute("INSERT INTO accounts (name, role) VALUES ('ops','admin')")
 P
 PYTHONDONTWRITEBYTECODE=1 python3 "$H/hive/hive_server.py" --config "$T/hive/conf" 2>"$T/hive/log" & SRV=$!
 U="https://127.0.0.1:$PORT"
@@ -119,8 +119,10 @@ cat > "$T/bin/wp-plugins.sh" <<'S'
 #!/bin/sh
 # install-file FILE --sha256 H [--activate]
 [ "$(sha256sum "$2" | cut -d' ' -f1)" = "$4" ] || exit 1
+[ ! -e "$WC/../../../half" ] || { mkdir -p "$WC/plugins/tool" "$WC/themes/acme"; for d in plugins/tool themes/acme; do [ -e "$WC/$d/keepme" ] || rm -rf "${WC:?}/$d"; done; k=plugins; unzip -l "$2" | grep -q '/style.css$' && k=themes; n=$(unzip -l "$2" | awk '$4 ~ /\// { split($4, p, "/"); print p[1]; exit }'); rm -rf "${WC:?}/$k/$n"; mkdir -p "$WC/$k/$n"; echo half > "$WC/$k/$n/partial.txt"; exit 1; }
 k=plugins; unzip -l "$2" | grep -q '/style.css$' && k=themes
 unzip -q -o "$2" -d "$WC/$k" -x '__MACOSX/*' && echo "$*" >> "$LOG"
+case "$*" in *--activate*) [ -e "$WC/../../../noact" ] || echo "  ✔  Activated and verified active: x" ;; esac
 S
 printf '#!/bin/sh\n[ ! -e "%s/noyara" ] || { echo "    yara is not installed"; exit 0; }\ngrep -rlq "eval(base64" "$2" && { printf "CRITICAL\\twebshell\\tbadtool.php\\n" >> "$WASP_FINDINGS_OUT"; exit 1; }\necho "No signature matches"\n' "$T" > "$T/bin/wp-malware-scan.sh"
 printf '#!/bin/sh\n[ ! -e "%s/down" ]\n' "$T" > "$T/bin/wp-health-check.sh"; chmod +x "$T/bin/"*
@@ -146,7 +148,21 @@ _suite() { L=$1; SH=$2; PP=$3
   sed -i 's/2\.10/2.9/' "$WC/themes/acme/style.css"; : > "$T/down"; o=$(l install acme); rc=$?; rm -f "$T/down"
   { [ $rc != 0 ] && printf '%s' "$o" | grep -q 'from before is back' && grep -q 'Version: 2\.9' "$WC/themes/acme/style.css"; } && _p "$L: the site stops answering: the old version is put back" || _f "$L: rollback" "$o"
   o=$(l install acme) && l undo acme >/dev/null && grep -q 'Version: 2\.9' "$WC/themes/acme/style.css" && _p "$L: 2.9 to 2.10 is newer; undo brings 2.9 back" || _f "$L: undo" "$o"
-  sed -i 's/2\.9/2.11/' "$WC/themes/acme/style.css"; o=$(l install acme); rc=$?; { [ $rc != 0 ] && printf '%s' "$o" | grep -q 'older than 2.11'; } && _p "$L: signed, but older than what is here: refused" || _f "$L: downgrade" "$o"
+  # 10.81, after an outside review: what fails halfway leaves nothing behind.
+  : > "$T/half"; o=$(l install acme); rc=$?; rm -f "$T/half"
+  { [ $rc != 0 ] && grep -q 'Version: 2\.9' "$WC/themes/acme/style.css" && [ ! -e "$WC/themes/acme/partial.txt" ]; } && _p "$L: half an install (a full disk): the whole old version is put back" || _f "$L: half" "$o $(ls "$WC/themes/acme")"
+  printf '#!/bin/sh\ncase "$2" in */themes/acme) case "$1" in */back/*) mkdir -p "$2"; echo x > "$2/partial.txt"; exit 1 ;; esac ;; esac\nexec %s "$@"\n' "$(PATH=$PP command -v mv)" > "$T/bin/mv"; chmod +x "$T/bin/mv"
+  o=$(PP="$T/bin:$PP"; l undo acme); rc=$?; rm -f "$T/bin/mv"
+  { [ $rc != 0 ] && grep -q 'Version: 2\.9' "$WC/themes/acme/style.css" && [ ! -e "$WC/themes/acme/partial.txt" ]; } && _p "$L: putting back fails halfway: what was live is live again, whole" || _f "$L: half undo" "$o $(ls "$WC/themes/acme")"
+  rm -rf "${WC:?}/plugins/tool"; ts=$(sha256sum "$T/z/tool.zip" | cut -d' ' -f1); : > "$T/down"; o=$(l install tool --sha256 "$ts" --activate); rc=$?; rm -f "$T/down"
+  { [ $rc != 0 ] && [ ! -d "$WC/plugins/tool" ] && [ -f "$T/keep/failed-tool/tool.php" ]; } && _p "$L: a new plugin that takes the site down is taken out" || _f "$L: new, down" "$o"
+  : > "$T/noact"; o=$(l install tool --sha256 "$ts" --activate); rc=$?; rm -f "$T/noact"; { [ $rc != 0 ] && [ ! -d "$WC/plugins/tool" ]; } && _p "$L: asked to be active, and it is not: that is no success" || _f "$L: not active" "$o"
+  sed -i 's/2\.9/2.10-beta2/' "$WC/themes/acme/style.css"; o=$(l install acme); rc=$?; [ $rc = 0 ] && _p "$L: 2.10-beta2 to 2.10 is newer" || _f "$L: beta" "$o"
+  sed -i 's/Version: 2\.10/Version: 2.10.0/' "$WC/themes/acme/style.css"; o=$(l install acme); rc=$?; [ $rc = 0 ] && _p "$L: 2.10.0 and 2.10 are the same" || _f "$L: 2.10.0" "$o"
+  cp "$T/keep/versions" "$T/v"; printf 'theme/acme\t2.12\n' > "$T/keep/versions"; mv "$WC/themes/acme" "$T/away"; o=$(l install acme); rc=$?; mv "$T/away" "$WC/themes/acme"; cp "$T/v" "$T/keep/versions"
+  { [ $rc != 0 ] && printf '%s' "$o" | grep -q 'has had 2.12'; } && _p "$L: removed first, then offered as an older one: refused" || _f "$L: floor" "$o"
+  o=$(WASP_LIBRARY_MAX_MB=0 l install tool --sha256 "$ts"); rc=$?; { [ $rc != 0 ] && printf '%s' "$o" | grep -q 'Nothing was unpacked'; } && _p "$L: too much inside: refused before it is unpacked" || _f "$L: size" "$o"
+  sed -i 's/2\.10/2.11/' "$WC/themes/acme/style.css"; o=$(l install acme); rc=$?; { [ $rc != 0 ] && printf '%s' "$o" | grep -q 'older than 2.11'; } && _p "$L: signed, but older than what is here: refused" || _f "$L: downgrade" "$o"
   # The Hive's owner is hostile: a good signature on another package, another name.
   python3 - "$DB" <<'P'
 import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("UPDATE library SET slug='tool2' WHERE slug='acme' AND version='2.10'"); c.commit()

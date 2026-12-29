@@ -93,6 +93,11 @@ if printf '%s\n' "$@" | grep -qx -- "--recheck-blockers"; then
         if podman ps --filter 'name=^squid$' --filter status=running --format '{{.Names}}' 2>/dev/null | grep -qx squid; then
           _resolved=1; echo "  RESOLVED  Squid — the egress proxy is running"
         fi ;;
+      *"central CrowdSec LAPI"*)
+        # cscli signs in with the stored login: it answers only if that works.
+        if podman exec crowdsec cscli lapi status >/dev/null 2>&1; then
+          _resolved=1; echo "  RESOLVED  CrowdSec — signed in to the central LAPI"
+        fi ;;
     esac
     if [ "$_resolved" = 1 ]; then
       _cleared=$((_cleared+1))
