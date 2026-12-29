@@ -174,6 +174,9 @@ else
     && _p "blocks: this CrowdSec's own, not the community list" || _f "blocks" "$(_q .blocks)"
   [ "$(_q '[.host.findings[] | [.where, .severity, .cve, .component, .fix] | join("|")] | join(";")')" = "Alpine packages|CRITICAL|CVE-2026-20001|openssl 3.5.1-r0|3.5.2-r0;wordpress|HIGH|CVE-2026-20002|libxml2 2.13.1|2.13.2" ] \
     && _p "flaws in Alpine and in the images, from the host scan's report" || _f "host" "$(_q .host)"
+  sleep 1; echo '[{"where":"mariadb","severity":"CRITICAL","cve":"CVE-2026-20003","component":"stdlib 1.24.1","fix":"1.24.9","na":"never started"},{"where":"wordpress","severity":"HIGH","cve":"CVE-2026-20002","component":"libxml2 2.13.1","fix":"2.13.2","na":""}]' > "$T/host/findings.json"
+  [ "$(_rep show | jq -r '[.host.findings[] | .cve + ":" + .na] | join(",")')" = "CVE-2026-20002:,CVE-2026-20003:never started" ] && _p "from 10.82: with the reason for each flaw that cannot be used, those last" || _f "na" "$(_rep show | jq -c .host)"
+  echo '{broken' > "$T/host/findings.json"; [ "$(_rep show | jq -r '.host.findings | length')" = 2 ] && _p "...a damaged file: the report's own text is read" || _f "damaged"; rm -f "$T/host/findings.json"
   [ "$(_q '[.vulns.findings[].fix] | join(",")')" = "5.2.2,2.0.5" ] && _p "each flaw with the version that fixes it" || _f "fix" "$(_q .vulns.findings)"
   # With a central CrowdSec this VM sees every site's alerts: it counts its own.
   printf 'enforcement=upstream\n' > "$T/etc/crowdsec-topology"
@@ -241,6 +244,15 @@ jq --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '. + [(.[0] | .created_at = $t | .so
 _o=$(_rep live); _rc=$?
 { [ "$_rc" = 0 ] && [ "$(_db "SELECT COUNT(*) FROM attacks")" = 4 ] && [ "$(_db "SELECT COUNT(*) FROM reports")" = 2 ] && [ "$(_db "SELECT body FROM blocks" | jq length)" = 2 ]; } \
   && _p "live: only what is new reaches the map, and no report is made" || _f "live" "rc=$_rc $(_db "SELECT COUNT(*) FROM attacks")"
+
+# 10.82: what CrowdSec still has from before the VM joined, in pieces.
+_sv="$ALERTS"; export ALERTS="$T/many.json"
+jq -n --arg t "$_now3" '[range(1300) | {created_at: $t, scenario: "crowdsecurity/http-probing", events_count: 1, source: {scope: "Ip", value: "192.0.2.\(. % 250)", cn: "FR"}, events: [{meta: [{key: "target_fqdn", value: "h\(.).example.com"}]}]}]' > "$ALERTS"
+_was=$(_db "SELECT COUNT(*) FROM attacks"); _o=$(_rep history 30); _rc=$?; _is=$(_db "SELECT COUNT(*) FROM attacks"); _rep history 30 >/dev/null
+{ [ "$_rc" = 0 ] && [ "$((_is - _was))" = 1300 ] && [ "$(_db "SELECT COUNT(*) FROM attacks")" = "$_is" ] && printf '%s' "$_o" | grep -q 'Sent 1300'; } \
+  && _p "history: all 1300 old attacks arrive, and a second run counts none twice" || _f "history" "rc=$_rc $_was $_is $_o"
+_rep history 5x >/dev/null 2>&1 && _f "history: a wrong number of days" "" || _p "history: a wrong number of days is refused"
+export ALERTS="$_sv"
 
 # 10.34: the list of linked domains goes once (newer than the last sent), the
 # Hive keeps it per VM, and its answer about them is kept for wp-links.sh.

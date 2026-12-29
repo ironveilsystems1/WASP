@@ -1657,6 +1657,8 @@ EOF
 
   WHEN TO USE IT
     After an upgrade (24 or 28), when the notes still show the old build.
+    For the whole notes in this release's form, your own text kept:
+    wasp-pve-notes.sh full
 
   WHAT IT ASKS YOU
     Nothing. A VM installed before 10.49 needs its number:

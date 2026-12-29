@@ -100,6 +100,18 @@ SQUID_RUN_IMAGE="$SQUID_IMAGE"
 if [ "${USE_DIGEST_PINNING:-1}" = "1" ]; then
   [ -n "${SQUID_DIGEST:-}" ] && SQUID_RUN_IMAGE="docker.io/ubuntu/squid@${SQUID_DIGEST}"
 fi
+# Canonical fixes flaws in Ubuntu's packages and rebuilds this image rarely:
+# in December 2026 `latest` was 13 months old. The packages are updated here,
+# over the pinned image; if that fails, the image runs as it was published and
+# the daily host scan names what is open.
+if [ "${SQUID_RUN_IMAGE#*@sha256:}" != "$SQUID_RUN_IMAGE" ]; then
+  if _sq_patched=$(sh "${PAYLOAD_DIR}/bin/wasp-squid-image.sh" build "$SQUID_RUN_IMAGE") && [ -n "$_sq_patched" ]; then
+    SQUID_RUN_IMAGE="$_sq_patched"
+    ok "  Ubuntu's security updates added to the Squid image"
+  else
+    warn "  Squid runs without Ubuntu's latest security updates. After the install:  doas update.sh squid"
+  fi
+fi
 
 PRUN run -d --name squid --restart=always \
   --network wp-front --ip 10.89.10.2 \
@@ -140,9 +152,9 @@ sleep 3
 # Report the Squid version for the record. CVE-2025-62168 (CVSS 10.0,
 # credential disclosure via error pages) is the one that needed a code fix,
 # not just the `email_err_data off` policy workaround. Canonical BACKPORTS
-# that fix into the 6.x line (fixed in the 6.13-1ubuntu1.2 package), so the
-# right check here is not "is this >= 7.2" -- it is "is the image current",
-# which the digest pin plus `update.sh squid` keeps true. The policy
+# that fix into the 6.x PACKAGE (fixed in 6.13-1ubuntu1.2), so the right check
+# here is not "is this >= 7.2" -- it is "are the packages current", which the
+# layer above and `update.sh squid` keep true. The policy
 # workaround remains as defence in depth regardless of package version.
 _sqv=$(PRUN exec squid squid -v 2>/dev/null | sed -n 's/.*Version \([0-9.]*\).*/\1/p' | head -1)
 [ -n "$_sqv" ] && ok "  Squid ${_sqv} (Canonical image; keep current via: update.sh squid)"

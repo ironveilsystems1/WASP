@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.81 (2026-12-28).*
+*As of 10.82 (2026-12-28).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
@@ -22,6 +22,10 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 
 | Capability | Evidence |
 |---|---|
+| Flaws nobody can use are marked, with the reason (10.82) | 2026-12-28, a test VM: 54 different flaws in the running images, 31 marked (30 in MariaDB's `gosu`, 1 found only in CrowdSec's start-up tools and add-ons); the other 23, 20 of them in CrowdSec itself or its system, still count |
+| Ubuntu's fixes added to the Squid image (10.82) | 2026-12-28, a test VM: 6 flaws with a fix before, 0 after (Squid 6.13 to 6.14); the egress test 11 of 11 with the new image; a second run found nothing to do. Not yet: a new VM built with it by the installer |
+| The egress test tells a refusal from an error (10.81) | 2026-12-28, a test VM: 11 of 11 refused, none "not tested" |
+| A backup in Proxmox Backup Server comes back as a second machine | 2026-12-28, a test VM on 10.81: 20 GB backed up in 70 s and restored as another VM, its network unplugged, in 85 s. Half a minute after starting: all four containers up, the site answering 200, `wp db check` clean, the code still locked |
 | Signed releases: the signature is checked before any file is read, then every file against the signed manifest | In production since August 2026. A correct release verifies; a release with a file altered after signing is refused, naming the file. The 10.20 fleet upgrade (2026-11-15) verified on three VMs against each VM's pinned key |
 | Encrypted offsite backup restores on another machine | `remote-restore-drill`, 2026-08-20: object pulled from Cloudflare R2, decrypted with the operator's age key, restored into a throwaway MariaDB, 12 tables verified, RTO 33 s for a 977 KB archive. Proves the mechanism; see the per-client drill below |
 | WordPress image update: candidate, cutover, rollback | Cutover in both directions (6.9.4-php8.3 ↔ php8.4); rollback by fault injection (`test/vm-rollback-test.sh`): forced post-cutover failure, automatic restore, site healthy, nothing left behind |
@@ -58,7 +62,6 @@ What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 | The CrowdSec key hidden during install (10.58) | `test/test-one-profile.sh`: the shipped code, watched by an account with no rights | The next install that is given a key: "CrowdSec enrolled", and `grep hidepid /proc/mounts` empty afterwards |
 | CrowdSec AppSec request inspection (10.13) | `test/test-appsec.sh` | Proven through the site on 2026-12-24 (VM 951). Still: its memory recorded over a week; the upstream-LAPI key path, which has never run |
 | Themes and plugins from the Hive's library, `wasp-library.sh`; attacks, blocks and server flaws in the report (10.80) | `test/test-library.sh` and `test/test-hive-report.sh` against a real Hive, also under BusyBox. The reports run on seven real VMs since 2026-12-28 | A real paid theme, signed, on a client's site |
-| The egress test tells a refusal from an error (10.81) | `test/test-review-1076.sh`, with stand-ins for curl's answers | `wasp-egress.sh test` on a real VM: every line refused, none "not tested" |
 | WASP Hive: moved to its own repository, WASP-Hive, with its own installer (10.51) | Its tests went with it (server, link check, installer). Here: `test/test-hive-report.sh` runs this repository's reporter against a WASP-Hive checkout (`WASP_TEST_HIVE`), and WASP-Hive's CI runs the same file against public WASP | WASP-Hive's own TODO: its installer and `install-hive.sh` on a real Proxmox host and Alpine VM |
 | `.wpress` archives in the 7.x format | `test/test-wpress-reader.php` (the plugin's 4.5 archiver and a third-party 7.x builder) | A real 7.x export |
 | Getting someone back in: `wasp-users.sh` (passwords three ways, unlock, two-factor time and reset) (10.33) | `test/test-users-wordpress.sh` (real WordPress, the login guard and MFA enforcement mu-plugins, the Two Factor plugin) | On a field VM: a real locked-out client unlocked, a reset link received and used, a lost-phone reset and re-enrolment, behind the custom login slug |
@@ -110,6 +113,8 @@ ticked once.
 
 | Item | Why it matters | State |
 |---|---|---|
+| Sites from Wix and Squarespace | Neither has a whole-site export, so these are the hardest to move in | Planned: a tool that reads the published site and makes pages, posts, images and redirects as drafts, with a report of what it could not take. The design is rebuilt by a person. First only the report, on one real site |
+| Security Onion beside Wazuh | It watches the network, which WASP and Wazuh do not. WASP's events are already plain JSON ([docs/SIEM.md](docs/SIEM.md)) that any SIEM reads | Planned, nothing built. First a proof by hand on Security Onion 3.x: one VM's events over TCP with TLS into a Custom TCP Logs integration, then the Hive as the one sender, then a network sensor behind the reverse proxy. Its API for reading alerts back needs a Pro licence |
 | Google Workspace through the Gmail API | SMTP with an app password works, but Google's servers change addresses and drift out of the firewall pin (the relay takes the mail meanwhile) | Considered: a service account with domain-wide delegation, over HTTPS like Microsoft 365 |
 | What an update candidate can still read | By default: a filtered view of the database and a `wp-config.php` without the site's keys; it keeps production's way out, and a secret under an innocent name stays readable. `--isolated` (10.74) closes the way out and runs the schema upgrade on a masked copy | Used on real sites for a few releases; then decide whether it is the default for small databases |
 | AppSec watchdog margin | A workaround for crowdsecurity/crowdsec#4797 | CrowdSec 1.8.3 shipped (10.36 pins it). No commit from 1.8.1 to 1.8.3 names #4797; Coraza 3.8.0 (in 1.8.2) changes the engine the growth was traced to. Keep the watchdog until a week of CrowdSec memory on a busy 1.8.3 VM stays flat |

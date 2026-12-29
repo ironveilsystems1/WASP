@@ -2517,24 +2517,66 @@ do_squid_update() {
   echo "  Config  : /opt/squid/config (bind-mount, read-only — never removed)"
 
   _check_component "$SQUID_REGISTRY" "$SQUID_TAG" "$SQUID_DIGEST" "$target_ver" || return 1
+  local _tool="${WASP_SQUID_IMAGE:-/usr/local/bin/wasp-squid-image.sh}" _run _have="" _known=0 _new _nf _v _more
+  setup_trivy
+  # What the image running now lacks. A pinned digest that has not moved is not
+  # the same as an image without flaws: Canonical's was 13 months old (10.82).
+  _run=$(podman inspect squid --format '{{.ImageName}}' 2>/dev/null) || _run=""
+  if [ -n "$_run" ] && _have=$("$_tool" flaws "$_run"); then _known=1; fi
+  _more=$(printf '%s\n' "$_have" | grep -c .) || true
   case "$_UPD_ACTION" in
-    skip) echo "  ✔  Already on target — tag and digest both unchanged."; return 0 ;;
+    skip)
+      if [ "$_known" = 0 ]; then
+        echo "  ⚠  Tag and digest are unchanged, but the running image could not be scanned."
+        return 1
+      fi
+      [ "$_more" = 0 ] && { echo "  ✔  Already on target, and no HIGH or CRITICAL flaw in it has a fix."; return 0; }
+      echo "  The image has not changed, but Ubuntu has fixed ${_more} HIGH or CRITICAL flaw(s) in its packages:"
+      printf '%s\n' "$_have" | head -12 | sed 's/^/       /'
+      ask_yn "Build it again here with those fixes?" || { echo "   Skipped."; return 0; } ;;
     refresh) ask_yn "Same tag (${target_ver}) but the registry has a newer digest — refresh it?" || { echo "   Skipped."; return 0; } ;;
     bump) ask_yn "Update Squid to ${target_ver}?" || { echo "   Skipped."; return 0; } ;;
   esac
-
-  setup_trivy
-  scan_image "${_UPD_PULL_REF}" "${SQUID_DIGEST:+${SQUID_REGISTRY}@${SQUID_DIGEST}}" || return 1
-
   require_clean_container_state squid squid-old || return 1
 
-  echo "  → Pulling ${_UPD_PULL_REF}…"
-  podman pull "${_UPD_PULL_REF}" || { echo "✗  Pull failed."; return 1; }
-  if [ -z "${_UPD_DIGEST}" ] && [ "${USE_DIGEST_PINNING}" = "1" ]; then
-    _UPD_DIGEST=$(podman inspect "${_UPD_PULL_REF}" --format '{{index .RepoDigests 0}}' 2>/dev/null \
-      | grep -oE 'sha256:[0-9a-f]{64}' || true)
-    [ -n "${_UPD_DIGEST}" ] && _UPD_PULL_REF="${SQUID_REGISTRY}@${_UPD_DIGEST}"
+  local _base="${_UPD_DIGEST:-$SQUID_DIGEST}" _ref=""
+  if [ -n "$_base" ]; then
+    echo "  → Adding Ubuntu's security updates to the image (a minute or two)…"
+    _new=$("$_tool" build "${SQUID_REGISTRY}@${_base}") || _new=""
+    if [ -n "$_new" ]; then
+      # The same rule as scan_image: no completed scan, no update, and no flaw
+      # that the image running now does not have.
+      if ! _nf=$("$_tool" flaws "$_new"); then
+        podman rmi "$_new" >/dev/null 2>&1 || true
+        echo "  ✗  An image is only used after a completed scan. Nothing was changed."; return 1
+      fi
+      for _v in $_nf; do
+        printf '%s\n' "$_have" | grep -qxF "$_v" && [ "$_known" = 1 ] && continue
+        echo "  ⚠  ${_v} is in the new image, has a fix, and is not in the one running now."
+        _TRIVY_FIXABLE="$_nf" trivy_exception "$_new" || { podman rmi "$_new" >/dev/null 2>&1 || true; echo "  Nothing was changed."; return 1; }
+        break
+      done
+      echo "  ✔  HIGH or CRITICAL flaws with a fix: $(printf '%s\n' "$_nf" | grep -c . || true) in the new image$([ "$_known" = 1 ] && echo ", ${_more} in the one running now")."
+      _ref="$_new"; _UPD_DIGEST="$_base"
+    fi
   fi
+  if [ -z "$_ref" ]; then
+    [ "$_UPD_ACTION" = skip ] && { echo "  ✗  Nothing was changed."; return 1; }
+    echo "  ⚠  Going on with the image as Canonical published it."
+    scan_image "${_UPD_PULL_REF}" "${SQUID_DIGEST:+${SQUID_REGISTRY}@${SQUID_DIGEST}}" || return 1
+    echo "  → Pulling ${_UPD_PULL_REF}…"
+    podman pull "${_UPD_PULL_REF}" || { echo "✗  Pull failed."; return 1; }
+    if [ -z "${_UPD_DIGEST}" ] && [ "${USE_DIGEST_PINNING}" = "1" ]; then
+      _UPD_DIGEST=$(podman inspect "${_UPD_PULL_REF}" --format '{{index .RepoDigests 0}}' 2>/dev/null \
+        | grep -oE 'sha256:[0-9a-f]{64}' || true)
+      [ -n "${_UPD_DIGEST}" ] && _UPD_PULL_REF="${SQUID_REGISTRY}@${_UPD_DIGEST}"
+    fi
+    _ref="$_UPD_PULL_REF"
+  fi
+
+  # Can WordPress get out now? Only then does "not any more" mean something.
+  _squid_lets_out() { podman exec wordpress curl -s -o /dev/null --max-time 15 -x http://10.89.10.2:3128 https://api.wordpress.org/ 2>/dev/null; }
+  local _out=0; _squid_lets_out && _out=1
 
   echo "  → Stopping Squid before replacement…"
   # Egress fails closed while Squid is down: WordPress cannot reach the web
@@ -2557,17 +2599,22 @@ do_squid_update() {
     -v /opt/squid/config/allowlist-maintenance.txt:/etc/squid/allowlist-maintenance.txt:ro \
     -v /opt/squid/config/threat-deny.txt:/etc/squid/threat-deny.txt:ro \
     -v /opt/squid/logs:/var/log/squid:rw \
-    "${_UPD_PULL_REF}"; then
+    "$_ref"; then
 
     sleep 3
-    if podman exec squid squid -k parse >/dev/null 2>&1; then
-      echo "  ✔  New Squid is up and the egress policy parses."
+    if podman exec squid squid -k parse >/dev/null 2>&1 \
+       && { [ "$_out" = 0 ] || _squid_lets_out || { sleep 10; _squid_lets_out; }; }; then
+      echo "  ✔  New Squid is up and the egress policy parses$([ "$_out" = 1 ] && echo ", and WordPress reaches WordPress.org through it")."
       podman rm -f squid-old >/dev/null 2>&1 || true
       SQUID_TAG="$target_ver"; SQUID_DIGEST="${_UPD_DIGEST}"
       _save_pinned
-      echo "  ✔  Squid updated to ${target_ver}."
+      # Earlier patched images; the one in use refuses to go.
+      for _v in $(podman images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep '^localhost/squid-patched:' | grep -vxF "$_ref" || true); do
+        podman rmi "$_v" >/dev/null 2>&1 || true
+      done
+      echo "  ✔  Squid updated: $(podman exec squid squid -v 2>/dev/null | head -1). Test the policy:  doas wasp-egress test"
     else
-      echo "✗  New Squid rejected the policy — rolling back."
+      echo "✗  New Squid rejected the policy, or lets nothing through — rolling back."
       podman rm -f squid >/dev/null 2>&1 || true
       podman rename squid-old squid >/dev/null 2>&1 || true
       podman start squid >/dev/null 2>&1 || true

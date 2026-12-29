@@ -73,7 +73,7 @@ QUICK=0; MAIL=0
 case "${1:-}" in '') ;; --quick) QUICK=1 ;; --notify) MAIL=1 ;; *) sed -n '5,10p' "$0"; exit 2 ;; esac
 command -v jq >/dev/null 2>&1 || QUICK=1
 REP=$(mktemp); W=$(mktemp -d); trap 'rm -rf "$REP" "$W"' EXIT INT TERM
-DO=0; MISS=0; NCRIT=0; NHIGH=0
+DO=0; MISS=0; NCRIT=0; NNA=0; NHIGH=0
 _h()   { printf '\n%s\n' "$1" >> "$REP"; }
 _ok()  { printf '  [ok]     %s\n' "$1" >> "$REP"; }
 _do()  { DO=$((DO + 1)); printf '  [TO DO]  %s\n' "$1" >> "$REP"; [ -z "${2:-}" ] || printf '           %s\n' "$2" >> "$REP"; }
@@ -158,7 +158,48 @@ _trivy() { # out, trivy arguments...
 _c() { jq "[.[] | select(.s == \"$2\")] | length" "$1"; }
 _tally() { NCRIT=$((NCRIT + $(_c "$1" CRITICAL))); NHIGH=$((NHIGH + $(_c "$1" HIGH))); jq -r '.[] | select(.s == "CRITICAL") | "\(.id) \(.p) \(.t)"' "$1" >> "$W/crit"; }
 _list() { jq -r '.[] | "\(.s) \(.id)  \(.p) \(.v) -> \(.f)"' "$1" | sort | head -12 | sed 's/^/           /' >> "$REP"; }
-: > "$W/crit"
+: > "$W/crit"; : > "$W/all"
+# For the Hive: every flaw once per part, whichever of its programs carry it. It
+# is "not affected" only if that holds for each of those programs.
+_keep() { jq -c --arg w "$1" 'group_by([.id, .p, .v])[] | {where: $w, severity: .[0].s, cve: .[0].id, component: (.[0].p + " " + .[0].v), fix: .[0].f,
+  na: (if all(.na // "" | length > 0) then ([.[].na] | unique | join(" ")) else "" end)}' "$2" >> "$W/all"; }
+
+# ── Can anybody reach it? (10.82) ───────────────────────────────────────────
+# A scanner reads what is in an image, not what runs. Some programs in there
+# are never started, or are started once with nothing from outside. Their flaws
+# are labelled "not affected", with the reason, and counted apart; they are never
+# left out. Rules:
+#   - the reason is checked on this VM, now. Not checked means no label;
+#   - it is about a program, by its full path, not about a list of CVE numbers;
+#   - nothing here can be set from outside this signed file.
+_unused_prog() { # container, path in it: there, not running, and gives nobody more rights
+  podman exec "$1" sh -c '[ -f "/$0" ] && [ ! -u "/$0" ] && [ ! -g "/$0" ]' "$2" >/dev/null 2>&1 || return 1
+  _c15=$(printf '%.15s' "${2##*/}")
+  for _p in "${R}"/proc/[0-9]*; do [ "$(cat "$_p/comm" 2>/dev/null)" = "$_c15" ] && return 1; done
+  return 0
+}
+_why_not() { # container, program: why its flaws cannot be used here; nothing = they may be
+  case "$1:$2" in
+    mariadb:usr/local/bin/gosu)
+      _unused_prog "$1" "$2" && echo "gosu runs once, when the database starts, on a fixed command. Nothing from outside reaches it." ;;
+    crowdsec:usr/local/bin/yq)
+      _unused_prog "$1" "$2" && echo "yq only reads CrowdSec's own settings, when it starts. Nothing from outside reaches it." ;;
+    crowdsec:usr/local/lib/crowdsec/plugins/notification-*)
+      # Started by CrowdSec only for a profile with a notifications list. A
+      # profile that cannot be read is not a profile without one.
+      _pf=$(podman exec "$1" sh -c 'cat /etc/crowdsec/profiles.yaml && { cat /etc/crowdsec/profiles.yaml.local 2>/dev/null || true; }' 2>/dev/null) || return 0
+      printf '%s\n' "$_pf" | grep -q '^name:' || return 0
+      printf '%s\n' "$_pf" | grep -qE '^[^#]*notifications["'"'"']?[[:space:]]*:' && return 0
+      podman exec "$1" grep -qE '^[[:space:]]*profiles_path:[[:space:]]*/etc/crowdsec/profiles\.yaml[[:space:]]*$' /etc/crowdsec/config.yaml >/dev/null 2>&1 || return 0
+      _unused_prog "$1" "$2" && echo "CrowdSec's notification add-ons are off: no profile uses one, so none is started." ;;
+  esac
+}
+_label() { # container, file: adds .na to each flaw
+  jq -r '[.[].t] | unique[]' "$2" | while IFS= read -r _t; do
+    _w=$(_why_not "$1" "$_t") || _w=""
+    [ -z "$_w" ] || jq -cn --arg t "$_t" --arg w "$_w" '{($t): $w}'
+  done | jq -s 'add // {}' > "$W/why" && jq -c --slurpfile y "$W/why" 'map(. + {na: ($y[0][.t] // "")})' "$2" > "$W/lab" && [ -s "$W/lab" ] && mv "$W/lab" "$2"
+}
 
 _h "KNOWN VULNERABILITIES: ALPINE AND PODMAN"
 if [ "$QUICK" = 1 ]; then _say "Skipped (--quick)."
@@ -175,7 +216,7 @@ else
     elif [ "$(jq length "$W/os")" = 0 ]; then _ok "Alpine packages: no HIGH or CRITICAL flaw with a fix"
     else
       _do "Alpine packages: $(_c "$W/os" CRITICAL) critical, $(_c "$W/os" HIGH) high, all with a fix" "doas wasp-host-scan.sh patch   (then reboot if the kernel is among them)"
-      _list "$W/os"; _tally "$W/os"
+      _list "$W/os"; _tally "$W/os"; _keep "Alpine packages" "$W/os"
     fi
     if [ "$(jq length "$W/lib")" = 0 ]; then _ok "Podman and the other programs: no HIGH or CRITICAL flaw in what is built into them"
     else
@@ -203,12 +244,17 @@ else
     # A folder without an operating system in it is not a clean result.
     [ "$_how" = image ] || [ "$_sc" = 1 ] || jq -e '[.Results[]? | select(.Class == "os-pkgs")] | length > 0' "$W/raw" >/dev/null 2>&1 || { _sc=1; echo "Trivy did not recognise the system in it" > "$W/err"; }
     if [ "$_sc" = 0 ]; then
-      if [ "$(jq length "$W/img")" = 0 ]; then _ok "${_n}: no HIGH or CRITICAL flaw with a fix"
+      _label "$_n" "$W/img" || true
+      _keep "$_n" "$W/img"
+      jq -c 'map(select(.na // "" | length == 0))' "$W/img" > "$W/aff"; _nn=$(( $(jq length "$W/img") - $(jq length "$W/aff") )); NNA=$((NNA + _nn))
+      if [ "$(jq length "$W/aff")" = 0 ]; then
+        _ok "${_n}: no HIGH or CRITICAL flaw with a fix$([ "$_nn" = 0 ] || echo " that anybody could use")"
       else
         case "$_n" in wordpress) _u="update.sh wp" ;; mariadb) _u="update.sh db" ;; crowdsec) _u="update.sh crowdsec" ;; squid) _u="update.sh squid" ;; *) _u="update.sh check" ;; esac
-        _do "${_n}: $(_c "$W/img" CRITICAL) critical, $(_c "$W/img" HIGH) high, with a fix upstream" "See whether a newer image has it:  doas ${_u}"
-        _list "$W/img"; _tally "$W/img"
+        _do "${_n}: $(_c "$W/aff" CRITICAL) critical, $(_c "$W/aff" HIGH) high, with a fix upstream" "See whether a newer image has it:  doas ${_u}"
+        _list "$W/aff"; _tally "$W/aff"
       fi
+      [ "$_nn" = 0 ] || jq -r 'map(select(.na // "" | length > 0)) | group_by(.na)[] | "           Not affected by \(length) more: \(.[0].na)"' "$W/img" >> "$REP"
     else _no "${_n}: $(grep . "$W/err" | tail -1 | cut -c1-160)"; fi
   done
 fi
@@ -218,8 +264,9 @@ if [ "$MISS" -gt 0 ]; then RES="INCOMPLETE: ${MISS} check(s) did not finish; ${D
 elif [ "$DO" -gt 0 ]; then RES="${DO} thing(s) to do"; RC=1
 else RES="nothing to do"; RC=0; fi
 if [ "$QUICK" = 0 ]; then
-  { printf 'at=%s\nresult=%s\nrc=%s\ntodo=%s\nmissed=%s\ncritical=%s\nhigh=%s\n' "$(date +%s)" "$RES" "$RC" "$DO" "$MISS" "$NCRIT" "$NHIGH"; } > "$STATE/last"
+  { printf 'at=%s\nresult=%s\nrc=%s\ntodo=%s\nmissed=%s\ncritical=%s\nhigh=%s\nnot_affected=%s\n' "$(date +%s)" "$RES" "$RC" "$DO" "$MISS" "$NCRIT" "$NHIGH" "$NNA"; } > "$STATE/last"
   cp "$REP" "$STATE/report"
+  jq -s . "$W/all" > "$STATE/.findings.new" 2>/dev/null && mv "$STATE/.findings.new" "$STATE/findings.json" || rm -f "$STATE/.findings.new" "$STATE/findings.json"
 fi
 _log "host scan: ${RES} (critical ${NCRIT}, high ${NHIGH})"
 if [ "$MAIL" = 1 ]; then

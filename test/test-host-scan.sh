@@ -20,7 +20,11 @@ esac
 S
 cat > "$T/bin/podman" <<'S'
 #!/bin/sh
-case "$1" in ps) printf 'wordpress\nmariadb\n' ;; inspect) [ "$2" = wordpress ] && [ -n "${GEO:-}" ] && { echo localhost/wordpress-geoip:7.2; exit; }; echo "docker.io/library/$2@sha256:0" ;;
+case "$1" in ps) printf 'wordpress\nmariadb\n'; [ -z "${CSP:-}" ] || echo crowdsec ;;
+  exec) shift; c=$1; shift; case "$c $*" in
+      *profiles_path*) [ "${CSP:-}" != moved ] ;;
+      crowdsec*profiles.yaml*) case "${CSP:-}" in gone) exit 1 ;; empty) : ;; on) printf 'name: x\nfilters:\n - a\nnotifications:\n - slack_default\n' ;; *) printf 'name: x\nfilters:\n - a\n# notifications:\n#   - slack_default\n' ;; esac ;;
+      *) [ "${SETUID:-0}" = 0 ] ;; esac ;; inspect) [ "$2" = wordpress ] && [ -n "${GEO:-}" ] && { echo localhost/wordpress-geoip:7.2; exit; }; echo "docker.io/library/$2@sha256:0" ;;
   image) echo "image $2" >> "$T/podman.log"; [ "$2" = mount ] && { [ "$GEO" = gone ] && exit 125; mkdir -p "$T/mnt/etc"; echo "$T/mnt"; } ;; esac
 S
 cat > "$T/bin/trivy" <<'S'
@@ -36,7 +40,9 @@ if [ "$k" = rootfs ]; then
   printf '{"Results":[{"Target":"alpine 3.25.1","Class":"os-pkgs","Vulnerabilities":[%s]},{"Target":"usr/bin/podman","Class":"lang-pkgs","Vulnerabilities":[%s]}]}' "$os" "$lib" > "$o"
 else
   i=""; case "$l" in *mariadb*) [ -n "${IMGV:-}" ] && i=$(v "$IMGV" libssl HIGH) ;; esac
-  printf '{"Results":[{"Target":"img","Class":"os-pkgs","Vulnerabilities":[%s]}]}' "$i" > "$o"
+  g=""; case "$l" in *mariadb*) [ -n "${GOSU:-}" ] && g=",{\"Target\":\"usr/local/bin/gosu\",\"Class\":\"lang-pkgs\",\"Vulnerabilities\":[$(v CVE-2026-77 stdlib CRITICAL)]}" ;;
+    *crowdsec*) g=",{\"Target\":\"usr/local/lib/crowdsec/plugins/notification-slack\",\"Class\":\"lang-pkgs\",\"Vulnerabilities\":[$(v CVE-2026-78 stdlib HIGH),$(v CVE-2026-79 stdlib HIGH)]},{\"Target\":\"usr/local/bin/crowdsec\",\"Class\":\"lang-pkgs\",\"Vulnerabilities\":[$(v CVE-2026-79 stdlib HIGH)]}" ;; esac
+  printf '{"Results":[{"Target":"img","Class":"os-pkgs","Vulnerabilities":[%s]}%s]}' "$i" "$g" > "$o"
 fi
 S
 printf '#!/bin/sh\n[ "$1" = -r ] && echo "${KREL:-7.3.9-0-lts}"\n' > "$T/bin/uname"
@@ -59,6 +65,16 @@ for SH in sh "${BUSYBOX:+$BUSYBOX sh}"; do
   ok "$(grep -q "^rootfs $T/mnt " "$T/trivy.log" && printf '%s' "$o" | grep -q 'wordpress: 1 critical' && ! printf '%s' "$o" | grep -q 'NOT CHECKED' && grep -q 'image unmount' "$T/podman.log" && echo 1)" "$L: an image built on the VM is scanned from its files, and released" "$o"
   o=$(H GEO=1 UNKNOWN_OS=1); ok "$(printf '%s' "$o" | grep -q 'NOT CHECKED.*wordpress: Trivy did not recognise' && echo 1)" "$L: ...a folder Trivy does not know is not clean" "$o"
   o=$(H GEO=gone TV_FAIL=image); ok "$(printf '%s' "$o" | grep -q 'NOT CHECKED.*wordpress: FATAL' && echo 1)" "$L: ...nor one that cannot be opened" "$o"
+  # Not affected (10.82): only with a reason that holds on this VM, now.
+  F="$T/r/var/lib/wasp-host-scan/findings.json"; na() { jq -r --arg c "$1" '[.[] | select(.cve == $c) | if .na == "" then "affected" else "not" end] | join(",")' "$F"; }
+  o=$(H GOSU=1); rc=$?
+  ok "$([ $rc = 0 ] && printf '%s' "$o" | grep -q 'mariadb: no HIGH or CRITICAL flaw with a fix that anybody could use' && printf '%s' "$o" | grep -q 'Not affected by 1 more: gosu runs once' && [ "$(na CVE-2026-77)" = not ] && grep -q '^critical=0' "${F%/*}/last" && grep -q '^not_affected=1' "${F%/*}/last" && echo 1)" "$L: a flaw in a start-up helper nobody can reach is shown with the reason, and is nothing to do" "rc=$rc $o"
+  o=$(H GOSU=1 IMGV=CVE-2026-5); ok "$(printf '%s' "$o" | grep -q 'mariadb: 0 critical, 1 high' && [ "$(na CVE-2026-5) $(na CVE-2026-77)" = "affected not" ] && echo 1)" "$L: ...a real one beside it still counts" "$o"
+  o=$(H GOSU=1 SETUID=1); ok "$([ "$(na CVE-2026-77)" = affected ] && printf '%s' "$o" | grep -q 'mariadb: 1 critical' && echo 1)" "$L: ...no label when the program could give somebody more rights" "$o"
+  mkdir -p "$T/r/proc/21"; echo gosu > "$T/r/proc/21/comm"; H GOSU=1 >/dev/null; ok "$([ "$(na CVE-2026-77)" = affected ] && echo 1)" "$L: ...nor while it is running" "$(cat "$F")"; rm -rf "$T/r/proc/21"
+  H CSP=off >/dev/null; ok "$([ "$(na CVE-2026-78) $(na CVE-2026-79)" = "not affected" ] && echo 1)" "$L: a CrowdSec add-on that is off is labelled; the same flaw in CrowdSec itself is not" "$(cat "$F")"
+  for x in on gone empty moved; do H CSP=$x >/dev/null; [ "$(na CVE-2026-78)" = affected ] || { echo "label with profiles: $x"; x=bad; break; }; done
+  ok "$([ "$x" != bad ] && echo 1)" "$L: no label when an add-on is in use, or the profiles cannot be read, are empty or are elsewhere" "$(cat "$F")"
   rm -rf "$T/r/lib/modules"/*; mkdir -p "$T/r/lib/modules/9.9.9-0-lts"; A=--quick; o=$(H X=1); rc=$?
   ok "$([ $rc = 1 ] && printf '%s' "$o" | grep -q 'A newer kernel is installed but not running' && printf '%s' "$o" | grep -q '9.9.9-0-lts' && echo 1)" "$L: a kernel waiting for a restart" "$o"
   mkdir -p "$T/r/proc/11" "$T/r/proc/12"; ln -s '/usr/sbin/sshd (deleted)' "$T/r/proc/11/exe"; echo sshd > "$T/r/proc/11/comm"; echo 0::/ > "$T/r/proc/11/cgroup"

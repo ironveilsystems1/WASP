@@ -528,3 +528,9 @@ Notices go to the governance address collected at install — with a warning if 
 A weekly job (Monday 08:00 UTC) emails when an exception lapses within 14 days — enough notice to re-argue it before an update is blocked by it. Silent otherwise.
 
 ---
+
+## Flaws marked "not affected"
+
+A scanner lists what is in an image, not what runs. `wasp-host-scan.sh` (10.82) marks a flaw "not affected" when nobody can use the program that carries it on this VM, says why, and counts it apart. The programs it knows: `gosu` in MariaDB's image (runs once at the start, on a fixed command), `yq` in CrowdSec's (reads CrowdSec's own settings at the start), and CrowdSec's notification add-ons, as long as no profile uses one.
+
+Each reason is checked on the VM at every scan. If the check fails or cannot run, there is no mark. The same flaw in a program that does run is not marked. There is no setting to mark a flaw by hand: to accept one, use the recorded exception that [`update.sh`](updating.md) asks for.

@@ -7,6 +7,8 @@
 #   wasp-hive-report.sh send          collect and push (cron, every 15 minutes)
 #   wasp-hive-report.sh live          only the attacks and blocks since the last
 #                        time, for the Hive's map (cron, every 2 minutes)
+#   wasp-hive-report.sh history [days]   send the attacks CrowdSec still has, once
+#                        (it forgets after some days; the Hive keeps a year)
 #   wasp-hive-report.sh show          print the report, send nothing
 #   wasp-hive-report.sh status        where it reports, and when it last did
 #   wasp-hive-report.sh leave         stop reporting and forget the Hive
@@ -106,7 +108,11 @@ _alerts()    { podman exec crowdsec cscli alerts list --since "$1" --limit 0 -o 
 _decisions() { podman exec crowdsec cscli decisions list --limit 0 -o json 2>/dev/null; }
 # The flaws wasp-host-scan.sh found in Alpine and in the running images, from
 # its report: "CRITICAL CVE-…  package version -> fix", under a line per part.
+# From 10.82 the scan writes them out itself, with the reason for each one that
+# cannot be used here ("na"). The report's own text is read when that is missing.
 _host_findings() {
+  if [ -s "$HOST_STATE/findings.json" ] && [ ! "$HOST_STATE/report" -nt "$HOST_STATE/findings.json" ] \
+     && jq -ce 'if type == "array" then sort_by((.na // "" | length > 0), .severity != "CRITICAL")[:300] else error("") end' "$HOST_STATE/findings.json" 2>/dev/null; then return; fi
   awk '/^  \[/ { w = $0; sub(/^  \[[^]]*\] +/, "", w); sub(/:.*/, "", w); next }
        /^ +(CRITICAL|HIGH) [A-Z]+-/ { s = $1; c = $2; l = $0; sub(/^ +[A-Z]+ [^ ]+ +/, "", l); f = l; sub(/.* -> /, "", f); sub(/ -> .*/, "", l)
          print w "\t" s "\t" c "\t" l "\t" f }' "$HOST_STATE/report" 2>/dev/null | head -200 \
@@ -345,7 +351,7 @@ collect() {
 }
 
 # ── Push ─────────────────────────────────────────────────────────────────────
-push() { # [live]
+push() { # [live|history]   history: the body is ready
   _load_conf || { echo "Not enrolled. Run: wasp-hive-report.sh enroll …" >&2; return 1; }
   [ -r "$TOKEN_FILE" ] || { echo "Token missing: ${TOKEN_FILE}" >&2; return 1; }
   mkdir -p "$STATE"; chmod 700 "$STATE"
@@ -358,6 +364,7 @@ push() { # [live]
     { _alerts 15m | jq -c --arg d "$(_scope)" "$_ATTACKS | .[:1000]" 2>/dev/null || echo '[]'; } > "$STATE/live.a"
     { _decisions | jq -c "$_BLOCKS" 2>/dev/null || echo null; } > "$STATE/live.b"
     jq -n --slurpfile a "$STATE/live.a" --slurpfile b "$STATE/live.b" '{attacks: ($a[0] // [])} + (if $b[0] == null then {} else {blocks: $b[0]} end)' > "$_body" || return 1
+  elif [ "${1:-}" = history ]; then _path=live; _body="$STATE/history.json"
   else
     collect > "$_body" || return 1
   fi
@@ -450,6 +457,21 @@ case "${1:-status}" in
   live)
     [ ! -e /etc/wp-install/staging ] || exit 0
     push live >/dev/null 2>&1 || exit 1 ;;
+  history)
+    _load_conf || { echo "Not enrolled. Run: wasp-hive-report.sh enroll …" >&2; exit 1; }
+    _hd="${2:-90}"; case "$_hd" in ''|*[!0-9]*|????*) echo "Usage: wasp-hive-report.sh history [days, up to 365]" >&2; exit 1 ;; esac
+    mkdir -p "$STATE"; chmod 700 "$STATE"; _hf="$STATE/history.all"; ( umask 077; : > "$_hf" )
+    if ! _alerts "$(( _hd * 24 ))h" | jq -c --arg d "$(_scope)" "$_ATTACKS" > "$_hf" 2>/dev/null || [ ! -s "$_hf" ]; then
+      _bad "CrowdSec could not be asked:  doas podman exec crowdsec cscli alerts list"; rm -f "$_hf"; exit 1; fi
+    _ht=$(jq length "$_hf"); _hi=0
+    while [ "$_hi" -lt "$_ht" ]; do
+      jq -c --argjson i "$_hi" '{attacks: .[$i:$i + 500]}' "$_hf" > "$STATE/history.json"
+      push history || { _bad "The Hive did not take them (${_hi} of ${_ht} sent). Run it again: none is counted twice."; rm -f "$_hf" "$STATE/history.json"; exit 1; }
+      _hi=$((_hi + 500))
+    done
+    if [ "$_ht" = 0 ]; then _ok "CrowdSec has no attack of the last ${_hd} days."
+    else _ok "Sent ${_ht} attack(s). The oldest CrowdSec still had: $(date -u -d "@$(jq '[.[].at] | min' "$_hf")" '+%Y-%m-%d' 2>/dev/null)"; fi
+    rm -f "$_hf" "$STATE/history.json" ;;
   show)
     _load_conf || HIVE_NODE="(not enrolled)"
     collect ;;
@@ -484,5 +506,5 @@ case "${1:-status}" in
   leave)
     rm -f "$CONF" "$TOKEN_FILE" "$STATE/last-ok"
     _ok "This VM no longer reports. Revoke it on the Hive too: hive-admin revoke <node>" ;;
-  *) sed -n '4,12p' "$0"; exit 1 ;;
+  *) sed -n '4,16p' "$0"; exit 1 ;;
 esac

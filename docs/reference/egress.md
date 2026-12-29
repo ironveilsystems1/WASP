@@ -109,11 +109,19 @@ There is no permanent "allow everything". A window takes a reason of at least te
 Squid is a pinned, digest-verified image on the same footing as WordPress, MariaDB and CrowdSec — not an `apk add` at container start, which could not be version-checked. It updates through the same path:
 
 ```sh
-update.sh squid           # digest check, CVE scan, guided update, rollback on failure
+update.sh squid           # digest check, Ubuntu's fixes, CVE scan, rollback on failure
 update.sh all             # includes Squid when egress is enabled
 ```
 
-Canonical maintains the image and backports Squid CVE fixes into it, so a filtering proxy does not silently age on the one axis — vulnerabilities — that its whole purpose depends on.
+Ubuntu backports Squid's fixes into its **package**; the **image** is rebuilt rarely. In December 2026 `latest` was 13 months old, with six HIGH flaws that had a fix. So WASP (10.82) adds Ubuntu's security updates in a layer over the pinned image, built on the VM by `wasp-squid-image.sh`. `update.sh squid` offers that whenever the running image has a flaw with a fix, even if the pinned digest has not moved. The new image is used only after a completed scan, and only if WordPress still gets out through it; otherwise the old one comes back. The daily host scan names Squid when a new fix is out.
+
+`wasp-squid-image.sh` does that work, and you rarely need it by hand. To see what a Squid image lacks without changing anything:
+
+```sh
+doas wasp-squid-image.sh flaws "$(doas podman inspect squid --format '{{.ImageName}}')"
+```
+
+No output means no HIGH or CRITICAL flaw with a fix. Exit code 3 means it could not be scanned, which is not the same thing.
 
 ### What it does not do
 

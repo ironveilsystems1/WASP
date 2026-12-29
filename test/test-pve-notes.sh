@@ -79,6 +79,25 @@ for SH in /bin/sh "${BUSYBOX:-$(command -v busybox || echo /nonexistent)} sh"; d
   out=$(WASP_VARS="$T/vars-old.sh" WASP_ALPINE_RELEASE_FILE="$T/rel" $SH "$TOOL" '500;reboot' 2>&1); rc=$?
   [ "$rc" = 1 ] && ! printf '%s' "$out" | grep -q '^VMID=' && _p "$L: an ID that is not a number is refused" || _f "$L: bad vmid" "$out"
 done
+# ── full (10.82): the notes anew, the operator's own kept ──
+printf "WASP_VERSION='10.82'\nPVE_VMID='500'\nWP_DOMAIN='www.example.com'\nWP_SCHEME='https'\nWP_ADMIN_SLUG='door'\nADMIN_CIDR='10.0.0.0/24'\nPROXY_IP='10.0.0.9'\nADMIN_USER='ops'\n" > "$T/vars-full.sh"
+for SH in /bin/sh "${BUSYBOX:-$(command -v busybox || echo /nonexistent)} sh"; do
+  L=$(printf '%s' "$SH" | awk '{print ($2=="sh") ? "busybox" : "host"}')
+  # The printed command, with the host's /root moved into the test's folder.
+  _full() { : > "$T/written.md"; WASP_NOTES_IP=192.0.2.5 WASP_VARS="$T/vars-full.sh" WASP_ALPINE_RELEASE_FILE="$T/rel" $SH "$TOOL" full | grep '^VMID=' | sed "s#O=/root/notes-#O=$T/old-$1-#" > "$T/full-cmd"; PATH="$T/bin:$PATH" bash "$T/full-cmd" 2>&1; }
+  _cfg "$T/notes.md"; o=$(_full "$L-1"); w=$(cat "$T/written.md")
+  grep -qx '\*\*Installed\*\* 2026-10-17' <<<"$w" && grep -qx '\*\*Build\*\* 10.82' <<<"$w" && grep -qF '](https://www.example.com/door)' <<<"$w" && grep -qF '`ssh ops@192.0.2.5`' <<<"$w" && ! grep -q '@@\|#DATE#' <<<"$w" \
+    && _p "$L: full: every value filled in, the install date taken from the old notes" || _f "$L: full" "$o $w"
+  grep -q "it's \"the fire site\"" <<<"$w" && [ "$(cat "$T/old-$L-1"-*)" = "$(cat "$T/notes.md")" ] && _p "$L: ...text it does not know is kept at the end, and the old notes in a file" || _f "$L: full, own notes" "$w"
+  cp "$T/written.md" "$T/w2.md"; _cfg "$T/w2.md"; _full "$L-2" >/dev/null; [ "$(cat "$T/w2.md")" = "$(cat "$T/written.md")" ] && _p "$L: ...and run again, nothing changes" || _f "$L: full twice" "$(diff "$T/w2.md" "$T/written.md")"
+  { cat "$T/w2.md"; echo; echo "Tony has the key."; } > "$T/w3.md"; _cfg "$T/w3.md"; _full "$L-3" >/dev/null
+  [ "$(grep -c 'Tony has the key' "$T/written.md")" = 1 ] && [ "$(grep -c '^#### Your own notes' "$T/written.md")" = 1 ] && _p "$L: ...what is written under Your own notes stays" || _f "$L: own section" "$(cat "$T/written.md")"
+  printf '#!/bin/sh\necho "no such VM" >&2; exit 2\n' > "$T/nobin-pvesh"; mkdir -p "$T/bad"; cp "$T/nobin-pvesh" "$T/bad/pvesh"; cp "$T/bin/qm" "$T/bad/qm"; chmod +x "$T/bad/"*
+  : > "$T/written.md"; o=$(PATH="$T/bad:$PATH" bash "$T/full-cmd" 2>&1); [ ! -s "$T/written.md" ] && grep -q 'not changed' <<<"$o" && _p "$L: ...unreadable notes are not written" || _f "$L: full unreadable" "$o"
+done
+n=$(HN=wp01 REPO_DIR="$REPO" WP_DOMAIN='a&b|`x`.example' VM_IP=192.0.2.7 VMID=9 ADMIN_USER=ops ALPINE_VER=3.25 WASP_VERSION=1 bash -c 'eval "$(sed -n "/^_wasp_vm_notes() {/,/^}/p" "$1/lib/07-vm-create-and-start.sh")"; _wasp_vm_notes' _ "$REPO")
+grep -q '^## abx.example$' <<<"$n" && ! grep -q '@@' <<<"$n" && ! LC_ALL=C grep -q '[^ -~]' <<<"$n" \
+  && _p "the installer writes the same text: plain ASCII, no markup from a name" || _f "render" "$n"
 # The installer records the ID in vars.sh.
 grep -q '^PVE_VMID=$(_vars_q "${VMID:-}")$' "$REPO/lib/06-vars-and-payload-inject.sh" \
   && _p "the installer records PVE_VMID in vars.sh" || _f "PVE_VMID not recorded at install"

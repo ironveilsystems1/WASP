@@ -54,126 +54,14 @@ msg_info "Creating VM ${VMID} (${HN})…"
 # The login URL especially: a VM once served "/<slug>-login" while the
 # operator was visiting "/<slug>", and nothing on screen said which build was
 # installed. That cost hours.
-#
-# QUOTED heredoc plus placeholder substitution, deliberately. This document is
-# full of shell syntax — backticks for Markdown code spans, ${...} in example
-# commands — and an unquoted heredoc would EXECUTE every backticked command on
-# the Proxmox host while building the description. The first draft of this did
-# exactly that; test/check-heredoc-backticks.py flagged 27 of them. Quoting the
-# delimiter makes the whole block inert, and the values are substituted
-# afterwards where nothing can be interpreted.
-
 _wasp_vm_notes() {
-  # ── Proxmox VM notes ────────────────────────────────────────────────────────
-  # Rendered in a NARROW side panel, so this is written for roughly 46 columns
-  # and stacked vertically rather than laid out in wide rows. Proxmox scrolls
-  # the panel down happily; it does not wrap long lines gracefully, and a table
-  # wider than the panel is simply cut off.
-  #
-  # PURE ASCII, deliberately. The previous version used em-dashes, middots and
-  # arrows, and the panel rendered them as replacement characters -- the title
-  # read "WASP ??? WordPress Alpine Sec". Whatever encoding Proxmox applies
-  # between `qm set --description` and the web UI is not worth fighting, so
-  # nothing here is above codepoint 127.
-  local _login
-  if [[ -n "${WP_ADMIN_SLUG:-}" ]]; then _login="/${WP_ADMIN_SLUG}"; else _login="/wp-login.php"; fi
-
-  cat <<'NOTES' | sed \
-    -e "s|@@LOGIN@@|${WP_SCHEME:-https}://${WP_DOMAIN:-<vm-ip>}${_login}|g" \
-    -e "s|@@VMID@@|${VMID}|g" \
-    -e "s|@@BUILD@@|${WASP_VERSION:-unknown}|g" \
-    -e "s|@@ALPINE@@|${ALPINE_VER}|g" \
-    -e "s|@@DATE@@|$(date '+%Y-%m-%d')|g" \
-    -e "s|@@ADMINIP@@|${ADMIN_CIDR:-any} ${ALLOWED_ADMIN_IP:-}|g" \
-    -e "s|@@PROXY@@|${PROXY_IP:-none}|g" \
-    -e "s|@@ADMIN@@|${ADMIN_USER:-admin}|g" \
-    -e "s|@@IP@@|${VM_IP:-dhcp}|g"
-### WASP
-
-WordPress Alpine Security Platform
-
-**Build** @@BUILD@@
-**Alpine** @@ALPINE@@ (built from Alpine's packages; record in /etc/wp-install/base-image.txt)
-**Installed** @@DATE@@
-
----
-
-**Admin login**
-@@LOGIN@@
-
-**SSH**
-`ssh @@ADMIN@@@@@IP@@`
-
-**Console**
-`qm terminal @@VMID@@`
-
----
-
-#### Access
-
-| | |
-|-|-|
-|wp-admin from|@@ADMINIP@@|
-|Proxy|@@PROXY@@|
-
-Anything else gets 403. Root SSH is off.
-
----
-
-#### First steps
-
-1. Finish WordPress setup at the
-   login URL above.
-2. Enable 2FA in your profile.
-   **Print the backup codes.**
-3. Run the commission check:
-   `wasp-menu` then 7 then 1
-
----
-
-#### Day to day
-
-`wasp-menu` for everything.
-
-| | |
-|-|-|
-|Health|`validate-wordpress.sh --check`|
-|Updates|`update.sh check`|
-|Backups|`wasp-offsite-backup.sh status`|
-|Triage|`wasp-triage.sh`|
-
-Prefix with `doas` when logged in
-as the admin user.
-
----
-
-#### If something looks wrong
-
-`doas wasp-triage.sh` checks for
-known defects and says what to do.
-
-`doas wasp-capture.sh report` bundles
-diagnostics, redacted, to send on.
-
----
-
-#### Recovery
-
-Backups: `/root/wp-db-backups/`
-
-Off-site copies are encrypted with
-the age key. **Without that key they
-cannot be read.** Store it somewhere
-that survives you being unavailable.
-
-See docs/KEY-CUSTODY.md
-
----
-
-*Notes are generated at install and
-not updated afterwards. The VM is the
-source of truth.*
-NOTES
+  # The text is in payload/bin/wasp-pve-notes.sh, which also writes it anew for a
+  # VM that has been upgraded (10.82). One copy, so the two cannot drift apart.
+  local _site="${WP_DOMAIN:-$HN}"
+  N_SITE="$_site" N_URL="${WP_SCHEME:-https}://${_site}/" N_LOGIN="${WP_SCHEME:-https}://${_site}/${WP_ADMIN_SLUG:-wp-login.php}" \
+    N_BUILD="${WASP_VERSION:-unknown}" N_ALPINE="${ALPINE_VER}" N_DATE="$(date '+%Y-%m-%d')" \
+    N_ADMINIP="${ADMIN_CIDR:-any} ${ALLOWED_ADMIN_IP:-}" N_PROXY="${PROXY_IP:-none}" N_ADMIN="${ADMIN_USER:-admin}" \
+    N_IP="${VM_IP:-vm-ip}" N_VMID="${VMID}" sh "${REPO_DIR}/payload/bin/wasp-pve-notes.sh" render
 }
 
 qm create "$VMID" \

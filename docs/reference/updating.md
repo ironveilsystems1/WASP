@@ -52,6 +52,8 @@ Alpine supports a release's community repository only until the next release. Po
 
 The installer writes each VM's notes on the Proxmox host: build, Alpine release and install date. Nothing changed them afterwards, so an upgraded VM still showed the build it was installed with. The VM cannot change them itself: it holds no Proxmox credential, by design. `wasp-pve-notes.sh` prints one command to run on the host, as root. It reads the notes with `pvesh`, sets the `**Build**` line and the Alpine release, adds or replaces one `**Upgraded**` line, and writes them back with `qm set`. Every other line is kept, the operator's own notes included, and nothing is written if the notes cannot be read. A VM installed from 10.49 records its Proxmox ID; an older one names it: `wasp-pve-notes.sh 500`.
 
+`wasp-pve-notes.sh full` (10.82) prints a command that writes the whole notes in this release's form: links to the site, the sign-in page and the manual, how to get in, and the few commands a day needs. What you wrote yourself is kept under **Your own notes** at the end, and the old notes are saved in `/root` on the host.
+
 **A VM built before 10.18** has no `wasp-upgrade.sh` yet. Run it from the release once; it installs itself:
 
 ```sh

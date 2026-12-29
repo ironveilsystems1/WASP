@@ -6,6 +6,17 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.82 — The filter's own flaws
+
+- **Fixed: Squid ran with six HIGH flaws that had a fix.** Squid is the filter every site's outgoing traffic passes through. `update.sh squid` said "already on target" because the pinned image had not changed; Canonical had not rebuilt it for 13 months, while Ubuntu had long fixed the packages in it. WASP now adds Ubuntu's security updates in a layer over the pinned image, on the VM. `update.sh squid` offers that when the running image has a flaw with a fix, and a new VM starts with it.
+- **The new Squid is used only after a completed scan**, only if it adds no flaw, and only if WordPress still gets out through it. Otherwise the old one comes back.
+- **New: flaws nobody can use are marked "not affected", with the reason**, in the daily scan of the VM and in the [Hive](docs/HIVE.md) (2.4). MariaDB's image carries 30 in a helper that runs once at the start, on a fixed command; CrowdSec's carries more in add-ons that are switched off. They are still listed, and no longer counted as something to do. The VM checks each reason at every scan, and no answer means no mark. [How](docs/reference/scanning.md#flaws-marked-not-affected)
+- **Fixed: the Hive got at most 12 flaws per image**, because it read them from the shortened report. It gets the scan's full list now.
+- **New: `wasp-hive-report.sh history`** sends the Hive the attacks CrowdSec still has from before the VM joined. The Hive (2.4) keeps them for a year; CrowdSec forgets after days, and its website after 500 a month.
+- **The VM's notes in Proxmox are clearer**: links to the site, the sign-in page and the manual, then how to get in and what to run. `wasp-pve-notes.sh full` prints the command that gives an older VM the same, with your own notes kept.
+- **Removed: `docs/wasp-logo.png`**, the old logo, 1.4 MB that nothing used. The IronVeil WASP seal stays.
+- **The restore drill and the code lock are proven on a real VM**: a backup restored as a second machine, with its site, database and lock as they were ([TODO.md](TODO.md)).
+
 ## 10.81 — What an outside review of 10.80 found
 
 - **Fixed: putting back an old theme or plugin could lose it.** If `wasp-library.sh` failed halfway, on a full disk for example, half a plugin stayed live and the good copy was thrown away. The exchange is now one step, and whatever stops it, what was live is live again. A new plugin that takes the site down, or does not become active, is taken out.

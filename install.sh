@@ -179,12 +179,12 @@ fi
 # that is silently wrong is worse than one that carries less information.
 #
 # If a build stamp is wanted again later, generate it rather than typing it.
-WASP_RELEASE="10.81"
-WASP_VERSION="10.81"
+WASP_RELEASE="10.82"
+WASP_VERSION="10.82"
 # One line, this release only (10.45): validate-wordpress.sh prints it under
 # its header, and it used to carry every release back to 10.12. CHANGELOG.md
 # holds the history.
-WASP_VERSION_NOTE="10.81: library installs that fail halfway are undone whole, a site reports only its own attacks, an egress test that knows an error from a refusal"
+WASP_VERSION_NOTE="10.82: Ubuntu's security updates are added to the Squid image on the VM; flaws nobody can use are marked with the reason"
 
 # Persist a durable record that this install skipped signature verification.
 # validate-wordpress.sh and wasp-testreport.sh surface it, so an unverified

@@ -203,6 +203,7 @@ install -m 0755 "${PAYLOAD_DIR}/bin/wasp-appsec.sh" /usr/local/bin/wasp-appsec.s
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-fw-rule.sh" /usr/local/bin/wasp-fw-rule.sh
 # 10.78: both optional, and neither changes anything until it is used.
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-code-lock.sh" /usr/local/bin/wasp-code-lock.sh
+install -m 0755 "${PAYLOAD_DIR}/bin/wasp-squid-image.sh" /usr/local/bin/wasp-squid-image.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-attack-map.sh" /usr/local/bin/wasp-attack-map.sh
 install -m 0755 "${PAYLOAD_DIR}/bin/wasp-library.sh" /usr/local/bin/wasp-library.sh
 # 10.31: the SIEM event log (docs/SIEM.md). Created now, 33:33, so the
