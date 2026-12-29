@@ -664,15 +664,19 @@ fetch)
           fi
         fi
       fi
+      # Asked for over https, it must arrive over https: a redirect to http:// would let
+      # anybody on the way swap the site that is about to be imported (10.85).
+      _imp_red='=http,https'; case "$_src" in https://*) _imp_red='=https' ;; esac
+      [ "$_imp_red" = '=https' ] || _warn "Plain http://: anybody on the way can read or change this file. Use https if the host has it."
       _note "Downloading to ${INBOX}/${_name} …"
       if [ -n "$_imp_proxy" ]; then
-        curl -fL --progress-bar -x "$_imp_proxy" -o "${INBOX}/${_name}" "$_src" \
+        curl -fL --progress-bar -x "$_imp_proxy" --proto-redir "$_imp_red" -o "${INBOX}/${_name}" "$_src" \
           || { _bad "Download failed."
                _note "A 403 from the proxy means the host is not allowlisted."
                _note "Check:  podman exec squid tail -5 /var/log/squid/access.log"
                exit 1; }
       else
-        curl -fL --progress-bar -o "${INBOX}/${_name}" "$_src" || { _bad "Download failed."; exit 1; }
+        curl -fL --progress-bar --proto-redir "$_imp_red" -o "${INBOX}/${_name}" "$_src" || { _bad "Download failed."; exit 1; }
       fi
       _imp_close
       # A share page returns HTML that is the right shape and the wrong thing.

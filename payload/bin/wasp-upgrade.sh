@@ -136,7 +136,9 @@ _fetch_latest() {
   _note "$_url"
   _frc=0
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --max-time 300 --max-filesize 209715200 -o "${_dst}.part" "$_url" 2>"${STATE}/fetched/error" || _frc=$?
+    # The signature decides whether it is a release; a redirect to http:// ends here
+    # all the same (10.85).
+    curl -fsSL --proto-redir '=https' --max-time 300 --max-filesize 209715200 -o "${_dst}.part" "$_url" 2>"${STATE}/fetched/error" || _frc=$?
   else
     wget -q -T 300 -O "${_dst}.part" "$_url" 2>"${STATE}/fetched/error" || _frc=$?
   fi

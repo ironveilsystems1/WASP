@@ -29,7 +29,7 @@ set -u
 set -o pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
+trap 'kill ${REDIR_PID:-} 2>/dev/null; rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 _p() { PASS=$((PASS+1)); printf '  [PASS] %s\n' "$1"; }
 _f() { FAIL=$((FAIL+1)); printf '  [FAIL] %s\n         %s\n' "$1" "${2:-}"; }
@@ -59,6 +59,32 @@ REL="$T/rel/wasp-$NEWVER"
 # A tarball with a ../ member (GNU tar strips those when creating, so python writes it).
 python3 -c 'import io,tarfile,sys
 t=tarfile.open(sys.argv[1],"w:gz"); d=b"hi\n"; i=tarfile.TarInfo("wasp-x/../../escape"); i.size=len(d); t.addfile(i,io.BytesIO(d)); t.close()' "$T/evil.tar.gz"
+# An https server that sends /release.tar.gz on to http://, and /same/ on to itself (10.85).
+REDIR=""
+if command -v openssl >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+  printf '[req]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=localhost\n[e]\nsubjectAltName=DNS:localhost\nbasicConstraints=critical,CA:true\n' > "$T/redir.cnf"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$T/redir.key" -out "$T/redir.pem" -days 2 -config "$T/redir.cnf" 2>/dev/null
+  cat > "$T/redir.py" <<'PY'
+import http.server, ssl, sys, threading
+d = sys.argv[1]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        to = {"/release.tar.gz": "http://localhost:%d/ok" % plain.server_port, "/same/release.tar.gz": "/ok"}.get(self.path) if self.server is tls else None
+        if to:
+            self.send_response(302); self.send_header("Location", to); self.end_headers(); return
+        b = open(d + "/release.tar.gz", "rb").read()
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+plain = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); tls = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(d + "/redir.pem", d + "/redir.key"); tls.socket = c.wrap_socket(tls.socket, server_side=True)
+threading.Thread(target=plain.serve_forever, daemon=True).start()
+open(d + "/redir.port", "w").write(str(tls.server_port)); tls.serve_forever()
+PY
+  python3 -I "$T/redir.py" "$T" 2>"$T/redir.err" & REDIR_PID=$!
+  for _i in $(seq 1 50); do [ -s "$T/redir.port" ] && break; sleep 0.2; done
+  REDIR=$(cat "$T/redir.port" 2>/dev/null || true)
+  [ -n "$REDIR" ] || _f "the redirect server did not start" "$(cat "$T/redir.err")"
+fi
 
 _suite() { # label shell PATH
   L="$1"; SH="$2"; PP="$3"; W="$T/$L"; mkdir -p "$W/bin" "$W/hookbin"
@@ -154,6 +180,15 @@ EOF
   out=$(export WASP_RELEASE_URL="file://$T/no-such-release.tar.gz"; _u check); rc=$?
   [ "$rc" != 0 ] && printf '%s' "$out" | grep -q 'Could not download' && printf '%s' "$out" | grep -q 'name a release you have' \
     && _p "$L: a failed download says so and how to give a release instead" || _f "$L: fetch fail" "rc=$rc $out"
+  # 10.85: https that sends the download on to http://. The http end serves a good, signed
+  # release, so without the refusal this passes every other check.
+  if [ -n "${REDIR:-}" ]; then
+    out=$(export CURL_CA_BUNDLE="$T/redir.pem" WASP_RELEASE_URL="https://localhost:${REDIR}/release.tar.gz"; _u check); rc=$?
+    [ "$rc" != 0 ] && printf '%s' "$out" | grep -q 'Could not download' && printf '%s' "$out" | grep -qi 'protocol' \
+      && _p "$L: https that redirects to http:// is refused" || _f "$L: redirect to http" "rc=$rc $out"
+    out=$(export CURL_CA_BUNDLE="$T/redir.pem" WASP_RELEASE_URL="https://localhost:${REDIR}/same/release.tar.gz"; _u check); rc=$?
+    [ "$rc" = 0 ] && printf '%s' "$out" | grep -q 'Signature valid' && _p "$L: ...and one that stays on https is followed" || _f "$L: redirect to https" "rc=$rc $out"
+  fi
   out=$(export WASP_RELEASE_URL="http://releases.example/wasp.tar.gz"; _u check); rc=$?
   [ "$rc" != 0 ] && printf '%s' "$out" | grep -q 'must be https' && _p "$L: a plain-http release URL is refused" || _f "$L: http url" "rc=$rc $out"
   _snap > "$W/s1"; cmp -s "$W/s0" "$W/s1" && _p "$L: ...none of which changed anything" || _f "$L: refusals changed files" ""

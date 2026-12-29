@@ -41,7 +41,9 @@ _leaf week 5 "DNS:site.example,DNS:www.site.example"
 # Issued some time ago: openssl ca takes both dates.
 _dated() {  # name days-ago days-left
   openssl req -newkey rsa:2048 -nodes -keyout "$1.key" -out "$1.csr" -subj "/CN=$1" -config x.cnf 2>/dev/null
-  : > "$1.db"; printf '%s\n' "0$RANDOM" | cut -c1-4 | sed 's/^/10/' > "$1.srl"
+  # Sixteen hex digits. It was 10 and part of $RANDOM, which has an odd number of
+  # digits when that is 10 to 99, and openssl refuses an odd number (10.85).
+  : > "$1.db"; openssl rand -hex 8 > "$1.srl"
   printf '[ca]\ndefault_ca=d\n[d]\ndatabase=%s\nserial=%s\nnew_certs_dir=.\ndefault_md=sha256\npolicy=p\nx509_extensions=leaf\n[p]\ncommonName=supplied\n[leaf]\nbasicConstraints=CA:false\nsubjectAltName=DNS:site.example,DNS:www.site.example\n' "$1.db" "$1.srl" > ca.cnf
   openssl ca -batch -config ca.cnf -cert int.pem -keyfile int.key -in "$1.csr" -out "$1.pem" -notext \
     -startdate "$(date -u -d "@$(( $(date +%s) - $2 * 86400 ))" +%Y%m%d%H%M%SZ)" -enddate "$(date -u -d "@$(( $(date +%s) + $3 * 86400 ))" +%Y%m%d%H%M%SZ)" 2> "$1.err"
@@ -51,7 +53,9 @@ _dated soon 85 5
 _dated wlate 5 1
 _dated q20 70 20
 _leaf apex 25 "DNS:site.example"
-[ -s good.chain.pem ] && [ -s apex.chain.pem ] || { _f "could not make test certificates" ""; exit 1; }
+for _c in good week soon wlate q20 apex; do
+  [ -s "$_c.pem" ] || { _f "could not make the test certificate '$_c'" "$(tail -3 "$_c.err" 2>/dev/null)"; exit 1; }
+done
 
 cat > serve.py <<'PY'
 import socket, ssl, sys, threading
@@ -72,7 +76,8 @@ _serve() {  # chain key -> port
   _pt=$(_port)
   python3 -I serve.py "$_pt" "$1" "$2" > "srv.$_pt" 2>&1 &
   PIDS="$PIDS $!"
-  for _i in 1 2 3 4 5 6 7 8 9 10; do grep -q ready "srv.$_pt" 2>/dev/null && break; sleep 0.3; done
+  for _i in $(seq 1 50); do grep -q ready "srv.$_pt" 2>/dev/null && break; sleep 0.3; done
+  grep -q ready "srv.$_pt" || echo "  the test server for $1 did not start: $(tail -1 "srv.$_pt")" >&2
   echo "$_pt"
 }
 P_GOOD=$(_serve good.chain.pem good.key)

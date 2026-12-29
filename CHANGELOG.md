@@ -6,6 +6,13 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.85 — https all the way
+
+- **Fixed: a download that starts on `https://` could be sent on to `http://`.** curl follows a redirect to plain http unless told not to. Now refused for: the installer's own download, a WASP release, the GeoIP database and module, and a site fetched for an import. A release's signature and the module's checksum would still have caught a swapped file; an import had nothing after it but the scan, and the GeoIP database nothing at all.
+- An import given a plain `http://` address still works, and says what that means.
+- `test/check-https-redirects.py` fails the build when a new download leaves this out.
+- **Fixed: the certificate test failed at random** (seen once, on Alpine, for 10.83; the same commit passed beside it). It made a serial number with an odd number of digits about once in 120 runs, OpenSSL refused it, and the test's server never started. The certificate check itself was right.
+
 ## 10.84 — Who it helps, and why
 
 Documentation only. The code a VM runs is that of 10.83, so there is no hurry to upgrade.

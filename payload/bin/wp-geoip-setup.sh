@@ -127,7 +127,7 @@ cat > /home/wpuser/wp/geoip-build/Containerfile << CONTAINERFILE
 FROM ${CURRENT_WP_IMAGE} AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
       apache2-dev libmaxminddb-dev build-essential curl ca-certificates \
-    && curl -fsSL -o /tmp/mod_maxminddb.tar.gz "${MMDB_ASSET_URL}" \
+    && curl -fsSL --proto '=https' --proto-redir '=https' -o /tmp/mod_maxminddb.tar.gz "${MMDB_ASSET_URL}" \
     && echo "${MMDB_SHA256}  /tmp/mod_maxminddb.tar.gz" | sha256sum -c - \
     && mkdir -p /tmp/build && tar xzf /tmp/mod_maxminddb.tar.gz -C /tmp/build --strip-components=1 \
     && cd /tmp/build && ./configure --with-apxs=/usr/bin/apxs && make \
@@ -180,7 +180,7 @@ echo "Fetching GeoLite2-Country database…"
 # redirect URL is already pre-signed, so no credentials are needed there.
 # With -L, %{http_code} reports the FINAL response (200 from the CDN). The
 # weekly refresh cron already uses -fsSL; this makes the initial fetch match.
-HTTP_CODE=$(curl -sSL -o /tmp/geolite2-country.tar.gz -w '%{http_code}' \
+HTTP_CODE=$(curl -sSL --proto '=https' --proto-redir '=https' -o /tmp/geolite2-country.tar.gz -w '%{http_code}' \
   --netrc-file "$MAXMIND_NETRC" \
   'https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz')
 if [ "$HTTP_CODE" != "200" ]; then
@@ -489,7 +489,7 @@ URL='https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suff
 _wd=$(mktemp -d) || exit 1
 trap 'rm -rf "$_wd"' EXIT INT TERM
 
-if ! curl -fsSL --max-time 180 --netrc-file "$NETRC" "$URL" -o "$_wd/db.tar.gz"; then
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --max-time 180 --netrc-file "$NETRC" "$URL" -o "$_wd/db.tar.gz"; then
   logger -t geoip-update "download FAILED — keeping the existing database"
   exit 1
 fi

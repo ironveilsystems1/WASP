@@ -106,7 +106,8 @@ else
   fi
 
   ARCHIVE="${_WPVM_BOOTSTRAP_DIR}/src.tar.gz"
-  curl -fsSL "$TARBALL_URL" -o "$ARCHIVE" || {
+  # An address that starts with https:// must not end on http:// (10.85).
+  curl -fsSL --proto '=https' --proto-redir '=https' "$TARBALL_URL" -o "$ARCHIVE" || {
     echo "FATAL: could not download ${TARBALL_URL}" >&2
     echo "  Check network access from this host, and that '${REPO_REF}' is a real branch or commit." >&2
     rm -rf "$_WPVM_BOOTSTRAP_DIR"
@@ -179,12 +180,12 @@ fi
 # that is silently wrong is worse than one that carries less information.
 #
 # If a build stamp is wanted again later, generate it rather than typing it.
-WASP_RELEASE="10.84"
-WASP_VERSION="10.84"
+WASP_RELEASE="10.85"
+WASP_VERSION="10.85"
 # One line, this release only (10.45): validate-wordpress.sh prints it under
 # its header, and it used to carry every release back to 10.12. CHANGELOG.md
 # holds the history.
-WASP_VERSION_NOTE="10.84: documentation only: who it helps, why it was built, and corrections; the code is that of 10.83"
+WASP_VERSION_NOTE="10.85: a download that starts on https can no longer be sent on to plain http"
 
 # Persist a durable record that this install skipped signature verification.
 # validate-wordpress.sh and wasp-testreport.sh surface it, so an unverified
