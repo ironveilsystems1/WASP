@@ -6,7 +6,16 @@ add_action('admin_menu', function () {
     add_theme_page('WASP designs', 'WASP designs', 'edit_theme_options', 'wasp-designs', 'wasp_starter_admin_page');
 });
 
-/** Makes a new page from the design and shows it as the front page. Nothing is deleted or overwritten. */
+/** What a page made from a design looked like, to know later whether somebody worked on it. */
+function wasp_starter_page_mark($id) {
+    return md5(get_post_field('post_title', $id, 'raw') . "\n" . get_post_field('post_content', $id, 'raw'));
+}
+
+/**
+ * Makes new pages from the design and shows the first as the front page. Nothing
+ * somebody worked on is touched. Pages of the design before that nobody changed
+ * go to the bin, so their invented people are not left standing at an address.
+ */
 add_action('admin_post_wasp_use_design', function () {
     $d = isset($_POST['design']) && is_string($_POST['design']) ? $_POST['design'] : '';
     check_admin_referer('wasp_use_design');
@@ -14,27 +23,46 @@ add_action('admin_post_wasp_use_design', function () {
         wp_die('Only an administrator can change the design of this site.', '', array('response' => 403));
     }
     if (!isset(wasp_starter_designs()[$d])) { wp_die('There is no such design.', '', array('response' => 400)); }
-    $id = wp_insert_post(wp_slash(array(
-        'post_type' => 'page', 'post_status' => 'publish', 'comment_status' => 'closed',
-        'post_title' => 'Home', 'post_content' => wasp_starter_blocks('page-' . $d),
-    )), true);
+    $before = array_map('intval', (array) get_option('wasp_starter_pages', array()));
+    $front  = (int) get_option('page_on_front');
+    $untouched = function ($old) { return get_post_status($old) === 'publish' && get_post_meta($old, '_wasp_starter_mark', true) === wasp_starter_page_mark($old); };
+    foreach ($before as $old) {
+        if ($untouched($old)) { wp_trash_post($old); }
+    }
+    // First the pages, so that they know each other's addresses; then what is in them.
+    $page = array('post_type' => 'page', 'post_status' => 'publish', 'comment_status' => 'closed', 'post_content' => '', 'meta_input' => array('_wp_page_template' => 'page-wide'));
+    $made = array();
+    foreach (wasp_starter_pages($d) as $key => $title) {
+        $made[$key] = wp_insert_post($page + array('post_title' => $title, 'post_name' => $key), true);
+        if (is_wp_error($made[$key])) { wp_die(esc_html($made[$key]->get_error_message())); }
+    }
+    $id = wp_insert_post($page + array('post_title' => 'Home'), true);
     if (is_wp_error($id)) { wp_die(esc_html($id->get_error_message())); }
+    update_option('wasp_starter_pages', $made);
+    foreach (array('' => $id) + $made as $key => $n) {
+        wp_update_post(wp_slash(array('ID' => $n, 'post_content' => wasp_starter_blocks('page-' . $d . ($key === '' ? '' : "-$key")))));
+        update_post_meta($n, '_wasp_starter_mark', wasp_starter_page_mark($n));
+    }
     update_option('wasp_starter_design', $d);
     update_option('show_on_front', 'page');
     update_option('page_on_front', $id);
+    if ($front && $untouched($front)) { wp_trash_post($front); }   // last: the site is never without a front page
     wp_safe_redirect(admin_url('themes.php?page=wasp-designs&used=' . $d));
     exit;
 });
 
-/** What is still a sample on the front page, where the person who can fix it sees it. */
+/** What is still a sample, where the person who can fix it sees it. */
 add_action('admin_notices', function () {
     $s = get_current_screen();
     if (!$s || !in_array($s->id, array('dashboard', 'edit-page', 'appearance_page_wasp-designs'), true) || !current_user_can('edit_pages')) { return; }
-    $front = (int) get_option('page_on_front');
-    $left  = $front ? wasp_starter_samples((string) get_post_field('post_content', $front, 'raw')) : array();
-    if (!$left) { return; }
-    printf('<div class="notice notice-warning"><p><strong>Your front page still has sample details:</strong> %s. Search engines are asked to stay away until they are gone. <a href="%s">Edit the page</a></p></div>',
-        esc_html(implode(', ', array_slice($left, 0, 6))), esc_url(get_edit_post_link($front, 'raw')));
+    $n = 0; $say = array();
+    foreach (wasp_starter_sample_pages() as $id => $left) {
+        if (++$n > 6) { $say[] = 'and more'; break; }
+        $say[] = sprintf('<a href="%s">%s</a> (%s)', esc_url(get_edit_post_link($id, 'raw')), esc_html(get_the_title($id)), esc_html(implode(', ', array_slice($left, 0, 4))));
+    }
+    if (!$say) { return; }
+    printf('<div class="notice notice-warning"><p><strong>Your site still has sample details</strong> on: %s. Search engines are asked to stay away from %s until they are gone.</p></div>',
+        implode('; ', $say), $n === 1 ? 'that page' : 'those pages');
 });
 
 /** The list of what WASP already does; the welcome page has the same in short. */
@@ -72,11 +100,11 @@ function wasp_starter_admin_page() {
 @media(max-width:600px){.wasp-designs dl{grid-template-columns:1fr;gap:.25rem}.wasp-designs dd{margin-bottom:1rem}}
 </style>
 <h1>WASP designs</h1>
-<?php if ($used) : ?><div class="notice notice-success"><p><strong><?php echo esc_html(wasp_starter_designs()[$used][0]); ?> is now your front page.</strong> The page you had before is still under Pages. Next: put in your own words. <a href="<?php echo esc_url(get_edit_post_link((int) get_option('page_on_front'), 'raw')); ?>">Edit the page</a>, or <a href="<?php echo esc_url(home_url('/')); ?>">look at it</a>.</p></div><?php endif; ?>
-<p class="intro">Pick the design that is closest to what you do. Everything in it can be changed, moved or removed in the normal WordPress editor. Colours and fonts are under <a href="<?php echo esc_url(admin_url('site-editor.php?p=/styles')); ?>">Appearance, Editor, Styles</a>.</p>
+<?php if ($used) : ?><div class="notice notice-success"><p><strong><?php echo esc_html(wasp_starter_designs()[$used][0]); ?> is now your front page.</strong> Pages you had before are still under Pages; samples nobody changed are in the bin.<?php if ($n = count(wasp_starter_pages($used))) { printf(' %d more pages were made and are in the menu; rename or delete them under Pages and the menu follows.', $n); } ?> Next: put in your own words. <a href="<?php echo esc_url(get_edit_post_link((int) get_option('page_on_front'), 'raw')); ?>">Edit the page</a>, or <a href="<?php echo esc_url(home_url('/')); ?>">look at it</a>.</p></div><?php endif; ?>
+<p class="intro">Pick the design that is closest to what you do. Everything in it can be changed, moved or removed in the normal WordPress editor. Click a sample picture and choose Replace to put in your own: your door, your desk, your people at work. Colours and fonts are under <a href="<?php echo esc_url(admin_url('site-editor.php?p=/styles')); ?>">Appearance, Editor, Styles</a>.</p>
 <ul class="grid">
 <?php foreach (wasp_starter_designs() as $slug => $d) : ?>
-<li id="design-<?php echo esc_attr($slug); ?>"><a href="<?php echo esc_url(home_url('/?wasp_design=' . $slug)); ?>"><img src="<?php echo esc_url(wasp_starter_asset('designs/' . $slug . '.webp')); ?>" width="640" height="400" loading="lazy" alt="<?php echo esc_attr('The design ' . $d[0]); ?>"></a>
+<li id="design-<?php echo esc_attr($slug); ?>"><a href="<?php echo esc_url(home_url('/?wasp_design=' . $slug)); ?>"><img src="<?php echo esc_url(wasp_starter_asset('designs/' . wasp_starter_first_name($slug) . '.webp')); ?>" width="640" height="400" loading="lazy" alt="<?php echo esc_attr('The design ' . $d[0]); ?>"></a>
 <div><h3><?php echo esc_html($d[0]); ?></h3><p><?php echo esc_html($d[2]); ?></p>
 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><input type="hidden" name="action" value="wasp_use_design"><input type="hidden" name="design" value="<?php echo esc_attr($slug); ?>"><?php wp_nonce_field('wasp_use_design', '_wpnonce', false); ?>
 <button class="button button-primary"><?php echo $now === $slug ? 'Start again with this' : 'Use this design'; ?></button> <a class="button" href="<?php echo esc_url(home_url('/?wasp_design=' . $slug)); ?>">Preview</a></form></div></li>

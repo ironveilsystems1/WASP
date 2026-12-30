@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "wasp/next-date",
+  "version": "1.0.0",
+  "title": "WASP next dates",
+  "category": "wasp",
+  "icon": "calendar-alt",
+  "description": "The next dates from a yearly list, the nearest one large, with the days left. It keeps itself up to date.",
+  "keywords": ["deadline", "tax", "calendar", "due"],
+  "textdomain": "wasp-starter",
+  "attributes": {
+    "rows": {
+      "type": "string",
+      "default": "01-15 | Fourth estimated tax payment for {last} | People who work for themselves\n01-31 | W-2 and 1099-NEC forms | Employers, to workers and the government\n03-15 | Partnership and S corporation returns | Companies\n04-15 | Personal and C corporation returns, first estimated payment | Nearly everybody\n06-15 | Second estimated tax payment | People who work for themselves\n09-15 | Third estimated payment, extended partnership and S corporation returns | Companies and the self-employed\n10-15 | Extended personal and C corporation returns | Whoever asked for more time"
+    },
+    "count": { "type": "integer", "default": 4 },
+    "workingDay": { "type": "boolean", "default": true }
+  },
+  "supports": { "html": false, "align": ["wide", "full"], "spacing": { "margin": true } },
+  "example": {}
+}

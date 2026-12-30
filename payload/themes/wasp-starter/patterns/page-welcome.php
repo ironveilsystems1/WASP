@@ -49,7 +49,7 @@ if (!defined('ABSPATH')) { exit; }
 <!-- wp:group {"className":"designs","layout":{"type":"grid","minimumColumnWidth":"13rem"}} -->
 <div class="wp-block-group designs"><!-- wp:group {"layout":{"type":"default"}} -->
 <div class="wp-block-group"><!-- wp:image {"sizeSlug":"full","linkDestination":"custom"} -->
-<figure class="wp-block-image size-full"><a href="/?wasp_design=cpa"><img src="<?php echo esc_url(wasp_starter_asset('designs/cpa.webp')); ?>" alt="The design CPA firm"/></a></figure>
+<figure class="wp-block-image size-full"><a href="/?wasp_design=accountant"><img src="<?php echo esc_url(wasp_starter_asset('designs/cpa.webp')); ?>" alt="The design CPA firm"/></a></figure>
 <!-- /wp:image -->
 
 <!-- wp:heading {"level":3} -->
@@ -63,7 +63,7 @@ if (!defined('ABSPATH')) { exit; }
 
 <!-- wp:group {"layout":{"type":"default"}} -->
 <div class="wp-block-group"><!-- wp:image {"sizeSlug":"full","linkDestination":"custom"} -->
-<figure class="wp-block-image size-full"><a href="/?wasp_design=law"><img src="<?php echo esc_url(wasp_starter_asset('designs/law.webp')); ?>" alt="The design Law firm"/></a></figure>
+<figure class="wp-block-image size-full"><a href="/?wasp_design=lawfirm"><img src="<?php echo esc_url(wasp_starter_asset('designs/law.webp')); ?>" alt="The design Law firm"/></a></figure>
 <!-- /wp:image -->
 
 <!-- wp:heading {"level":3} -->
@@ -105,7 +105,7 @@ if (!defined('ABSPATH')) { exit; }
 
 <!-- wp:group {"layout":{"type":"default"}} -->
 <div class="wp-block-group"><!-- wp:image {"sizeSlug":"full","linkDestination":"custom"} -->
-<figure class="wp-block-image size-full"><a href="/?wasp_design=nonprofit"><img src="<?php echo esc_url(wasp_starter_asset('designs/nonprofit.webp')); ?>" alt="The design Non-profit"/></a></figure>
+<figure class="wp-block-image size-full"><a href="/?wasp_design=pantry"><img src="<?php echo esc_url(wasp_starter_asset('designs/nonprofit.webp')); ?>" alt="The design Non-profit"/></a></figure>
 <!-- /wp:image -->
 
 <!-- wp:heading {"level":3} -->

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "wasp/open-today",
+  "version": "1.0.0",
+  "title": "WASP open today",
+  "category": "wasp",
+  "icon": "clock",
+  "description": "Today's opening hours, or the next day you are open. It keeps itself up to date.",
+  "keywords": ["hours", "open", "closed"],
+  "textdomain": "wasp-starter",
+  "attributes": {
+    "hours": {
+      "type": "string",
+      "default": "Monday | 9:00 to 5:00\nTuesday | 9:00 to 5:00\nWednesday | 9:00 to 5:00\nThursday | 9:00 to 5:00\nFriday | 9:00 to 5:00"
+    }
+  },
+  "supports": { "html": false, "typography": { "fontSize": true }, "color": { "text": true, "background": true }, "spacing": { "margin": true } },
+  "example": {}
+}

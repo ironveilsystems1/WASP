@@ -126,9 +126,11 @@ _suite() { # label shell PATH
   _s analytics umami https://stats.shop.example/s.js "$UUID" --host-url 'https://x.example/"' >/dev/null; [ $? = 1 ] && n=$((n+1))
   { [ "$n" = 8 ] && [ "$(_k umami_script)" = https://cdn.shop.example/u.js ]; } \
     && _p "$L: http, quotes, query strings, javascript:, a bad ID or host: refused, setting unchanged" || _f "$L: umami refuse" "n=$n"
+  _s analytics replay maybe >/dev/null; r1=$?; _s analytics replay on >/dev/null; r2=$?
+  { [ "$r1" = 1 ] && [ "$r2" = 0 ] && [ "$(_k umami_replay)" = on ]; } && _p "$L: replay on" || _f "$L: replay" "$r1 $r2"
   o=$(_s analytics status); printf '%s' "$o" | grep -q 'data to:    https://stats.shop.example' && _p "$L: analytics status" || _f "$L: analytics status" "$o"
   : > "$W/harden.log"; o=$(_s analytics off)
-  { [ -z "$(_k umami_script)" ] && [ -z "$(_k umami_csp)" ] && grep -q 'embeds remove script-src https://cdn.shop.example' "$W/harden.log" \
+  { [ -z "$(_k umami_script)" ] && [ -z "$(_k umami_replay)" ] && [ -z "$(_k umami_csp)" ] && grep -q 'embeds remove script-src https://cdn.shop.example' "$W/harden.log" \
     && grep -qx 'embeds remove connect-src https://stats.shop.example' "$W/harden.log" && [ "$(wc -l < "$W/harden.log")" = 2 ]; } \
     && _p "$L: analytics off removes the tag settings and closes the header" || _f "$L: analytics off" "$o $(cat "$W/harden.log")"
 

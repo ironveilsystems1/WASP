@@ -40,6 +40,14 @@ If you find this useful, the author's work is worth supporting directly.
 SIL Open Font License 1.1; the text is beside the fonts, in `OFL.txt`. The theme around
 them is GPL-2.0-or-later, as WordPress themes are.
 
+### Photos from Unsplash
+
+- Giuseppe Famiani, Point3D Commercial Imaging Ltd., Kelly Sikkema, Clay Banks, Jacob McGowin, Megan Thomas, Elaine Casap, Chris Weiher
+- Used in: `payload/themes/wasp-starter/assets/photos/`; the page of each photo is in `LICENSE.txt` there
+
+Unsplash License (https://unsplash.com/license), which is neither MIT nor GPL: free to
+use, change and pass on, but not to sell unchanged or to collect for a similar service.
+
 ### Natural Earth
 
 - Source: https://www.naturalearthdata.com/ (through the `world-atlas` package)

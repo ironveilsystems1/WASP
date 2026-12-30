@@ -310,18 +310,22 @@ _plan() {
         printf 'install\t%s\t%s\t%s\t%s\t%s\n' "$_kind" "$_new" "$_d" "$_mode" "$_own" >> "${_WORK}/plan"
         if [ "$_kind" = tool ]; then _n_tool=$((_n_tool+1)); else _n_file=$((_n_file+1)); fi
       done
-      # A tool the release no longer ships, installed from the staged copy.
-      if [ "$_kind" = tool ]; then
+      # A tool the release no longer ships, installed from the staged copy. And a
+      # file of WASP Starter (10.88): left there, the malware scan would call it
+      # planted, because it compares the theme with the release.
+      case "$_kind:$_src" in tool:*|file:themes/wasp-starter/*) _gone=1 ;; *) _gone=0 ;; esac
+      if [ "$_gone" = 1 ]; then
         case "$_dest" in */) : ;; *) continue ;; esac
         for _old in ${STAGED}/${_src}; do
           [ -f "$_old" ] || continue
           _base=$(basename "$_old"); [ -e "${REL}/payload/${_old#${STAGED}/}" ] && continue
           _inst="${R}${_dest}${_base}"; [ -e "$_inst" ] || continue
           if cmp -s "$_inst" "$_old"; then
-            _out "  − tool ${_base}: no longer shipped — removed"
-            printf 'remove\ttool\t-\t%s\t-\t-\n' "${_dest}${_base}" >> "${_WORK}/plan"; _n_tool=$((_n_tool+1))
+            _out "  − ${_kind} ${_base}: no longer shipped — removed"
+            printf 'remove\t%s\t-\t%s\t-\t-\n' "$_kind" "${_dest}${_base}" >> "${_WORK}/plan"
+            if [ "$_kind" = tool ]; then _n_tool=$((_n_tool+1)); else _n_file=$((_n_file+1)); fi
           else
-            _out "  · tool ${_base}: no longer shipped, but changed on this VM — kept"
+            _out "  · ${_kind} ${_base}: no longer shipped, but changed on this VM — kept"
           fi
         done
       fi ;;

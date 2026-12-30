@@ -55,7 +55,7 @@ W core install --url="$U" --title="Our firm" --admin_user=owner --admin_password
   || { _f "WordPress did not install" "$(tail -5 "$T/m.log")"; exit 1; }
 W rewrite structure '/%postname%/' >/dev/null
 # A whole design too, and a link to it, so ZAP walks more than the welcome page.
-W eval '$d = get_post(get_option("page_on_front")); $p = WP_Block_Patterns_Registry::get_instance()->get_registered("wasp-starter/page-cpa"); $n = wp_insert_post(array("post_type"=>"page","post_status"=>"publish","post_title"=>"Design","post_name"=>"design","post_content"=>wp_slash($p["content"]))); wp_update_post(wp_slash(array("ID"=>$d->ID,"post_content"=>$d->post_content . "<!-- wp:paragraph --><p><a href=\"/design/\">Design</a></p><!-- /wp:paragraph -->")));' >/dev/null
+W eval '$d = get_post(get_option("page_on_front")); $g = WP_Block_Patterns_Registry::get_instance(); $p = $g->get_registered("wasp-starter/page-accountant"); $p["content"] .= $g->get_registered("wasp-starter/page-accountant-contact")["content"]; $n = wp_insert_post(array("post_type"=>"page","post_status"=>"publish","post_title"=>"Design","post_name"=>"design","post_content"=>wp_slash($p["content"]))); wp_update_post(wp_slash(array("ID"=>$d->ID,"post_content"=>$d->post_content . "<!-- wp:paragraph --><p><a href=\"/design/\">Design</a></p><!-- /wp:paragraph -->")));' >/dev/null
 # expose_php as security.ini has it on a VM.
 (cd "$T/wp" && exec php -d expose_php=0 -d error_log="$T/php.log" -S "127.0.0.1:$PHPP" >/dev/null 2>&1) & WEBPID=$!
 # WASP's own header file; the PHP switches in it are for mod_php, which is not here.
@@ -66,7 +66,9 @@ M=/usr/lib/apache2/modules
   printf 'TypesConfig /etc/mime.types\nLogFormat "%%r %%>s" c\nCustomLog %s/a.log c\nInclude %s/wasp.conf\nProxyPreserveHost On\nProxyPass / http://127.0.0.1:%s/\n' "$T" "$T" "$PHPP"; } > "$T/a.conf"
 chmod 755 "$T"
 apache2 -f "$T/a.conf" 2>"$T/a.start" || { _f "Apache did not start with WASP's file" "$(cat "$T/a.start" "$T/a.err" 2>/dev/null | tail -3)"; exit 1; }
-for _ in $(seq 1 30); do curl -s --noproxy '*' -o /dev/null "$U/" && break; sleep 0.5; done
+# Until a page comes, not until Apache answers: while PHP behind it is still
+# starting, Apache answers 503, and curl without -f calls that an answer.
+for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$U/design/" && break; sleep 0.5; done
 [ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "$U/design/")" = 200 ] && _p "the site is up behind WASP's Apache rules" || _f "the design page does not answer" "$(tail -3 "$T/a.log" "$T/php.log" 2>/dev/null)"
 
 _zap() {  # name

@@ -6,6 +6,32 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.90 — Recordings, for visitors who agree
+
+- **Session replay and heatmaps with an Umami of your own**: `wasp-site.sh analytics replay on`. Visitors see a small question with *No* and *Yes* of the
+  same size. Without a yes the recorder is not even loaded, and a browser that says "do not track me" is not asked. What is typed is never recorded.
+  Off by default, on every site. The Umami for it comes with WASP Hive 2.18, as a VM of its own.
+- **Fixed: `install.sh` hung on a host with an IPv6 address and no way out over IPv6**, for minutes at each download, and could look dead. It notices,
+  and uses the mirror's IPv4 address while it builds. The host's own settings are not touched.
+
+## 10.89 — Photos in the three new designs
+
+- **Eight photos from Unsplash**: files, a meeting room, a tax form, an office, pantry shelves, vegetables, two hands and a laundromat. They come with the theme, so nothing is loaded from another site. No faces: the lawyers and accountants stay initials until the firm puts in its own people.
+- They have their own licence, not WASP's. Each photographer is named in `assets/photos/LICENSE.txt`.
+- Pages already made from 10.88 do not change. Choose the design again to get the photos, or use Replace on a picture.
+
+## 10.88 — Three designs, drawn anew
+
+- **Law firm, CPA firm and non-profit are new, with four pages each** instead of one. The law firm opens with a contract and the clause that matters marked. The CPA firm opens with the next tax date. The non-profit opens with two doors: *I need food*, *I want to help*. "Use this design" makes all four pages and the menu; rename a page and the menu follows, delete it and it leaves. [What is in them](docs/reference/starter-theme.md)
+- **New block: WASP next dates.** The nearest date large, with the days left, then the following ones. It comes with the federal tax dates and moves them past weekends and holidays as the IRS does. Any yearly list works.
+- **New block: WASP open today.** Today's hours, or the next day you are open. Both blocks work with every theme and send no script to visitors.
+- **A notice that goes by itself.** Give any block the CSS class `until-2027-12-31`, or `from-2027-11-20`, and visitors see it only on those days.
+- **Trying designs leaves no litter.** Sample pages nobody changed go to the bin when you choose another design. A page somebody worked on is never touched. Until now each try left another "Home".
+- **Every page with invented names stays out of Google**, not only the front page, and the dashboard names them all.
+- **A site that already uses the 10.86 law, CPA or non-profit design keeps it**: its page, colours and menu do not change.
+- **The upgrade removes theme files a release no longer has.** Left there, the malware scan would have reported them as planted.
+- Fixed: the ZAP check could start before PHP was ready and fail the build.
+
 ## 10.87 — Where a form may send
 
 - **The security header names two more things.** `form-action`: a page's forms may send to the site itself or to any `https://` address, never over plain `http://`. `base-uri`: planted text cannot redirect every link of a page at once. Donation and newsletter forms that post to their own service over https keep working. The upgrade adds both to the lines you have, leaves hand-made exceptions alone, and restarts WordPress once (10 to 20 seconds).

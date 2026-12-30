@@ -42,8 +42,12 @@ file  themes/wasp-starter/*.*                            /home/wpuser/wp/html/wp
 file  themes/wasp-starter/assets/*.*                     /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/                0644 33:33
 file  themes/wasp-starter/assets/fonts/*.*               /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/fonts/          0644 33:33
 file  themes/wasp-starter/assets/images/*.*              /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/images/         0644 33:33
+file  themes/wasp-starter/assets/photos/*.*              /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/photos/         0644 33:33
 file  themes/wasp-starter/assets/designs/*.*             /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/designs/        0644 33:33
 file  themes/wasp-starter/blocks/contact-form/*.*        /home/wpuser/wp/html/wp-content/themes/wasp-starter/blocks/contact-form/   0644 33:33
+file  themes/wasp-starter/blocks/*.*                     /home/wpuser/wp/html/wp-content/themes/wasp-starter/blocks/                0644 33:33
+file  themes/wasp-starter/blocks/next-date/*.*           /home/wpuser/wp/html/wp-content/themes/wasp-starter/blocks/next-date/      0644 33:33
+file  themes/wasp-starter/blocks/open-today/*.*          /home/wpuser/wp/html/wp-content/themes/wasp-starter/blocks/open-today/     0644 33:33
 file  themes/wasp-starter/inc/*.*                        /home/wpuser/wp/html/wp-content/themes/wasp-starter/inc/                   0644 33:33
 file  themes/wasp-starter/parts/*.*                      /home/wpuser/wp/html/wp-content/themes/wasp-starter/parts/                 0644 33:33
 file  themes/wasp-starter/patterns/*.*                   /home/wpuser/wp/html/wp-content/themes/wasp-starter/patterns/              0644 33:33

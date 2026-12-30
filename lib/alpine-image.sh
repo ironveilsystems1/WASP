@@ -53,6 +53,20 @@ wasp_alpine_branch_on_mirror() {
   curl -fsSI --max-time 15 "${WASP_ALPINE_MIRROR}/${1}/main/x86_64/APKINDEX.tar.gz" >/dev/null 2>&1
 }
 
+# wasp_mirror_v4_line
+#   Some hosts have an IPv6 address and no way out over IPv6. apk tries IPv6
+#   first and then hangs, minutes for each connection. Prints "address name" of
+#   the mirror when IPv6 does not answer and IPv4 does; nothing otherwise.
+wasp_mirror_v4_line() {
+  local host ip url="${WASP_ALPINE_MIRROR}/"
+  ip -6 route show default 2>/dev/null | grep -q . || return 0
+  host="${WASP_ALPINE_MIRROR#https://}"; host="${host%%/*}"; host="${host%%:*}"
+  curl -6 -sI -o /dev/null --connect-timeout 5 --max-time 10 "$url" && return 0
+  ip=$(curl -4 -sI -o /dev/null --connect-timeout 5 --max-time 10 -w '%{remote_ip}' "$url") || return 0
+  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s %s\n' "$ip" "$host"
+  return 0
+}
+
 # wasp_build_alpine_image <image> <size> <branch> <log>
 #   Builds a qcow2 of <size> at <image>: Alpine <branch>, the linux-lts kernel
 #   (Stage 1 would switch to it anyway, so one reboot fewer), extlinux for
@@ -70,6 +84,15 @@ wasp_build_alpine_image() {
   wasp_alpine_mirror_ok "$WASP_ALPINE_MIRROR" || { echo "not an https:// mirror URL: ${WASP_ALPINE_MIRROR}" > "$log"; return 2; }
   [[ -d "$keys" ]] || { echo "Alpine's signing keys not found at ${keys}" > "$log"; return 2; }
   rm -f "$img"
+  # The mirror's IPv4 address, seen by the builder only: its own view of
+  # /etc/hosts, gone when it ends. The host's file is not touched.
+  local v4 hosts pre=()
+  v4=$(wasp_mirror_v4_line)
+  if [[ -n "$v4" ]] && command -v unshare >/dev/null 2>&1; then
+    hosts=$(mktemp "${TMPDIR:-/tmp}/wasp-hosts.XXXXXX")
+    { cat /etc/hosts; echo "$v4"; } > "$hosts"; chmod 0644 "$hosts"
+    pre=(unshare -m sh -c 'mount --bind "$1" /etc/hosts && shift && exec sh "$@"' _ "$hosts")
+  else pre=(sh); fi
   # --keys-dir: the packages are checked against the keys this release ships
   # (lib/vendor/alpine-keys, covered by the signed manifest), never against
   # whatever a host happens to have in /etc/apk/keys (10.44).
@@ -82,7 +105,7 @@ wasp_build_alpine_image() {
   # with the modes a distribution expects; the host's tighter umask still
   # covers everything else install.sh writes.
   ( umask 022
-  exec sh "$tool" \
+  "${pre[@]}" "$tool" \
     --keys-dir "$keys" \
     --image-format qcow2 \
     --image-size "$size" \
@@ -93,6 +116,9 @@ wasp_build_alpine_image() {
     --serial-console \
     --packages "$WASP_ALPINE_PACKAGES" \
     "$img" > "$log" 2>&1 )
+  local rc=$?
+  [[ -n "${hosts:-}" ]] && rm -f "$hosts"
+  return "$rc"
 }
 
 # wasp_alpine_root_modes_ok <root>

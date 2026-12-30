@@ -110,6 +110,9 @@ fi
 # host-side via plain redirection/sed after the chroot exits, the same way
 # root's own password and key already are, never passed through `sh -c`.
 cp /etc/resolv.conf "$MNT/etc/resolv.conf" 2>/dev/null || true
+# As for the builder: no waiting for an IPv6 that leads nowhere (lib/alpine-image.sh).
+_V4LINE=$(wasp_mirror_v4_line)
+[[ -n "$_V4LINE" ]] && printf '%s # install.sh\n' "$_V4LINE" >> "$MNT/etc/hosts"
 mount --bind /proc "$MNT/proc" 2>/dev/null || true
 mount --bind /dev  "$MNT/dev"  2>/dev/null || true
 if chroot "$MNT" /bin/sh -c '
@@ -136,6 +139,9 @@ if chroot "$MNT" /bin/sh -c '
 else
   msg_warn "Guest agent pre-install skipped (will install on first boot)"
 fi
+
+[[ -n "$_V4LINE" ]] && sed -i '/ # install\.sh$/d' "$MNT/etc/hosts"
+unset _V4LINE
 
 # Verify the admin account independently of the chroot's own exit status
 # (that status reflects the LAST command in the script above, i.e. the

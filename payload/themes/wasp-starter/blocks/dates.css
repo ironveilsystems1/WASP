@@ -1,0 +1,9 @@
+/* The two date blocks, with any theme. */
+.due-dates ol { list-style: none; margin: 0; padding: 0; }
+.due-dates li { display: grid; grid-template-columns: minmax(9rem, 14rem) 1fr auto; gap: .25rem 2rem; align-items: baseline; border-top: 1px solid; padding: .9rem 0; }
+.due-dates p { margin: 0; }
+.due-dates li > p > span { display: block; }
+.due-dates .left { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.due-dates time b { white-space: nowrap; }
+.open-today { margin: 0; }
+@media (max-width: 600px) { .due-dates li { grid-template-columns: 1fr auto; } .due-dates li > p:not(.left) { grid-column: 1 / -1; grid-row: 2; } }

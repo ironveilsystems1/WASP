@@ -108,6 +108,8 @@ EOF
   echo "# 10.14" >> "$S/bin/wp-links.sh"; echo "# 10.14" >> "$S/mu-plugins/07-wasp-alerts.php"
   echo "# 10.14" >> "$S/malware/wp-malware.yar"; echo "# 10.14" >> "$S/apache-conf/wp-security-fallback.conf"
   printf '#!/bin/sh\necho legacy\n' > "$S/bin/wp-legacy.sh"
+  WS="$V/home/wpuser/wp/html/wp-content/themes/wasp-starter/patterns"; mkdir -p "$WS"   # WASP Starter, with two pages dropped since
+  for _p in page-old1 page-old2; do echo '<?php // old' > "$S/themes/wasp-starter/patterns/$_p.php"; cp "$S/themes/wasp-starter/patterns/$_p.php" "$WS/"; done; echo '// mine' >> "$WS/page-old2.php"
   grep -v 'wp-links.sh spam\|watch-site' "$REL/payload/cron/wordpress-vm.cron" \
     | sed 's#^30 4 \* \* 1 /usr/local/bin/wasp-alerts.sh watch-integrity .*#30 4 * * 1 /usr/local/bin/wp-plugins.sh verify >/dev/null 2>\&1#' \
     > "$S/cron/wordpress-vm.cron"
@@ -242,6 +244,8 @@ EOF
   _same=1; for f in "$REL"/payload/bin/*.sh; do cmp -s "$f" "$V/usr/local/bin/$(basename "$f")" || _same=0; done
   [ "$_same" = 1 ] && [ ! -e "$V/usr/local/bin/wp-legacy.sh" ] && [ -x "$V/usr/local/bin/wasp-upgrade.sh" ] \
     && _p "$L: every tool is the release's, the new one included; the removed one is gone" || _f "$L: tools after" ""
+  _o=$(diff -rq "$REL/payload/themes/wasp-starter" "${WS%/patterns}")
+  _t1="Only in $WS: page-old2.php"; [ "$_o" = "$_t1" ] && _p "$L: WASP Starter is the release's in every folder; a dropped page goes, one changed on this VM stays" || _f "$L: theme after" "$_o"
   cmp -s "$REL/payload/malware/wp-malware.yar" "$V/etc/wp-install/malware/wp-malware.yar" \
     && cmp -s "$REL/payload/mu-plugins/07-wasp-alerts.php" "$M/07-wasp-alerts.php" \
     && _p "$L: rules and mu-plugins are the release's" || _f "$L: rules/mu after" ""

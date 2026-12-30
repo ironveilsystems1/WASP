@@ -60,6 +60,88 @@ a:hover { text-decoration-thickness: 2px; }
 .wp-block-details { border-top: 3px solid; padding-block: 1rem; margin-block: 0; }
 .wp-block-details summary { font-weight: 700; font-size: var(--wp--preset--font-size--large); cursor: pointer; }
 
+/* ── Whole pages (10.88): law firm, CPA firm, non-profit ── */
+.wp-block-button.is-second .wp-element-button { background: transparent !important; color: inherit !important; box-shadow: inset 0 0 0 2px currentColor; }
+.site-head .current-menu-item > a { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: .35em; }
+.page-top { padding-block: clamp(2.5rem, 6vw, 5rem) !important; }
+.page-top > * { max-width: 1200px; }
+.page-top p { max-width: 44rem; }
+.page-top > p { margin-inline: auto; max-width: 1200px; padding-right: max(0rem, 100% - 44rem); box-sizing: border-box; }
+.photo-place img { display: block; width: 100%; height: auto; }
+.photo-wide { margin-bottom: var(--wp--preset--spacing--60) !important; }
+.photo-wide img { aspect-ratio: 21 / 9; object-fit: cover; }
+.photo-band { padding-block: 0 !important; background: linear-gradient(var(--wp--preset--color--field) 50%, transparent 50%) !important; }
+.photo-band .photo-wide { margin-bottom: 0 !important; }
+.sum { font-weight: 800; line-height: 1.1; }
+p { text-wrap: pretty; }
+.wp-block-columns + .wp-block-columns { margin-top: var(--wp--preset--spacing--60); }
+.entry-content > .has-ink-background-color:last-child { padding-bottom: 0 !important; }
+
+/* Work, what it is, what it costs: the whole line leads to the page. */
+.matter { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) minmax(7rem, auto); gap: .25rem 2.5rem; align-items: baseline; border-top: 2px solid; padding-block: 1.35rem; }
+.matters > .matter { margin-block: 0; }
+.matter > * { margin: 0 !important; }
+.matter:last-child { border-bottom: 2px solid; }
+.matter h3 { font-size: clamp(1.4rem, 2.6vw, 2rem); line-height: 1.1; }
+.matter h3 a { text-decoration: none; }
+.matter h3 a::after { content: ""; position: absolute; inset: 0; }
+.matter:hover h3 a, .matter h3 a:focus-visible { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .15em; }
+.matter .price { text-align: right; }
+
+/* Law: a yellow pad with its red margin, and a contract on it. */
+.pad { --m: max(1rem, (100vw - 1200px) / 2 - 1.75rem); position: relative; background-image: linear-gradient(90deg, transparent var(--m), #b01c28 var(--m) calc(var(--m) + 2px), transparent calc(var(--m) + 2px) calc(var(--m) + 7px), #b01c28 calc(var(--m) + 7px) calc(var(--m) + 9px), transparent calc(var(--m) + 9px)); }
+.pad:has(.desk) { padding-top: clamp(2rem, 5vw, 4rem) !important; padding-bottom: 0 !important; overflow: hidden; }
+.pad .has-huge-font-size { letter-spacing: -.028em; }
+.pad > h1 + .wp-block-columns { margin-top: 1.75rem; }
+.design-lawfirm .site-head { border-top: 14px solid var(--wp--preset--color--ink); }
+.desk { margin-top: clamp(2rem, 4vw, 3.25rem) !important; }
+.contract { background: #fff; color: #14213a; font-family: var(--wp--preset--font-family--source-serif); font-size: clamp(1rem, 1.35vw, 1.2rem); line-height: 1.75; padding: clamp(1.25rem, 3.5vw, 3rem) clamp(1.25rem, 4vw, 3.5rem) clamp(2rem, 4vw, 3.5rem); box-shadow: 0 0 0 1px rgb(20 33 58 / .18); height: 100%; box-sizing: border-box; }
+.contract mark { background: #fbe26a; color: inherit; padding: .12em 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.margin-note { color: #a01722; border-left: 4px solid; padding-left: 1.5rem; font-family: var(--wp--preset--font-family--source-serif); }
+@media (min-width: 782px) { .desk .margin-note { margin-top: clamp(6rem, 11vw, 8.9rem); } }
+.margin-note .has-large-font-size { font-size: clamp(1.35rem, 2.1vw, 1.8rem) !important; font-weight: 600; line-height: 1.25; }
+
+/* CPA: the dates on printer paper, with its green bars and holes. */
+.printout { background: #fff; color: #0f3322; font-stretch: 78%; box-shadow: 0 0 0 1px rgb(15 51 34 / .22); position: relative; padding-inline: clamp(1.4rem, 2.6vw, 2.2rem); margin-top: clamp(1.75rem, 3.5vw, 3rem) !important; }
+.printout::before, .printout::after { content: ""; position: absolute; top: 0; bottom: 0; width: clamp(1.4rem, 2.6vw, 2.2rem); background: radial-gradient(circle at center, var(--wp--preset--color--field) 0 .34rem, transparent .37rem) center top / 100% 1.75rem repeat-y; }
+.printout::before { left: 0; border-right: 1px dashed rgb(15 51 34 / .45); }
+.printout::after { right: 0; border-left: 1px dashed rgb(15 51 34 / .45); }
+.printout ol li { border: 0; padding: .8rem clamp(.75rem, 2vw, 1.75rem); font-size: 1.1875rem; }
+.printout li:nth-child(odd) { background: #dff0e4; }
+.printout time b { font-weight: 800; }
+.printout time span { display: inline-block; }
+.printout li:first-child { background: none; grid-template-columns: auto 1fr auto; column-gap: clamp(1.5rem, 4vw, 3.5rem); align-items: end; padding-block: 1.25rem 1.5rem; }
+.printout li:first-child time b { display: block; font-size: clamp(5rem, 15vw, 12rem); line-height: .8; letter-spacing: -.035em; font-stretch: 66%; }
+.printout li:first-child time span { margin-bottom: .9rem; font-size: 1.375rem; }
+.printout li:first-child time { display: flex; flex-direction: column-reverse; }
+.printout li:first-child p { font-size: clamp(1.2rem, 1.9vw, 1.6rem); line-height: 1.25; }
+.printout li:first-child .left { font-weight: 800; color: var(--wp--preset--color--accent); }
+.ledger .has-huge-font-size { letter-spacing: -.02em; }
+.ledger:has(.wp-block-columns):not(.page-top) { padding-block: clamp(2.25rem, 5vw, 4.25rem) !important; }
+.strip { padding-block: 1.5rem !important; }
+
+/* Non-profit: two doors. */
+.street:not(.page-top) { padding-block: clamp(1.75rem, 4vw, 3rem) 0 !important; overflow: hidden; }
+.open-today { font-size: var(--wp--preset--font-size--large); }
+.doors { margin-top: clamp(1.5rem, 3vw, 2.5rem) !important; align-items: stretch !important; }
+.door { position: relative; height: 100%; min-height: clamp(20rem, 56vh, 31rem); box-sizing: border-box; padding: clamp(2.2rem, 4.2vw, 3.75rem) clamp(1.9rem, 4vw, 3.75rem) 2.75rem; color: #fff; display: flex; flex-direction: column; }
+.door::before { content: ""; position: absolute; inset: 1rem 1rem 0; border: 3px solid rgb(255 255 255 / .38); border-bottom: 0; pointer-events: none; }
+.door::after { content: ""; position: absolute; bottom: 5.4rem; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #f9b5bf; }
+.door-one { background: #a3163f; } .door-one::after { right: 2.4rem; }
+.door-two { background: #3c0d1c; } .door-two::after { right: 2.4rem; }
+.door > * { margin-block: 0 1.1rem !important; }
+.door .wp-block-buttons { margin-top: auto !important; margin-bottom: 0 !important; padding-right: 3rem; }
+.door .wp-element-button { background: #fff !important; color: #3c0d1c !important; }
+.door a::before { content: ""; position: absolute; inset: 0; }
+.door .wp-block-button, .door .wp-element-button { position: static; }
+.year-end { background: var(--wp--preset--color--field); color: var(--wp--preset--color--on-field); padding: 1rem 1.25rem; }
+.share { background: linear-gradient(90deg, var(--wp--preset--color--field) var(--n), transparent var(--n)); border-bottom: 2px solid; padding: .85rem 1rem; }
+.share > p { margin: 0; } .share + .share { margin-top: 0; }
+.share-71 { --n: 71%; } .share-18 { --n: 18%; } .share-9 { --n: 9%; } .share-2 { --n: 2%; }
+
+/* In the editor only: what to do with a picture of ours. */
+.block-editor-block-list__block.photo-place:has(img[src*="/wasp-starter/assets/"])::after { content: "Sample picture. Click it, then Replace."; display: block; font: 600 .875rem/1.4 sans-serif; background: #fff; color: #000; padding: .5rem .75rem; border: 1px solid; }
+
 .wasp-preview { background: #fff; color: #000; border-bottom: 1px solid #000; padding: .6rem clamp(1.25rem, 4vw, 3rem); display: flex; flex-wrap: wrap; gap: .25rem 2rem; justify-content: space-between; font-size: .9375rem; }
 .wasp-preview p { margin: 0; }
 
@@ -68,6 +150,13 @@ a:hover { text-decoration-thickness: 2px; }
   .site-head .wp-block-navigation { width: 100%; }
   .site-head .wp-block-navigation__container { column-gap: 1.1rem; }
   .dates td:first-child { white-space: normal; }
+  .matter { grid-template-columns: 1fr auto; } .matter p:not(.price) { grid-column: 1 / -1; grid-row: 2; } .matter h3 { grid-column: 1; } .matter { column-gap: 1rem; } .matter .price { white-space: normal; max-width: 7rem; }
+  .pad { --m: .45rem; }
+  .desk > .wp-block-column:last-child { padding-bottom: 2.25rem; }
+  .desk { gap: 1.25rem !important; }
+  .printout li:first-child { grid-template-columns: 1fr auto; }
+  .door { min-height: 17rem; }
+  .door::after { bottom: 2.6rem; }
   .wp-block-table :is(td, th) { padding-right: .8rem; }
 }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:  WASP — Site Options
  * Description:  Comments off, WebP images, a time limit for stored form submissions, a maintenance page and Umami analytics. Each is switched on the VM with wasp-site.sh (or wasp-menu, Site options), never from wp-admin.
- * Version:      1.1
+ * Version:      1.2
  *
  * =========================================================================
  * WHY THESE, AND WHY HERE
@@ -44,6 +44,7 @@
  *   umami_host_url              where the tracker sends data, if not the
  *                               script's own server (optional)
  *   umami_track_editors = on    count signed-in editors too (default off)
+ *   umami_replay = on           ask visitors whether their visit may be recorded
  *
  * People who can edit the site (edit_posts) always see the real site, so
  * they can work during maintenance; they get a reminder in the admin bar.
@@ -422,3 +423,64 @@ add_action('wp_head', function () {
         $u['host'] !== '' ? ' data-host-url="' . esc_url($u['host']) . '"' : ''
     );
 }, 1);
+
+/* =========================================================================
+ * 5. SESSION REPLAY, FOR VISITORS WHO AGREE (10.90)
+ * =========================================================================
+ * Umami can record how somebody moves through the site and play it back.
+ * Counting is about numbers; this follows one person. So it asks first, and
+ * until the answer is yes not even the recorder is loaded. No is as easy as
+ * yes. A browser that sends "do not track me" (Global Privacy Control, Do Not
+ * Track) is not asked and not recorded. What is typed is never recorded.
+ *
+ * The answer is kept in the visitor's own browser, for six months. A link to
+ * #wasp-replay, on the privacy page say, asks again, so a yes can be taken back.
+ * Not on pages for signed-in people, a password-protected page or a preview.
+ */
+add_action('wp_footer', function () {
+    $u = wasp_site_umami();
+    if (!$u || !wasp_site_is('umami_replay', 'on') || is_user_logged_in() || is_preview() || post_password_required()) {
+        return;
+    }
+    $rec = preg_replace('#/[^/]*$#', '/recorder.js', $u['src']);
+    $cfg = wp_json_encode(array('src' => $rec, 'id' => $u['id'], 'host' => $u['host']), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+    $more = '';
+    $page = (int) get_option('wp_page_for_privacy_policy');
+    if ($page && get_post_status($page) === 'publish') {
+        $more = ' <a href="' . esc_url(get_permalink($page)) . '">' . esc_html__('Privacy') . '</a>';
+    }
+    ?>
+<div id="wasp-replay-ask" role="region" aria-label="Recording this visit" hidden>
+<p>May we record how you move through this site? It shows us what is hard to find. What you type is not recorded, and the recording is deleted after 30 days.<?php echo $more; // escaped above ?></p>
+<div><button type="button" data-say="no">No, thank you</button><button type="button" data-say="yes">Yes, that is fine</button></div>
+</div>
+<style>#wasp-replay-ask:not([hidden]){position:fixed;z-index:99990;left:16px;bottom:16px;max-width:min(400px,calc(100vw - 32px));box-sizing:border-box;padding:18px 20px;background:#fff;color:#1c1c1c;border:1px solid #c9c9c9;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.18);font:15px/1.5 system-ui,sans-serif}#wasp-replay-ask p{margin:0 0 14px}#wasp-replay-ask a{color:inherit;text-decoration:underline}#wasp-replay-ask div{display:flex;flex-wrap:wrap;gap:10px}#wasp-replay-ask button{flex:1 1 140px;min-height:44px;padding:8px 14px;border:1px solid #1c1c1c;border-radius:6px;background:#fff;color:#1c1c1c;font:inherit;cursor:pointer}#wasp-replay-ask button:hover{background:#f0f0f0}#wasp-replay-ask button:focus-visible{outline:3px solid #2f6fde;outline-offset:2px}@media print{#wasp-replay-ask{display:none!important}}</style>
+<script>
+(function (c) {
+  var box = document.getElementById("wasp-replay-ask"), key = "wasp-replay", n = navigator, half = 15552000000;
+  function kept() { try { var v = JSON.parse(localStorage.getItem(key)); return v && Date.now() - v.at < half ? v.say : ""; } catch (e) { return ""; } }
+  function keep(s) { try { localStorage.setItem(key, JSON.stringify({ say: s, at: Date.now() })); } catch (e) { /* asked again next time */ } }
+  function record() {
+    var s = document.createElement("script");
+    s.src = c.src; s.async = false; s.setAttribute("data-website-id", c.id);
+    if (c.host) s.setAttribute("data-host-url", c.host);
+    document.head.appendChild(s);
+  }
+  var said = kept(), never = n.globalPrivacyControl === true || n.doNotTrack === "1" || window.doNotTrack === "1", running = false;
+  if (!never && said === "yes") { running = true; record(); }
+  if (!never && !said) box.hidden = false;
+  box.addEventListener("click", function (e) {
+    var s = e.target.getAttribute && e.target.getAttribute("data-say");
+    if (!s) return;
+    keep(s); box.hidden = true;
+    if (s === "yes" && !never && !running) { running = true; record(); }
+    if (s === "no" && running) location.reload();
+  });
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest('a[href$="#wasp-replay"]');
+    if (a) { e.preventDefault(); box.hidden = false; box.querySelector("button").focus(); }
+  });
+})(<?php echo $cfg; // JSON with <, >, &, ' and " written as unicode escapes ?>);
+</script>
+    <?php
+}, 50);

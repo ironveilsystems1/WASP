@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:  WASP — Starter theme
- * Description:  Makes WASP Starter the theme a new site begins with and the one WordPress falls back to when the active theme is missing, keeps WordPress from adding its own yearly theme, and offers the WASP contact form as a block with every theme.
- * Version:      1.1
+ * Description:  Makes WASP Starter the theme a new site begins with and the one WordPress falls back to when the active theme is missing, keeps WordPress from adding its own yearly theme, and offers WASP's blocks (contact form, next dates, open today) with every theme.
+ * Version:      1.2
  *
  * WHEN THE ACTIVE THEME IS GONE (1.1)
  * WordPress falls back to its default theme only when somebody opens Appearance.
@@ -72,6 +72,10 @@ if (!defined('ABSPATH')) { exit; }
         if (is_readable($theme . '/blocks/contact-form/register.php')) {
             require_once $theme . '/blocks/contact-form/register.php';
             wasp_contact_form_register();
+        }
+        if (is_readable($theme . '/blocks/dates.php')) {
+            require_once $theme . '/blocks/dates.php';
+            wasp_dates_register();
         }
     });
 

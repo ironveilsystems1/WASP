@@ -157,7 +157,7 @@ which does what:
   `test/test-starter-wordpress.sh` (10.86) installs WordPress the way a new VM
   does, with only WASP Starter there, and checks the welcome page, all ten
   designs, who may preview and choose one, what stays out of search engines,
-  the contact form block with this and another theme, the fallback, and
+  the pages and menu of a design, the federal tax dates, the contact form block with this and another theme, the fallback, and
   `wp-plugins.sh shipped-themes`.
   `test/test-zap.sh` (10.87) puts such a site behind WASP's own Apache header
   file and has ZAP walk it, passive scan only. High, or a Medium that

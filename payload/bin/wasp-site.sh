@@ -10,6 +10,7 @@
 #   wasp-site.sh maintenance on [--message TEXT] [--until WHEN]
 #   wasp-site.sh maintenance off|status|preview
 #   wasp-site.sh analytics umami <script-url> <website-id> [--host-url URL] [--track-editors]
+#   wasp-site.sh analytics replay on|off                  recordings, of visitors who agree
 #   wasp-site.sh analytics off|status
 #   wasp-site.sh defaults [--comments on|off] [--webp on|off]
 #                                               install and import: set what
@@ -329,6 +330,8 @@ _analytics_show() {
     [ -n "$_h" ] && echo "  data to:    ${_h}"
     if [ "$(_get umami_track_editors)" = on ]; then echo "  editors:    counted"
     else echo "  editors:    not counted when signed in"; fi
+    if [ "$(_get umami_replay)" = on ]; then echo "  replay:     visitors are asked, those who agree are recorded"
+    else echo "  replay:     off"; fi
   else
     echo "analytics: off"
   fi
@@ -377,12 +380,27 @@ _analytics() {
       _mu_note ;;
     off)
       _old=$(_get umami_csp | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep . | sed 's/:/ /')
-      for _k in umami_script umami_website_id umami_host_url umami_track_editors umami_csp; do _set "$_k" ""; done
+      for _k in umami_script umami_website_id umami_host_url umami_track_editors umami_replay umami_csp; do _set "$_k" ""; done
       _ok "Analytics is OFF: pages no longer load the Umami tracker."
       if [ -n "$_old" ]; then
         if _csp remove "$_old"; then _ok "Security header closed again for the Umami server"
         else _warn "Could not close the security header: doas wp-hardening.sh embeds status"; fi
       fi ;;
+    replay)
+      case "${1:-}" in
+        on)
+          { [ -n "$(_get umami_script)" ] && [ -n "$(_get umami_website_id)" ]; } || _die "Umami is not set up here yet: wasp-site.sh analytics umami <script-url> <website-id>"
+          case "$(_get umami_script)" in https://cloud.umami.is/*) _die "Umami Cloud sells replay with its Business plan; this switch is for an Umami of your own" ;; esac
+          _set umami_replay on
+          _ok "Replay is ON: visitors are asked, and only those who say yes are recorded."
+          _note "Also switch it on where Umami runs:  doas stats-admin replay <domain> on"
+          _note "Say so on the privacy page: what is recorded, why, that it is deleted after 30 days."
+          _note "A link to #wasp-replay on that page lets people change their answer."
+          _note "Not for pages where people write about their health, their money or a legal matter."
+          _mu_note ;;
+        off) _set umami_replay ""; _ok "Replay is OFF: nobody is asked, and the recorder is not loaded." ;;
+        *) _die "Usage: wasp-site.sh analytics replay on|off" ;;
+      esac ;;
     status) _analytics_show ;;
     *) _usage ;;
   esac

@@ -1,0 +1,17 @@
+The photos in this folder are not under WASP's own licence.
+
+They come from Unsplash and are used under the Unsplash License
+(https://unsplash.com/license): free to use, change and pass on, also in
+commercial work, without asking. Not allowed: selling a photo without
+changing it in a real way, or collecting them for a service like Unsplash.
+The photos were cropped and made smaller. Names of products and forms seen in
+them belong to their owners, who have nothing to do with WASP.
+
+law-files.webp       Giuseppe Famiani        https://unsplash.com/photos/a-close-up-of-a-messy-stack-of-papers-and-files-BdwZg4--fyI
+law-room.webp        Point3D Commercial Imaging Ltd.  https://unsplash.com/photos/a-table-and-chairs-in-a-room-lvpzzifTNEU
+tax-form.webp        Kelly Sikkema           https://unsplash.com/photos/hands-holding-tax-forms-with-calculator-and-laptop-8XrYtOYQDRU
+bright-office.webp   Clay Banks              https://unsplash.com/photos/bright-room-with-bookshelves-and-two-desks-by-windows-Mb-lGau6K5U
+pantry-shelves.webp  Jacob McGowin           https://unsplash.com/photos/a-large-metal-shelf-filled-with-lots-of-food-Rf_zWox76sM
+vegetables.webp      Megan Thomas            https://unsplash.com/photos/bundle-of-assorted-vegetable-lot-xMh_ww8HN_Q
+two-hands.webp       Elaine Casap            https://unsplash.com/photos/bowl-of-tomatoes-served-on-person-hand-qgHGDbbSNm8
+laundromat.webp      Chris Weiher            https://unsplash.com/photos/row-of-washing-machines-in-a-brightly-lit-laundromat-GcB7eqnXnwI

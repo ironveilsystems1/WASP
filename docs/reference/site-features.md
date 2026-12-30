@@ -408,3 +408,20 @@ MonsterInsights and Site Kit: plugins, cookies and someone else's server.
 
 Set at install (the installer asks), from the menu (Site options 9), after an
 upgrade (the menu offers it when a site has none), or with the command above.
+
+### Session replay (10.90)
+
+With an Umami of your own, 3.1 or later, you can watch how somebody moved through a site, and see on a heatmap where people click. WASP Hive 2.18
+sets up such an Umami; it is switched on there for the site too (`stats-admin replay example.org on`).
+
+```
+doas wasp-site.sh analytics replay on
+doas wasp-site.sh analytics replay off
+```
+
+- Every visitor is asked, in a small box with *No, thank you* and *Yes, that is fine*. **Until somebody says yes the recorder is not loaded.** The answer is
+  kept in his own browser for six months.
+- A browser that sends Global Privacy Control or Do Not Track is not asked and not recorded. Nor are people who are signed in.
+- What is typed is never recorded. Add `data-private` to anything on a page that should not be seen.
+- Put it on the privacy page: what is recorded, why, and for how long. A link to `#wasp-replay` there opens the question again, so a yes can be taken back.
+- Leave it off for pages about health, money, a legal matter or children, and ask the client before you switch it on.

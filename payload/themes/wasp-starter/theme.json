@@ -251,5 +251,14 @@
       "title": "Footer",
       "area": "footer"
     }
+  ],
+  "customTemplates": [
+    {
+      "name": "page-wide",
+      "title": "Whole width, title in the page",
+      "postTypes": [
+        "page"
+      ]
+    }
   ]
 }

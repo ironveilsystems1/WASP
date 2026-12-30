@@ -1,0 +1,103 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/theme.json",
+  "version": 3,
+  "title": "CPA firm",
+  "settings": {
+    "color": {
+      "palette": [
+        {
+          "slug": "base",
+          "name": "Background",
+          "color": "#ffffff"
+        },
+        {
+          "slug": "ink",
+          "name": "Text",
+          "color": "#0f3322"
+        },
+        {
+          "slug": "field",
+          "name": "Brand colour",
+          "color": "#c4e2cd"
+        },
+        {
+          "slug": "on-field",
+          "name": "Text on brand colour",
+          "color": "#0f3322"
+        },
+        {
+          "slug": "accent",
+          "name": "Accent",
+          "color": "#b3261e"
+        },
+        {
+          "slug": "quiet",
+          "name": "Quiet background",
+          "color": "#eef6f0"
+        }
+      ]
+    },
+    "typography": {
+      "fontSizes": [
+        {
+          "slug": "small",
+          "name": "Small",
+          "size": "0.9375rem",
+          "fluid": false
+        },
+        {
+          "slug": "medium",
+          "name": "Normal",
+          "size": "1.0625rem",
+          "fluid": false
+        },
+        {
+          "slug": "large",
+          "name": "Large",
+          "size": "1.375rem",
+          "fluid": {
+            "min": "1.1875rem",
+            "max": "1.375rem"
+          }
+        },
+        {
+          "slug": "x-large",
+          "name": "Heading",
+          "size": "3.1rem",
+          "fluid": {
+            "min": "2.1rem",
+            "max": "3.1rem"
+          }
+        },
+        {
+          "slug": "huge",
+          "name": "Hero",
+          "size": "4.4rem",
+          "fluid": {
+            "min": "2.4rem",
+            "max": "4.4rem"
+          }
+        }
+      ]
+    },
+    "custom": {
+      "heading": {
+        "stretch": "88%"
+      }
+    }
+  },
+  "styles": {
+    "typography": {
+      "fontFamily": "var:preset|font-family|archivo"
+    },
+    "elements": {
+      "heading": {
+        "typography": {
+          "fontFamily": "var:preset|font-family|archivo",
+          "fontWeight": "760",
+          "lineHeight": "1.02"
+        }
+      }
+    }
+  }
+}
