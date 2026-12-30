@@ -124,14 +124,46 @@ C "$U/?sent=%3Cscript%3Ex" | grep -q 'form-note' && _f "an unknown answer was pr
 mkdir -p "$D/themes/other/templates"; printf '/*\nTheme Name: Other\nVersion: 1\n*/\n' > "$D/themes/other/style.css"
 printf '<!-- wp:post-content /-->\n' > "$D/themes/other/templates/index.html"; W theme activate other >/dev/null
 C "$U/" > "$T/h"; grep -q 'value="wasp_contact"' "$T/h" && grep -q 'blocks/contact-form/style.css\|\.contact-form form' "$T/h" && _p "with another theme the block still works, styled" || _f "other theme" "$(head -c 400 "$T/h")"
+# What spammers and strangers try (10.87).
+_q() { rm -f "$T/mail"; W transient delete --all >/dev/null; }
+_s() { C -o /dev/null -w '%{redirect_url}' -d action=wasp_contact --data-urlencode 'return=/' "$@" "$U/wp-admin/admin-post.php" | sed 's/.*sent=//'; }
+_q; _a=$(_s -d name=Bot -d email=b@x.example -d message=buy -d website=http://spam.example); _t "a robot that fills the hidden field hears yes, and nothing is sent" "$_a $(ls "$T/mail" 2>/dev/null)" "1 "
+_q; _a=$(_s -d name=Ann -d email=ann@x.example -d message=hi -d _wpnonce=0123456789); _b=$(_s -d name=Ann -d email=ann@x.example -d message=hi -d '_wpnonce[]=x'); _t "a made-up token is refused, whatever its shape" "$_a $_b $(ls "$T/mail" 2>/dev/null)" "invalid invalid "
+_q; _s --data-urlencode "name=Ann
+Bcc: all@x.example" -d email=ann@x.example -d message=hi -d to=evil@x.example -d recipient=evil@x.example >/dev/null
+_t "a line break in the name adds no recipient, and no field changes who gets it" "$(head -1 "$T/mail") $(grep -ci '^bcc' "$T/mail")" "owner@shop.example 0"
+_q; _a=$(_s -d name=Ann -d email=ann@x -d message=hi); _b=$(_s -d name=Ann -d email=ann@x.example -d message=hi); _c=$(_s -d name=Ann -d email=ann@x.example -d message=again)
+_t "a typo in the address can be corrected at once; the second message waits" "$_a $_b $_c" "invalid 1 slow"
+printf "<?php add_filter('pre_wp_mail', '__return_false', 99);" > "$D/mu-plugins/zz-relay-down.php"
+_q; _a=$(_s -d name=Ann -d email=ann@x.example -d message=hi); _b=$(_s -d name=Ann -d email=ann@x.example -d message=hi)
+_t "the mail relay is down: the visitor is told it did not go, and a loop is slowed" "$_a $_b" "error slow"
+C "$U/?sent=error" | grep -q 'class="form-note"' && grep -q '\[wasp-contact\] FAILED' "$T/debug.log" && _p "...on the page, and the log has it" || _f "relay down" "$(grep wasp-contact "$T/debug.log" | tail -2)"
+rm -f "$D/mu-plugins/zz-relay-down.php"; _q
 mv "$D/mu-plugins/05-wasp-contact.php" "$T/"; C "$U/" | grep -q 'wasp_contact' && _f "a form that cannot send is shown" || _p "without WASP's handler a visitor sees no form"; mv "$T/05-wasp-contact.php" "$D/mu-plugins/"
 
 echo "── the safety net"
 mv "$D/themes/other" "$T/"
+# Nobody has opened Appearance yet: WordPress by itself serves an empty page, 200.
+_c=$(C -o "$T/h" -w '%{http_code}' "$U/")
+[ "$_c" = 200 ] && grep -q 'wasp-starter' "$T/h" && [ "$(wc -c < "$T/h")" -gt 5000 ] && _p "the active theme goes missing: the next visitor gets the pages in WASP Starter" || _f "a missing theme" "$_c, $(wc -c < "$T/h") bytes"
+_raw=$(mariadb --no-defaults -S "$T/m.sock" -u root -N -e "SELECT option_value FROM wp.wp_options WHERE option_name='stylesheet'")
+_t "the setting still names the lost theme" "$_raw" other
+_t "and the log says so, once" "$(C -o /dev/null "$U/"; grep -c '\[wasp-theme\] the active theme other' "$T/debug.log")" 1
+C -b "$J" "$U/wp-admin/" | grep -q 'The theme &quot;other&quot; is missing' && _p "the dashboard says which theme is lost" || _f "notice"
+mkdir -p "$D/themes/other"; C "$U/" | grep -q 'wp-content/themes/wasp-starter\|wasp-starter' && _p "an empty folder of that name is no theme" || _f "empty folder"; rmdir "$D/themes/other"
+cp -a "$T/other" "$D/themes/"; C "$U/" > "$T/h"; grep -q 'wasp-starter/assets/theme.css' "$T/h" && _f "the theme is back, the site is not" || _p "the folder is back: the site is as it was"; rm -rf "$D/themes/other"
+mv "$D/themes/wasp-starter" "$T/ws"
+_c=$(C -o "$T/h" -w '%{http_code}' "$U/"); [ "$_c" = 503 ] && grep -q 'being repaired' "$T/h" && _p "no theme left at all: a 503 with a sentence, not an empty 200" || _f "no theme" "$_c $(head -c 200 "$T/h")"
+_t "and the dashboard still opens" "$(C -b "$J" -o /dev/null -w '%{http_code}' "$U/wp-admin/")" 200
+mv "$T/ws" "$D/themes/wasp-starter"
+for f in theme.json parts/header.html templates/page.html styles/cpa.json; do
+  [ -f "$D/themes/wasp-starter/$f" ] || continue; cp "$D/themes/wasp-starter/$f" "$T/keep"; printf '{broken <!-- wp:' > "$D/themes/wasp-starter/$f"
+  _c=$(C -o "$T/h" -w '%{http_code}' "$U/"); [ "$_c" = 200 ] && [ "$(wc -c < "$T/h")" -gt 2000 ] || _f "$f damaged" "$_c $(wc -c < "$T/h")"; cp "$T/keep" "$D/themes/wasp-starter/$f"
+done; _p "one damaged file of WASP Starter costs looks, not the page (the malware scan finds it)"
 W eval 'require_once ABSPATH . "wp-admin/includes/admin.php"; validate_current_theme();' >/dev/null
 _t "the active theme goes missing: WordPress uses WASP Starter" "$(W option get stylesheet) $(C -o /dev/null -w '%{http_code}' "$U/")" "wasp-starter 200"
 _t "a WordPress update will not bring its new theme" "$(W eval 'var_export(CORE_UPGRADE_SKIP_NEW_BUNDLED);')" true
-_t "no PHP notice or warning along the way" "$(grep -E 'PHP (Warning|Notice|Deprecated|Fatal)' "$T/debug.log" 2>/dev/null | grep -v 'WordPress.org' | head -3)" ""
+_t "no PHP notice or warning along the way" "$(grep -E 'PHP (Warning|Notice|Deprecated|Fatal)' "$T/debug.log" 2>/dev/null | grep -v 'WordPress.org\|wp_json_file_decode(): Error when decoding' | head -3)" ""
 
 echo "── wp-plugins.sh shipped-themes"
 mkdir -p "$T/bin"; cp -a "$T/shipped/." "$D/themes/"; mv "$T/other" "$D/themes/"

@@ -270,8 +270,7 @@ _emb_why() {
   esac
 }
 # Directives a custom origin may be added to. img-src already allows any
-# https image; form-action does not fall back to default-src, so setting it
-# would restrict every other form.
+# https image, form-action any https address (_emb_policy).
 _emb_dir_ok() { case "$1" in script-src|style-src|font-src|frame-src|connect-src|media-src) return 0 ;; esac; return 1; }
 _emb_origin_ok() { printf '%s' "$1" | grep -qE '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$'; }
 # blob: is what a page builds in the browser itself. A streaming video player
@@ -318,7 +317,11 @@ _emb_policy() {  # public|admin
   [ -n "$_fr" ] && printf " frame-src 'self'%s;" "$_fr"
   [ -n "$_cn" ] && printf " connect-src 'self'%s;" "$_cn"
   [ -n "$_md" ] && printf " media-src 'self'%s;" "$_md"
-  printf " frame-ancestors 'self'"
+  # 10.87. These two do not fall back to default-src: left out, planted HTML could
+  # send every link and form of a page elsewhere (<base>), or a form's answers over
+  # plain http. Any https address stays allowed: donation and newsletter forms
+  # post to their own service.
+  printf " base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'"
   [ "$1" = public ] && printf "; report-uri /?wasp_csp_report=1"
   return 0
 }
@@ -391,6 +394,9 @@ while ($todo && count($seen) < 15) {
             if (!wasp_allows($csp, $dir, $o)) $bad["$dir $o"][$p] = 1;
         }
     }
+    // A form that sends to another site over plain http (10.87).
+    if ($csp !== '' && preg_match_all('#<form\b[^>]*\saction=["\'](http://([^/"\'?]+))#i', $b, $m, PREG_SET_ORDER))
+        foreach ($m as $x) if (strtolower($x[2]) !== strtolower($host)) $bad['form-action ' . strtolower($x[1])][$p] = 1;
     if ($p === '/' && preg_match_all('#<a\b[^>]*?\shref=["\'](?:https?://' . preg_quote($host, '#') . ')?(/[^"\'\#?]*)#i', $b, $m))
         foreach (array_unique($m[1]) as $l) if (!preg_match('#^//|/wp-|\.[a-z0-9]{2,5}$#i', $l)) $todo[] = $l;
 }
@@ -405,6 +411,10 @@ EMBSCAN
   echo "⚠  The security header blocks what the site's own pages load:"
   printf '%s\n' "$_es_bad" | while read -r _es_d _es_o _es_c _es_p; do
     echo "   ${_es_o} (${_es_d}) on ${_es_c} of ${_es_n} page(s): ${_es_p}"
+    if [ "$_es_d" = form-action ]; then
+      echo "      a form there sends what people type over plain http, for anyone on the way to read."
+      echo "      Change its address to https:// in the page; the header will not allow it"; continue
+    fi
     _es_h="${_es_o#https://}"; _es_me="${WP_DOMAIN:-}"
     if [ -n "$_es_me" ] && [ "${_es_h#www.}" = "${_es_me#www.}" ]; then
       echo "      the site's own other name, left in old links. Correct them in the page builder"

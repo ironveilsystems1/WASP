@@ -1,8 +1,8 @@
-d86092fef300351d6def2f32ed465188bce199c01bc39c1ee8f1cebd7b6a9682  install.sh
+7b2a4282b6c5083f1bbbd878fd4448250bffeebc5d3df57f176c087f0da2693a  install.sh
 af9345326a4e3f92378317e2c0e5c64c84520b718093158e1080bddb1e656f7f  lib/00-preflight.sh
 76d1d3fe2169bdcbafe1a29ea70eb974356154bb33962bfd76c1ddb8d5d83fcd  lib/01-interactive-setup.sh
 3e83771c12b996d502b7c233e7ed15a3f0aa8424ecc3fe67eef9b0ffcc09de09  lib/02-image-and-disk.sh
-0e29b4f99afceab636d7ab255b3498fa153fdbd80c020878b41aeeebdca700cc  lib/03-dynamic-configs.sh
+d14c7f0a3a2b05b7afc829baf6c43cce308742d5c71b67c9f4241a3faaf63f0d  lib/03-dynamic-configs.sh
 3b35a687910bf853d6db6fa12f4125ea77d0d72729b73eaf86e13e1a60244a91  lib/04-nbd-mount-and-chroot.sh
 2594affe8c818021eb2eb9fb94d7fd956ebb6895b250e8f8f150bd0c10299c83  lib/05-ssh-and-network-inject.sh
 a5bd0f7af68d281721ab49ca96fd8f0c4a231fdc913ded4ae45704f68256467d  lib/06-vars-and-payload-inject.sh
@@ -19,7 +19,7 @@ e72af82b2a0b99d9966e447b701dc58e62e5996eaaa2ccef37d569840d1656f3  lib/vendor/REA
 207e4696d3c05f7cb05966aee557307151f1f00217af4143c1bcaf33b8df733f  lib/vendor/alpine-keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub
 d11f6b21c61b4274e182eb888883a8ba8acdbf820dcc7a6d82a7d9fc2fd2836d  lib/vendor/alpine-keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub
 860b2b9efb73869085ba0a9401555ff0eac29072d102ffd39884ddb90aedc2f4  lib/vendor/alpine-make-vm-image
-8dd27e7a7b2a410b97cfc952ca33f6d323ca2a1cefe49c335179adbd9351f99d  payload/apache-conf/wp-security-fallback.conf
+acacbb06b93ed4ff5e445f13f82ab1ac825f747674f5f0f253265fa42f538a5a  payload/apache-conf/wp-security-fallback.conf
 4d0b9d673f471135768ee471e950cdb503ac9e9c3ec70ef5147ac1b34da713af  payload/bin/mariadb-health-check.sh
 73fa3ae95f39cda0383453d814afe91d99d4df9f3e2e707febe6e68007ce215c  payload/bin/update.sh
 2937bced88f557056daa1765886b5d7512e8687288209b02681fe1a791f01ccb  payload/bin/validate-wordpress.sh
@@ -61,7 +61,7 @@ ababb11afaeee0eda053da7d2b12219e15b562ca54a23bf50bb2e1c85c2cdcb6  payload/bin/wa
 a8d50ede71af96664bd332dcaf391477048180b775491ca3a78bf97db8e04642  payload/bin/wp-downloads.sh
 7ca1aa36004221f54e54f46e217a0d90966be7ec835ac57069d9cffa463c176a  payload/bin/wp-forensics.sh
 d6375cd0c2e4296ba4d0239415e534754d08ad8b412e7bd9e2b8c8918481c3a3  payload/bin/wp-geoip-setup.sh
-a87bc5847cc1e64219e272c3f3d185feb4f738b551ffc315506953bec26658c5  payload/bin/wp-hardening.sh
+d6b18bd673cd6e1d2cfefc0a1840fc3e61862d54bb20a78057e22c29db9d9ea5  payload/bin/wp-hardening.sh
 142712dacc0d8a305f6bf3de1303aacb5a7550601c56b8c5d517a712a7394709  payload/bin/wp-health-check.sh
 4175331131de650184ec595dca637fb7c4986a3f6a00123a756b97f14360ada0  payload/bin/wp-import.sh
 3ff2a34213473d5904e847e3c8203e4bbd90b696ffe41857624e1411587da359  payload/bin/wp-links.sh
@@ -102,7 +102,7 @@ aaf6fc4434dcc5e830ece66826cfc27d985ad4486cc82626018aadfc85c3c3fe  payload/mariad
 ea0a15f817a26690a590cd9da5522fb56c9a5eb073db1bc43710c3a34812ec4d  payload/mu-plugins/01-wpvm-smtp.php
 c1fa7ed6f18495c918a25414778a11227d26ceed4aa6cdaadd1da7a2b43d9e4f  payload/mu-plugins/02-wpvm-login-guard.php
 4351b834debb2a9181b1578bd3db6d8aa0c01b44a06563da6d9823ad6d65595a  payload/mu-plugins/03-wpvm-mfa-enforce.php
-9d1ec48e6cb76ff4e70f4d1e77073257f563cb06f7473e87c2bc84a73209ac43  payload/mu-plugins/05-wasp-contact.php
+0198f83bf1a20cdf53a4a93f59408ded948395e45cf92701b83851697f89473f  payload/mu-plugins/05-wasp-contact.php
 8f27fee5934cebde1da1646944543121ec0536a95760523c21bcf330509e08b9  payload/mu-plugins/06-wasp-username-privacy.php
 b337e0dc30d04eeb3fc0b3d52f5a0a5244a297734e5e92f5eebd7408fa0102c1  payload/mu-plugins/07-wasp-alerts.php
 62e0b2c15c37ce172d830e36eff205fe523117a14972a2da95667b1b551b6494  payload/mu-plugins/08-wasp-csp-report.php
@@ -110,7 +110,7 @@ f00627a8689cd2cd99ab39feb25c711821282bd0e382ee1e099f0b989c1225d4  payload/mu-plu
 875483d42f2a82b7a81339164b83ce6f9898a039a7efcd40785eabb36f8fab4d  payload/mu-plugins/10-wasp-site.php
 781b01ab0d185f902332401b917b0ae61abf26f58300ab5533d875cbd66d793e  payload/mu-plugins/11-wasp-seo.php
 d4f8063affc0f7d6705f7e749833c104d46128588b5aa2c2c43c6d0a64e3374f  payload/mu-plugins/12-wasp-staging.php
-11af1447c6ed40255a5d55035c4057954816f34466b56b18c5f5bc895d80083b  payload/mu-plugins/13-wasp-starter.php
+6db880cd01f3e212231ce801bed1e050e6dd3d8ded5ef9334eef942c79a5a930  payload/mu-plugins/13-wasp-starter.php
 2b8d760b55dc9b4c8e8d9b399dbea9ce3b4627c3486cb559294b0f73682e3182  payload/php-conf/security.ini
 f3bea1dde5744759e577d46eccc3da485c420bf3ce2e94d009df422ac1cd5fe2  payload/php-conf/wasp-appsec.ini
 d54af1026d55930d02571c738f067ac2f0f5d0ebffc4fdcb90b5129b42e33a7c  payload/php-conf/wasp-appsec.php
@@ -239,3 +239,4 @@ a15c9c49c095d94cfb099df2815441de50853d17ccfe4d7bf7bc468ce5211de9  payload/upgrad
 599938d46a4501e002e013ea2388b3462a53e3353f91e8cd992436bc383838dc  payload/upgrade/hooks/10.76.sh
 d908eeb53266b3f4990a66386a08e0541e3fca8c707636d350f676e07068f836  payload/upgrade/hooks/10.77.sh
 85437e222236c37a554cbd479559ce929c190e17de19688879ea63dc6df7a7a2  payload/upgrade/hooks/10.86.sh
+ee02f7f54e7b612cc0bbe2ff5ddca3036c6d2a8ab0bcdae48f8f5fe63fbc0721  payload/upgrade/hooks/10.87.sh

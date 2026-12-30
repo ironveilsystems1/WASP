@@ -80,6 +80,8 @@ EOF
     && _p "$L: the wp-admin line gets them too, keeps 'unsafe-eval', sends no reports" || _f "$L: allow adm" "$a"
   printf '%s' "$p" | grep -q "img-src 'self' data: https:; font-src 'self' data:;" && printf '%s' "$p" | grep -q "frame-ancestors 'self'" \
     && _p "$L: everything else as WASP has always sent it" || _f "$L: rest" "$p"
+  _n=0; for x in "$p" "$a" "$orig"; do printf '%s' "$x" | grep -q "; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'" && _n=$((_n + 1)); done
+  [ "$_n" = 3 ] && _p "$L: forms may go to any https address, never plain http; links start from this site (10.87)" || _f "$L: form-action" "$p $a"
   [ "$(_ino)" = "$i0" ] && _p "$L: written in place (the container reads it by inode)" || _f "$L: inode" ""
   grep -qx restart "$W/calls" && printf '%s' "$out" | grep -q 'The site now serves it' && _p "$L: WordPress restarted and the live header read back" || _f "$L: restart" "$(cat "$W/calls") $out"
   grep -qx 'wasp-egress.sh allow www.google.com --permanent' "$W/calls" || [ ! -f /opt/squid/config/allowlist-runtime.txt ] \
@@ -155,6 +157,18 @@ EOF
     && _pub | grep -q 'fonts.googleapis.com' && _pub | grep -q 'maps.google.com' \
     && _p "$L: a hand-edited VM: maps, reCAPTCHA and fonts recorded and kept" || _f "$L: adopt" "$(cat "$ST") $(_pub)"
 
+  # 10.87: a VM from before, with an exception made by hand.
+  R="$W/root87"; C87="$R/home/wpuser/wp/apache-conf/wp-security.conf"; mkdir -p "${C87%/*}"
+  _hk() { env PATH="$W/bin:$PP" WASP_ROOT="$R" "$SH" "$REPO/payload/upgrade/hooks/10.87.sh" 2>&1; }
+  sed -e "s#base-uri 'self'; form-action 'self' https:; ##" -e "s#font-src 'self' data:;#font-src 'self' data: https://hand.example.net;#" "$REPO/payload/apache-conf/wp-security-fallback.conf" > "$C87"
+  cp "$C87" "$W/b87"; _i=$(ls -i "$C87" | awk '{print $1}'); : > "$W/calls"; out=$(_hk); rc=$?
+  [ "$rc" = 0 ] && [ "$(grep -c "form-action 'self' https:; frame-ancestors" "$C87")" = 2 ] && [ "$(grep -c 'https://hand.example.net' "$C87")" = 2 ] \
+    && sed "s#base-uri 'self'; form-action 'self' https:; ##" "$C87" | cmp -s - "$W/b87" && _p "$L: the 10.87 step adds the two to both lines and changes nothing else, hand-made exceptions included" || _f "$L: 10.87 hook" "rc=$rc $out"
+  [ "$(ls -i "$C87" | awk '{print $1}')" = "$_i" ] && grep -qx restart "$W/calls" && cmp -s "$C87.bak-10.87" "$W/b87" && _p "$L: ...in place, with a copy, and WordPress restarted" || _f "$L: 10.87 place" "$(cat "$W/calls")"
+  : > "$W/calls"; out=$(_hk); [ ! -s "$W/calls" ] && printf '%s' "$out" | grep -q 'nothing to do' && _p "$L: ...once" || _f "$L: 10.87 again" "$out"
+  cp "$W/b87" "$C87"; : > "$W/apache-fail"; out=$(_hk); rc=$?; rm -f "$W/apache-fail"
+  [ "$rc" = 1 ] && cmp -s "$C87" "$W/b87" && _p "$L: ...and Apache refusing puts the old file back" || _f "$L: 10.87 refused" "rc=$rc $out"
+
   printf 'ServerTokens Prod\n' > "$CONF"; cp "$CONF" "$W/before"
   out=$(_e allow youtube); rc=$?
   [ "$rc" != 0 ] && cmp -s "$W/before" "$CONF" && printf '%s' "$out" | grep -q 'does not have the two header lines' \
@@ -217,6 +231,7 @@ echo '<link rel="stylesheet" href="https://shop.example/a.css"><link rel="icon" 
 if ($mode === 'www') echo "<link rel='stylesheet' id='r' href='https://www.shop.example/roboto.css?ver=1' media='all'>";
 echo '<iframe loading="lazy" src="https://www.google.com/maps/embed?pb=1"></iframe>';
 if ($p === '/') echo '<a href="https://shop.example/contact/">c</a><a href="/contact/">c</a><a href="//else.example/x">e</a><a href="/doc.pdf">d</a><a href="/wp-admin/">w</a>';
+if ($mode === 'forms') echo '<form method="post" action="http://list.example/join"></form><form action="https://pay.example/give"></form><form action="/x"></form>';
 if ($p === '/contact/') echo '<script id="g" src="https://www.google.com/recaptcha/api.js?render=k"></script>';
 PHP
   printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -e) export "$2"; shift ;; php) exec php ;; esac; shift; done\n' > "$T/scan/bin/podman"; chmod +x "$T/scan/bin/podman"
@@ -238,6 +253,8 @@ PHP
     o=$(sc report); rc=$?; [ "$rc" = 0 ] && _p "$L: scan: a report-only header blocks nothing" || _f "$L: scan report" "$o"
     o=$(sc www); rc=$?; { [ "$rc" = 1 ] && printf '%s' "$o" | grep -q 'https://www.shop.example (style-src)' && printf '%s' "$o" | grep -q "own other name" && ! printf '%s' "$o" | grep -q 'cdn.example'; } \
       && _p "$L: scan: a style sheet from the site's own www name is blocked, and said" || _f "$L: scan www" "$o"
+    o=$(sc forms); { printf '%s' "$o" | grep -q 'http://list.example (form-action) on 2 of 2 page' && printf '%s' "$o" | grep -q 'over plain http' && ! printf '%s' "$o" | grep -q 'pay.example\|embeds add form-action'; } \
+      && _p "$L: scan: a form that sends over plain http is named; one over https is not (10.87)" || _f "$L: scan forms" "$o"
     for m in down moved; do
       o=$(sc $m); rc=$?; [ "$rc" = 3 ] && _p "$L: scan: a site that answers with an error or a redirect ($m) is said to be unread, not passed" || _f "$L: scan $m" "$rc $o"
     done

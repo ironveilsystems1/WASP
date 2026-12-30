@@ -6,6 +6,17 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.87 — Where a form may send
+
+- **The security header names two more things.** `form-action`: a page's forms may send to the site itself or to any `https://` address, never over plain `http://`. `base-uri`: planted text cannot redirect every link of a page at once. Donation and newsletter forms that post to their own service over https keep working. The upgrade adds both to the lines you have, leaves hand-made exceptions alone, and restarts WordPress once (10 to 20 seconds).
+- **`wp-hardening.sh embeds scan` names a form that sends over plain `http://`**, which the header now stops. Change its address to `https://` in the page.
+- **Every push has ZAP look at a new site.** The passive scan of [ZAP](https://www.zaproxy.org/), the scanner auditors use, walks a WordPress made as a new VM makes it, behind WASP's own header rules. It attacks nothing. Anything High fails the build, and so does a Medium without a reason in [`test/zap-accepted.txt`](test/zap-accepted.txt): five have one. The same scan must fail once the header is taken away, or the test does not count.
+- **Fixed: a site whose theme disappeared served empty pages, with status 200.** WordPress falls back to its default theme only when somebody opens Appearance, so 10.86's safety net did not help visitors, and no monitor noticed. Now the next visitor gets the pages in WASP Starter, the dashboard names the lost theme, and the setting is not touched: put the folder back and the site is as it was. With no usable theme at all, visitors get a 503 and a sentence.
+- **Fixed: the contact form made people wait five minutes after a typo.** The limit was counted before the form was looked at. Now it counts when a mail goes out. When the mail relay is down, the visitor is told and may try again after 20 seconds.
+- **Fixed: the PHP check blamed WASP for WordPress's own warnings** (10.86's three red jobs). It knew files by name, and WASP Starter brought a `functions.php`, a name WordPress has too. It now goes by the path. Found by an outside review.
+- Tested for the first time: the contact form against a filled hidden field, made-up tokens, line breaks in a name and a relay that is down; each file of WASP Starter damaged in turn.
+- [Run ZAP on your own site](docs/reference/outside-check.md#zap): what it needs, and which scan never to point at a client.
+
 ## 10.86 — A site without a designer
 
 - **New: WASP Starter, the theme a new site begins with.** Ten complete designs: CPA firm, law firm, school, local government, non-profit, personal site, resume, IT provider, hosting company, local shop. Made only of WordPress's own blocks: no page builder, no licence, no JavaScript for visitors, nothing loaded from other sites. Under **Appearance, WASP designs**. [About it](docs/reference/starter-theme.md)

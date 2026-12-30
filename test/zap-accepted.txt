@@ -1,0 +1,8 @@
+# What ZAP says about every WASP site at Medium, and why it stays (test-zap.sh).
+# After a rule, "=" and the only directives it may be about: a rule is no cover for
+# the next thing it finds.
+10202                Login and lost-password forms have no anti-CSRF token: WordPress makes them so. There is no session yet to abuse.
+10055-4=img-src      Pictures may come from any https address: pages show pictures from everywhere.
+10055-13=form-action Forms may send to any https address: donation and newsletter forms post to their own service. Plain http is refused.
+10055-5=script-src   script-src 'unsafe-inline': WordPress and nearly every plugin print small scripts into the page.
+10055-6=style-src    style-src 'unsafe-inline': the same for styles.

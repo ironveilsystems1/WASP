@@ -7,6 +7,9 @@ designs. Pick one, replace the words, and the site is ready.
 
 ![Nine of the ten designs: CPA firm, law firm, school, local government, non-profit, personal site, resume, IT provider, hosting company, and a local shop](../assets/starter-designs.webp)
 
+
+**When a theme disappears** (10.87). If the folder of the active theme is gone or cannot make a page, visitors get your pages in WASP Starter until it is back. The dashboard says which theme is lost. Nothing in the settings changes.
+
 ## Why it is there
 
 A good website should not depend on having a designer, a yearly licence or a page

@@ -161,7 +161,7 @@ function wasp_contact_handle() {
     // one. But if it IS present it must be valid, so a PHP-rendered form gets
     // full CSRF protection without any change here.
     if (isset($_POST['_wpnonce'])
-        && !wp_verify_nonce($_POST['_wpnonce'], 'wasp_contact')) {
+        && !(is_string($_POST['_wpnonce']) && wp_verify_nonce(sanitize_key($_POST['_wpnonce']), 'wasp_contact'))) {
         wasp_contact_go($back, array('sent' => 'invalid'));
     }
 
@@ -196,7 +196,8 @@ function wasp_contact_handle() {
         if (get_transient($key)) {
             wasp_contact_go($back, array('sent' => 'slow'));
         }
-        set_transient($key, 1, 5 * MINUTE_IN_SECONDS);
+        // Counted only when a mail goes out, below (10.87). Counted here, a typo
+        // in the address or a mail relay that was down cost five minutes.
     }
 
     // ── Fields ──────────────────────────────────────────────────────────────
@@ -256,7 +257,10 @@ function wasp_contact_handle() {
     $headers = array('Reply-To: ' . $name . ' <' . $email . '>');
 
     $notify = $dl === '' || !defined('WASP_DOWNLOAD_NOTIFY') || WASP_DOWNLOAD_NOTIFY;
+    if ($dl === '') { set_transient($key, 1, 5 * MINUTE_IN_SECONDS); }   // before: two at once send one
     $ok = ($notify && $to !== '') ? wp_mail($to, $subject, $body, $headers) : false;
+    // It did not go: the visitor may soon try again, a script not in a loop.
+    if ($dl === '' && !$ok) { set_transient($key, 1, 20); }
 
     // Log both outcomes. A contact form that quietly stops delivering is the
     // kind of failure nobody notices for a month, and the ABSENCE of these

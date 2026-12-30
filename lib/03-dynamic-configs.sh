@@ -960,14 +960,14 @@ Header always unset X-Powered-By
 # them, which is what LocationMatch matches against). 'unsafe-inline' stays
 # site-wide -- far more commonly needed by ordinary theme/plugin behavior
 # (inline critical CSS, small inline scripts) than eval() is.
-Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; frame-ancestors 'self'"
+Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'"
 Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 # BEGIN WASP managed headers -- written by wp-hardening.sh headers; change the setting, not these lines
 Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
 Header always set Cross-Origin-Resource-Policy "same-origin" "expr=%{CONTENT_TYPE} =~ m#^text/html#"
 # END WASP managed headers
 <LocationMatch "^/(wp-admin/|wp-login\.php)">
-    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; frame-ancestors 'self'"
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'"
 </LocationMatch>
 APACHEEOF
 )

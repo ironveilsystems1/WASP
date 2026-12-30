@@ -159,6 +159,11 @@ which does what:
   designs, who may preview and choose one, what stays out of search engines,
   the contact form block with this and another theme, the fallback, and
   `wp-plugins.sh shipped-themes`.
+  `test/test-zap.sh` (10.87) puts such a site behind WASP's own Apache header
+  file and has ZAP walk it, passive scan only. High, or a Medium that
+  `test/zap-accepted.txt` does not explain, fails; `test/zap-verdict.py` decides,
+  and is tested first. The scan is then run without the security header and must
+  fail. In CI in a job of its own; by hand with `WASP_TEST_ZAP=<unpacked ZAP>`.
   `test/test-site-wordpress.sh` (10.38) runs `10-wasp-site.php` in real
   WordPress, its settings written by the real `wasp-site.sh`: comments off
   (the post, the form, `wp-comments-post.php`, the comment feed, pingbacks,

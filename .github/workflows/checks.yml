@@ -381,3 +381,37 @@ jobs:
             exit 1
           fi
           echo "The signed manifest covers all $(wc -l < /tmp/listed) shipped files."
+
+  zap:
+    # 10.87: ZAP's passive scan of a new site: it reads what the site sends and
+    # attacks nothing. A Medium that test/zap-accepted.txt does not explain fails.
+    name: A new site, looked at by ZAP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install what the test uses
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apache2 mariadb-server php-cli php-mysql php-gd php-mbstring curl openjdk-17-jre-headless
+          sudo systemctl stop apache2 mariadb 2>/dev/null || true
+      # Pinned by checksum. Raising ZAP's version is a change like any other: run
+      # the test, and explain or fix what the new one finds.
+      - name: ZAP 2.17.0, WordPress 7.2 and WP-CLI 3.0.1
+        run: |
+          curl -fsSL --proto-redir '=https' -o "$RUNNER_TEMP/zap.tgz" \
+            https://github.com/zaproxy/zaproxy/releases/download/v2.17.0/ZAP_2.17.0_Linux.tar.gz
+          echo "efe799aaa3627db683b43f00c9c210aea0b75c00cc8f0a0f0434d12bb3ddde5a  $RUNNER_TEMP/zap.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/zap.tgz" -C "$RUNNER_TEMP"
+          git clone --quiet --depth 1 --branch 7.2 https://github.com/WordPress/WordPress.git "$RUNNER_TEMP/wp7"
+          curl -fsSL --proto-redir '=https' -o "$RUNNER_TEMP/wp-cli.phar" \
+            https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar
+          echo "9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161  $RUNNER_TEMP/wp-cli.phar" | sha256sum -c -
+      - name: test/test-zap.sh
+        run: |
+          rc=0
+          out=$(sudo env WASP_TEST_ZAP="$RUNNER_TEMP/ZAP_2.17.0" WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-zap.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the ZAP test skipped"; exit 1; fi
+          exit "$rc"

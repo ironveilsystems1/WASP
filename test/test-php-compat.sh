@@ -47,22 +47,55 @@ LEVELS='PHP (Deprecated|Warning|Notice|Strict Standards):'
 # The PHP a release ships: what this test holds to the line above.
 shipped() { (cd "$REPO" && find payload lib hive -name '*.php' -type f 2>/dev/null | LC_ALL=C sort); }
 
-# A log line is ours if it names a file WASP ships (by name: the real WordPress
-# tests copy the mu-plugins into a WordPress tree, so the path differs) or code
-# WASP's tools pass to wp eval / eval-file.
-ours_pattern() {
-  shipped | sed 's|.*/||; s/[.]/[.]/g' | paste -sd'|' -
+# Whose file raised it? (10.87) By its path, not its name: WASP Starter has a
+# functions.php, and so do WordPress and every other theme. Matched by name, any
+# notice WordPress raised in wp-includes/functions.php was called WASP's, and
+# three CI jobs failed over WordPress not reaching its update server.
+#
+# The tests copy WASP's files into a WordPress tree, so the start of a path
+# differs and its end does not. A mu-plugin is known by mu-plugins/<name>, a
+# theme's file by themes/<theme>/<rest>, a tool's by its own name; and whatever
+# lies in WordPress's own folders or inside wp-cli's archive is never ours.
+ours_tails() {
+  shipped | while IFS= read -r _s; do
+    case "$_s" in
+      */themes/*)     printf '/themes/%s\n' "${_s#*/themes/}" ;;
+      */mu-plugins/*) printf '/mu-plugins/%s\n' "${_s#*/mu-plugins/}" ;;
+      *)              printf '/%s\n' "${_s##*/}" ;;
+    esac
+  done
+}
+# stdin: log lines. $1: a file with those tails. Prints "ours" or "theirs", a tab,
+# the line. The file is the last " in <path> on line <n>", so a name that only the
+# message mentions decides nothing.
+whose() {
+  awk -v repo="$REPO/test/" 'NR == FNR { tail[$0] = 1; next }
+    { who = "theirs"; f = $0
+      if (sub(/.* in /, "", f) && sub(/ on line [0-9]+[[:space:]]*$/, "", f)) {
+        if (f ~ /eval\(\)\047d code/ || f == "Command line code" || index(f, repo) == 1) who = "ours"
+        else {
+          while (gsub(/\/\.\//, "/", f) || gsub(/\/\/+/, "/", f)) ;
+          while (sub(/\/[^\/]+\/\.\.\//, "/", f)) ;
+          if (f !~ /^phar:/ && f !~ /\/wp-(includes|admin)\//) {
+            n = split(f, p, "/"); t = ""
+            for (i = n; i > 0; i--) { t = "/" p[i] t; if (t in tail) { who = "ours"; break } }
+            # a tool is known by its bare name; that is no proof inside another theme or plugin
+            if (who == "ours" && i == n && f ~ /\/wp-content\/(themes|plugins)\//) who = "theirs"
+          }
+        }
+      }
+      print who "\t" $0 }' "$1" -
 }
 
 scan_log() {   # $1 log, $2 label
   _log=$1; _label=$2
   [ -s "$_log" ] || { _p "$_label: nothing reported"; return 0; }
-  _pat=$(ours_pattern)
+  ours_tails > "$T/tails"
   grep -E "$LEVELS" "$_log" | sed 's/^\[[^]]*\] //' | sort | uniq -c | sort -rn > "$T/levels" || true
   # eval()'d code: what WASP's tools hand to wp eval. Command line code: php -r,
   # which only WASP's tools run.
-  grep -E "($_pat)|eval\(\)'d code|Command line code|$REPO/test/" "$T/levels" > "$T/ours" || true
-  grep -vE "($_pat)|eval\(\)'d code|Command line code|$REPO/test/" "$T/levels" > "$T/theirs" || true
+  whose "$T/tails" < "$T/levels" > "$T/whose"
+  sed -n 's/^ours\t//p' "$T/whose" > "$T/ours"; sed -n 's/^theirs\t//p' "$T/whose" > "$T/theirs"
   if [ -s "$T/theirs" ]; then
     printf '  [info] %s: %s reported by WordPress or wp-cli (not ours; counted, not failed):\n' \
       "$_label" "$(awk '{n+=$1} END {print n+0}' "$T/theirs")"
@@ -103,6 +136,30 @@ if [ -n "${WASP_TEST_PHP_EXPECT:-}" ]; then
     *) _f "PHP $VER is not the $WASP_TEST_PHP_EXPECT this run was asked for" ;;
   esac
 fi
+
+# --- whose file raised it (10.87) ----------------------------------------------
+ours_tails > "$T/tails"; : > "$T/wrong"; _n=0
+while IFS='|' read -r _want _line; do
+  [ -n "$_want" ] || continue; _n=$((_n+1))
+  _got=$(printf '%s\n' "$_line" | whose "$T/tails" | cut -f1); [ "$_got" = "$_want" ] || printf '%s, wanted %s: %s\n' "$_got" "$_want" "$_line" >> "$T/wrong"
+done <<LINES
+theirs|PHP Warning:  wp_version_check(): An unexpected error occurred. in /tmp/x/wp/wp-includes/functions.php on line 6374
+theirs|PHP Warning:  y in /tmp/x/wp/wp-content/themes/twentytwentyfive/functions.php on line 3
+theirs|PHP Notice:  y in /tmp/x/wp/wp-content/plugins/other/functions.php on line 3
+theirs|PHP Deprecated:  y in phar:///tmp/wp-cli.phar/vendor/wp-cli/wp-cli/php/functions.php on line 3
+theirs|PHP Warning:  include(functions.php): Failed to open stream in /tmp/x/wp/wp-settings.php on line 9
+theirs|PHP Warning:  y in /tmp/x/wp/wp-content/themes/wasp-starter/../twentytwentyfive/functions.php on line 3
+ours|PHP Warning:  y in /tmp/x/wp/wp-content/themes/wasp-starter/functions.php on line 12
+ours|PHP Warning:  y in /tmp/x/wp/wp-content/themes/wasp-starter/inc/designs.php on line 12
+ours|PHP Warning:  y in /tmp/x/wp/wp-content/themes/wasp-starter//blocks/./contact-form/render.php on line 12
+ours|PHP Warning:  y in /tmp/x/wp/wp-content/mu-plugins/05-wasp-contact.php on line 12
+ours|PHP Deprecated:  y called in /tmp/x/wp/wp-includes/functions.php on line 5 and defined in $REPO/payload/mu-plugins/11-wasp-seo.php on line 12
+ours|PHP Warning:  y in $REPO/test/fixtures/a.php on line 1
+ours|PHP Warning:  y in /tmp/x/wp-cli.phar/EvalFile_Command.php(39) : eval()'d code on line 2
+ours|PHP Warning:  y in Command line code on line 1
+LINES
+if [ -s "$T/wrong" ]; then _f "a warning is put down to the wrong file" "$(cat "$T/wrong")"
+else _p "a warning is ours by the path of its file, not its name: $_n cases, WordPress's own functions.php among them"; fi
 
 # --- the checks catch what they are for ---------------------------------------
 # A check that cannot fail proves nothing, so each is shown failing first.

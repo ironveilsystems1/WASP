@@ -201,7 +201,7 @@ are the ones without a budget for it.
 
 ---
 
-WASP is currently `10.86`. What changed: [CHANGELOG.md](CHANGELOG.md).
+WASP is currently `10.87`. What changed: [CHANGELOG.md](CHANGELOG.md).
 [MIT licence](LICENSE), © 2026 IronVeil Systems. It stands on other people's work, above
 all Alpine Linux, Podman, CrowdSec, Squid, Trivy and Jeff Starr's
 [8G Firewall](https://perishablepress.com/8g-firewall/): all credited in [NOTICE.md](NOTICE.md).
