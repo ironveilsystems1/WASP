@@ -92,6 +92,8 @@ is why they are called out rather than buried.
 | Daily, 02:00 | `wp-db-backup.sh` | Verified `mariadb-dump --all-databases` (incl. routines/events/triggers) → gzip, integrity-checked at every stage → `/root/wp-db-backups/`, 7-day retention |
 | Daily, 03:00 | Alpine security updates | `wasp-host-scan.sh patch`: installs them, logs how many, emails if it fails two nights running |
 | Daily, 05:20 | The VM under the site | `wasp-host-scan.sh --notify`: updates waiting, a kernel waiting for a restart, known flaws in Alpine, Podman and the running images. Emails what is new |
+| Daily, 06:35 | The site from outside | `wasp-outside.sh`: what sites like web-check.xyz would say. [More](outside-check.md) |
+| Weekly, Mon 06:25 | `security.txt` | Another year on its end date, when less than 60 days are left |
 | Weekly, Sun 04:00 | `podman auto-update --dry-run` | Logged only — nothing is applied automatically |
 | Weekly, Wed 06:00 | GeoLite2-Country refresh | Only scheduled if GeoIP filtering is enabled; credentials via `--netrc-file` |
 | Weekly, Sat 05:00 | Lynis audit | Writes `/var/log/lynis-report.dat` — hardening index for compliance evidence |
@@ -228,6 +230,7 @@ done and verified.
 
 **Day-2 tooling**
 - **`wp-mail.sh`** — outbound email status, live test send, reconfiguration, and diagnostics. See [Outbound Email](email.md#outbound-email).
+- **`wasp-outside.sh`** — The site as an outside checker sees it: headers, certificate, `security.txt`, and the domain's DNS and mail records, with what to do about each. Runs daily; `check` asks now. [More](outside-check.md)
 - **`wp-plugins.sh`** — WordPress-level update visibility: plugins, themes, and core. This covers a different layer than `update.sh`, and the difference matters. `update.sh` and Trivy cover the **container image** (OS packages, PHP, WordPress core). Plugins and themes live in the mounted `wp-content` volume, so an image update never touches them — and per Patchstack's *State of WordPress Security in 2026*, of the 11,334 vulnerabilities disclosed in 2025, roughly **91% were in plugins and 9% in themes, with about six in core**. `wp-plugins.sh status` shows what's out of date (including inactive plugins, whose code is still on disk and still reachable); a weekly cron reports pending updates via syslog. It **never auto-updates** — see [Known Limitations](limits-and-questions.md#known-limitations) for why that's deliberate. Runs the official `wordpress:cli` image, digest-pinned like the other three.
 - `update.sh` — per-component updates, Trivy pre-scan, an exclusive lock, and a candidate/cutover pattern for WordPress so production never loses port 80 mid-update. `all` and `digest-check` now run every component regardless of an earlier one failing, and print a per-component OK/FAILED summary at the end instead of stopping silently partway through.
 - `wp-hardening.sh` — toggle 8G Firewall / xmlrpc / uploads-PHP-execution / `WP_DEBUG`, callable remotely via `qm guest exec`.

@@ -58,6 +58,7 @@ APPSEC_INI=${APPSEC_INI:-/home/wpuser/wp/secrets/appsec.ini}
 LINKS_STATE=${WASP_LINKS_STATE:-/var/lib/wasp-links}
 SEO_STATE=${WASP_SEO_STATE:-/var/lib/wasp-seo}
 HOST_STATE=${WASP_HOST_STATE:-/var/lib/wasp-host-scan}
+OUTSIDE_STATE=${WASP_OUTSIDE_STATE:-/var/lib/wasp-outside}
 
 _ok()  { printf '  \033[32m✔\033[0m  %s\n' "$1"; }
 _bad() { printf '  \033[31m✗\033[0m  %s\n' "$1"; }
@@ -290,7 +291,10 @@ collect() {
   # In files: a thousand attacks are more than one argument may hold.
   printf '%s' "$_csatt" > "$_ht/a"; printf '%s' "$_csblk" > "$_ht/b"; printf '%s' "$_hfind" > "$_ht/h"
 
-  jq -n --slurpfile fatt "$_ht/a" --slurpfile fblk "$_ht/b" --slurpfile fhost "$_ht/h" \
+  # 10.86: the site as an outside checker sees it (wasp-outside.sh, daily).
+  jq -c '{at, host, zone, items: [.items[] | {group, id, state, what, do}]}' "$OUTSIDE_STATE/last.json" > "$_ht/o" 2>/dev/null || echo '{"at":0,"items":[]}' > "$_ht/o"
+
+  jq -n --slurpfile fout "$_ht/o" --slurpfile fatt "$_ht/a" --slurpfile fblk "$_ht/b" --slurpfile fhost "$_ht/h" \
     --argjson hat "$(_num "$(_hk at)")" --arg hres "$(_hk result)" \
     --arg node "$HIVE_NODE" --argjson now "$_now" --arg release "${WASP_RELEASE:-unknown}" \
     --arg hostname "$(hostname)" --arg domain "${WP_DOMAIN:-}" \
@@ -326,6 +330,7 @@ collect() {
       vulns:    {at: $vat, result: $vres, sources: $vsrc, findings: $vfind},
       malware:  {at: $mat, findings: $mfind},
       host:     {at: $hat, result: $hres, findings: $fhost[0]},
+      outside:  $fout[0],
       attacks:  $fatt[0], blocks: $fblk[0],
       integrity:{tooling: $ir, tooling_modified: $imod,
                  checksums_at: $pvat, checksums: $pvres, checksums_modified: $pvmod},

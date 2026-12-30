@@ -17,6 +17,11 @@ because they accept unauthenticated input by definition and sit on millions of
 sites. This is ninety lines with no admin screen, and being an mu-plugin it
 cannot be deactivated from wp-admin.
 
+### The block (10.86)
+
+In the block editor, drag in **WASP contact form**. It works with every theme, and
+needs none of the HTML below. [Its settings](starter-theme.md#the-contact-form-block)
+
 ### Using it with any form
 
 Three things, whatever markup you are using — a page-builder HTML module, a

@@ -4483,12 +4483,14 @@ home_check() {
     _opt 2 "A full check"              "About 45 checks of every protection.  About a minute"
     _opt 3 "Is the machine up to date?" "Alpine, its kernel and the programs under the site.  A few minutes"
     _opt 4 "A report to send someone"  "Everything in one file, with passwords left out"
+    _opt 5 "What do outsiders see?"    "What sites like web-check.xyz would say, and what to do about it"
     _pick home.check
     case "$c" in
       1) _about "Loads the site's front page and asks the database a question."; run "A quick look" 0 validate-wordpress.sh --check ;;
       2) _about "Goes through every protection, one by one. Read only the lines marked ✗ or !."; run "A full check" 0 validate-wordpress.sh ;;
       3) _about "Compares what is installed with the list of known flaws."; run "Is the machine up to date?" 0 wasp-host-scan.sh ;;
       4) _about "Writes a file and prints its name. Nothing is sent anywhere."; run "A report" 0 wasp-testreport.sh ;;
+      5) _about "Opens the site's public address like a visitor and reads the domain's public records."; run "What outsiders see" 0 wasp-outside.sh check ;;
       b|B) return ;;
     esac
   done
@@ -4559,6 +4561,7 @@ home_update() {
     _opt 4 "WordPress"                 "The new one runs beside the site before it takes over"
     _opt 5 "WASP itself"               "New protections and fixes. Checks our signature first"
     _opt 6 "The machine's own programs" "Alpine. It does this every night by itself"
+    _opt 7 "Remove themes nobody uses" "The ones WordPress brought. Shows them, then asks"
     _pick home.update
     case "$c" in
       1) run "What is waiting" 0 update.sh check; run "Plugins and themes" 0 wp-plugins.sh status ;;
@@ -4568,6 +4571,7 @@ home_update() {
       4) run "Update WordPress" 1 update.sh wp ;;
       5) _about "Fetches the newest release, checks it is really ours, and changes only WASP's own tools. Your pages are not touched."; run "Update WASP" 1 wasp-upgrade.sh apply; _after_upgrade ;;
       6) run "Update the machine" 1 update.sh os ;;
+      7) run "Remove unused themes" 1 wp-plugins.sh shipped-themes --remove ;;
       b|B) return ;;
     esac
   done

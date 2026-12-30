@@ -11,7 +11,7 @@
 #
 #   - an older file gets the block after Permissions-Policy, in place, with a
 #     copy kept, Apache asked first, WordPress restarted, the live headers read
-#   - each setting adds and removes exactly its lines; CORP never on pages
+#   - each setting adds and removes exactly its lines; CORP same-site never on pages
 #   - a refused configtest or a damaged block changes nothing
 #   - the CSP lines (wp-hardening.sh embeds) and this block leave each other alone
 #
@@ -53,6 +53,7 @@ case "\$*" in
       /<\/LocationMatch>/ { inl = 0; next }
       /Header always set Cross-Origin-/ {
         if (inl && !(loc ~ /wp-content\/uploads/ && p ~ /^\/wp-content\/uploads\//)) next
+        if (/expr=/ && p ~ /\\.jpg\$/) next; sub(/ "expr=.*/, "")
         sub(/^[[:space:]]*Header always set /, ""); n = index(\$0, " "); h = substr(\$0, 1, n-1); v = substr(\$0, n+2); gsub(/"/, "", v); print h ": " v }' "$CONF" ;;
 esac
 exit 0
@@ -85,8 +86,8 @@ STUB
   [ "$rc" = 0 ] && _p "$L: the 10.29 upgrade step applies them" || _f "$L: hook" "rc=$rc $out"
   awk '/Permissions-Policy/ {p=NR} /^# BEGIN WASP managed headers/ {b=NR} END {exit !(p && b == p + 1)}' "$CONF" \
     && _p "$L: the block goes right after Permissions-Policy" || _f "$L: placement" "$(cat "$CONF")"
-  _blk | grep -qx 'Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"' && ! _blk | grep -q Resource-Policy \
-    && _p "$L: by default: COOP same-origin-allow-popups, no hotlink protection" || _f "$L: default block" "$(_blk)"
+  _blk | grep -qx 'Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"' && _blk | grep -q '^Header always set Cross-Origin-Resource-Policy "same-origin" "expr=' && ! _blk | grep -q same-site \
+    && _p "$L: by default: COOP same-origin-allow-popups, CORP on pages only, no hotlink protection" || _f "$L: default block" "$(_blk)"
   [ "$(_ino)" = "$i0" ] && _p "$L: written in place (the container reads the file by inode)" || _f "$L: inode" ""
   ls "$CONF".bak-headers-* >/dev/null 2>&1 && _p "$L: the previous file is kept" || _f "$L: backup" ""
   grep -q restart "$W/calls" && _p "$L: WordPress restarted so Apache applies it" || _f "$L: restart" "$(cat "$W/calls")"
@@ -110,7 +111,7 @@ STUB
   printf '%s' "$live" | grep -q '^Cross-Origin-Resource-Policy: same-site' && _p "$L: (the stand-in serves CORP on an upload)" || _f "$L: stub" "$live"
   out=$(_h headers check); [ $? = 0 ] && _p "$L: check matches with hotlink on (CORP on uploads, not on pages)" || _f "$L: check hotlink" "$out"
   out=$(_h headers hotlink off)
-  ! _blk | grep -q Resource-Policy && ! grep -q 'wp-content/uploads/">' "$CONF" && _p "$L: hotlink off: removed" || _f "$L: hotlink off" "$(_blk)"
+  ! _blk | grep -q same-site && ! grep -q 'wp-content/uploads/">' "$CONF" && _p "$L: hotlink off: removed" || _f "$L: hotlink off" "$(_blk)"
   out=$(_h headers coop off)
   ! _blk | grep -q Opener && [ "$(_blk | wc -l)" = 2 ] && _p "$L: coop off: the block keeps only its markers" || _f "$L: coop off" "$(_blk)"
   out=$(_h headers check); [ $? = 0 ] && _p "$L: and check agrees (no COOP served)" || _f "$L: check off" "$out"
@@ -139,6 +140,14 @@ STUB
   _h headers hotlink on >/dev/null
   grep -q "frame-src 'self' https://www.google.com" "$CONF" && _blk | grep -q Resource-Policy \
     && _p "$L: and headers keeps embeds' lines" || _f "$L: headers vs embeds" "$(cat "$CONF")"
+  # 10.86: a VM from 10.29 to 10.85 has the block without the page rule.
+  _hook86() { env PATH="$W/bin:$PP" WASP_ROOT="$R" WASP_VARS="$W/vars.sh" "$SH" "$REPO/payload/upgrade/hooks/10.86.sh" 2>&1; }
+  _h headers hotlink off >/dev/null; sed -i '/Cross-Origin-Resource-Policy "same-origin"/d' "$CONF"
+  _h headers check >/dev/null; rc=$?; out=$(_hook86)
+  [ "$rc" = 1 ] && _blk | grep -q 'Resource-Policy "same-origin"' && _p "$L: the 10.86 upgrade step adds the page rule" || _f "$L: 10.86 hook" "rc=$rc $out"
+  : > "$W/calls"; out=$(_hook86); [ ! -s "$W/calls" ] && printf '%s' "$out" | grep -q 'nothing to do' && _p "$L: ...once" || _f "$L: 10.86 again" "$out"
+  _h headers coop off >/dev/null; out=$(_hook86); ! _blk | grep -q Resource-Policy && _p "$L: ...and not where opener isolation was switched off" || _f "$L: 10.86 coop off" "$out"
+  _h headers coop on >/dev/null
   printf 'HTTP/1.1 200 OK\nCross-Origin-Opener-Policy: same-origin\n' > "$W/live-override"
   out=$(_h headers status); rc=0; _h headers check >/dev/null || rc=$?
   rm -f "$W/live-override"

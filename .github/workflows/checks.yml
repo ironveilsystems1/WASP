@@ -190,6 +190,17 @@ jobs:
           if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the site options test skipped"; exit 1; fi
           exit "$rc"
 
+      # The starter theme (10.86): a new site as a VM makes it, every design, the
+      # contact form block, the fallback, and the removal of unused themes.
+      - name: test/test-starter-wordpress.sh
+        run: |
+          rc=0
+          out=$(env WASP_TEST_WP="$RUNNER_TEMP/wp7" WASP_TEST_WPCLI="$RUNNER_TEMP/wp-cli.phar" \
+                bash test/test-starter-wordpress.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          if printf '%s' "$out" | grep -q SKIPPED; then echo "::error::the starter theme test skipped"; exit 1; fi
+          exit "$rc"
+
       # Live site pull (10.50): the WASP Site Transfer plugin on WordPress 7.2,
       # pulled by the real wp-import.sh, in many steps and parts; files byte for
       # byte, the dump imported back, the refusals and the clean-up.

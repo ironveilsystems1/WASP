@@ -6,6 +6,19 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.86 — A site without a designer
+
+- **New: WASP Starter, the theme a new site begins with.** Ten complete designs: CPA firm, law firm, school, local government, non-profit, personal site, resume, IT provider, hosting company, local shop. Made only of WordPress's own blocks: no page builder, no licence, no JavaScript for visitors, nothing loaded from other sites. Under **Appearance, WASP designs**. [About it](docs/reference/starter-theme.md)
+- **It is the safety net too.** If the active theme goes missing, WordPress uses WASP Starter. `wasp-upgrade.sh` adds it to the sites you have and never changes which theme they use; the first plan lists its files, some sixty lines.
+- **WordPress's own themes are gone from new VMs**, and its updates no longer add one a year. On a site you have: `wp-plugins.sh shipped-themes` shows the ones nobody uses, and deletes them after a yes.
+- **New: the contact form as a block**, "WASP contact form", with any theme. The receiving address is not in the page, so a visitor cannot change it.
+- **Sample text stays out of Google.** While a page still has the invented names and numbers, search engines are asked to stay away and the dashboard says what is left.
+- **The malware scan compares WASP Starter with the signed release**, so one changed line in it is found.
+- **New: `wasp-outside.sh`, the site as an outside checker sees it.** Clients send you the picture from web-check.xyz; this looks at the same 24 points first, daily, and says what to do and whose job it is, down to the DNS record to add. The Hive (2.12) shows it for every site. [More](docs/reference/outside-check.md)
+- **`security.txt` is asked at install** and renewed by itself. On a VM you have: `wp-hardening.sh security-txt <address>`. It is public, so no address is filled in for you. Before, it took your alert address when you gave none.
+- **Pages carry `Cross-Origin-Resource-Policy: same-origin`**: another site cannot load them as data. Pictures and files do not, so newsletters and embeds keep working. The upgrade adds it and restarts WordPress once (10 to 20 seconds).
+- [What each WASP plugin does](docs/reference/starter-theme.md#what-each-wasp-plugin-does), in one table.
+
 ## 10.85 — https all the way
 
 - **Fixed: a download that starts on `https://` could be sent on to `http://`.** curl follows a redirect to plain http unless told not to. Now refused for: the installer's own download, a WASP release, the GeoIP database and module, and a site fetched for an import. A release's signature and the module's checksum would still have caught a swapped file; an import had nothing after it but the scan, and the GeoIP database nothing at all.

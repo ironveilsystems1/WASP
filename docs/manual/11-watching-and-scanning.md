@@ -33,6 +33,12 @@ regardless. **If Monday's report does not come, that is the alert.**
 | Certificate, disk | Daily, twice daily | `doas wp-hardening.sh tls` |
 | A backup restores | Weekly | `doas wasp-selftest.sh restore-test` |
 
+## When a client sends you a grade
+
+Sites like web-check.xyz grade the outside of a website. `doas wasp-outside.sh check` looks at
+the same things and says what to do, and whose job it is: WASP, the proxy, or the domain's DNS.
+[What they complain about without reason](../reference/outside-check.md#what-a-checker-may-still-complain-about)
+
 ## The VM itself: Alpine, the kernel and Podman
 
 The site is only as safe as what it runs on. Each night Alpine's security updates are

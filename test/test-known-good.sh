@@ -63,6 +63,7 @@ printf '/*\nTheme Name: Sea\nVersion: 3.2\n*/\n' > "$W/themes/sea/style.css"; pr
 z=zipfile.ZipFile("'"$T"'/org/theme_sea.3.2.zip","w")
 for r,_,fs in os.walk("sea"):
     for f in fs: z.write(os.path.join(r,f))')
+mkdir -p "$T/staged/themes"; cp -a "$REPO/payload/themes/wasp-starter" "$T/staged/themes/"; cp -a "$REPO/payload/themes/wasp-starter" "$W/themes/"
 printf '<?php\n// ours\n' > "$T/staged/mu-plugins/10-wasp-site.php"; cp "$T/staged/mu-plugins/10-wasp-site.php" "$W/mu-plugins/"
 
 cat > "$T/bin/curl" <<STUB
@@ -94,6 +95,8 @@ _not "plugins/shop"   "a plugin that is as published says nothing, with one sum 
 _not "plugins/gappy"  "a file the list omits but the zip holds is not called planted"
 _not "themes/sea"     "a theme is compared with its zip"
 grep -q "bundled 1.6" "$T/log" && _f "a theme that ships with WordPress is called unpublished" || _p "a theme that ships with WordPress is compared with the image, and nothing is said"
+_not "wasp-starter"   "WASP's own theme as released says nothing: no rule, no record, no question to wordpress.org"
+grep -q wasp-starter "$T/curl.log" && _f "wordpress.org was asked about WASP's theme" || _p "...and wordpress.org is not asked about it"
 _not "paid"           "a paid plugin is not a finding"
 grep -q "recorded from today" "$T/log" && _p "...it is recorded, and the report says so" || _f "no word about the first record"
 _is  "Version its author never published: $W/plugins/liar" "a version WordPress.org never published"
@@ -110,6 +113,7 @@ printf '\n// one more line\n' >> "$W/plugins/shop/inc/a.php"
 printf '\n// edited\n' >> "$W/themes/sea/functions.php"
 printf '\n// edited\n' >> "$W/plugins/paid/inc/a.php"; printf '<?php\n// new\n' > "$W/plugins/paid/inc/b.php"
 printf '<?php\n// words\n' > "$H/wp-includes/class-wp-cache2.php"; printf '<?php\n// words\n' > "$H/radio.php"
+printf '\n// edited\n' >> "$W/themes/wasp-starter/functions.php"; printf '<?php\n// words\n' > "$W/themes/wasp-starter/inc/cache.php"
 printf 'x()\n' >> "$W/plugins/shop/app.js"
 printf 'ndsw()\n' >> "$H/wp-includes/js/jquery.js"; mkdir -p "$H/wp-includes/js/form"
 printf '<?php\n// 6.9\n' > "$H/wp-includes/class-old.php"; echo 'v()' > "$H/wp-includes/js/form/view.js"
@@ -118,6 +122,9 @@ _is "HIGH	Not part of the published copy: $W/plugins/shop/inc/class-cache.php" "
 _is "HIGH	Changed from the published copy: $W/plugins/shop/inc/a.php" "one added line in a published plugin file"
 _is "HIGH	Changed from the published copy: $W/plugins/shop/app.js" "...and in its JavaScript"
 _is "HIGH	Changed from the published copy: $W/themes/sea/functions.php" "...and in a theme"
+_is "HIGH	Changed from the published copy: $W/themes/wasp-starter/functions.php" "...and in WASP's own theme"
+_is "HIGH	Not part of the published copy: $W/themes/wasp-starter/inc/cache.php" "...and a file planted in it"
+rm -rf "${W:?}/themes/wasp-starter"; cp -a "$REPO/payload/themes/wasp-starter" "$W/themes/"
 _is "HIGH	Changed without a new version: $W/plugins/paid/inc/a.php" "a paid plugin's file changed since the first record"
 _is "HIGH	Changed without a new version: $W/plugins/paid/inc/b.php" "...and a file added to it"
 _is "CRITICAL	Not part of WordPress: $H/wp-includes/class-wp-cache2.php" "a file added to wp-includes, which the core check never looked for"

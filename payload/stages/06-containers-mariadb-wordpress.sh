@@ -422,6 +422,12 @@ chown 33:33 "${SMTP_MU_DIR}/11-wasp-seo.php" 2>/dev/null || true
 install -m 0644 "${PAYLOAD_DIR}/mu-plugins/12-wasp-staging.php" \
   "${SMTP_MU_DIR}/12-wasp-staging.php" 2>/dev/null || true
 chown 33:33 "${SMTP_MU_DIR}/12-wasp-staging.php" 2>/dev/null || true
+# 10.86: WASP Starter as the first and the fallback theme, and the contact form
+# block for every theme. Does nothing until the theme itself is there (below,
+# once the container has unpacked WordPress).
+install -m 0644 "${PAYLOAD_DIR}/mu-plugins/13-wasp-starter.php" \
+  "${SMTP_MU_DIR}/13-wasp-starter.php" 2>/dev/null || true
+chown 33:33 "${SMTP_MU_DIR}/13-wasp-starter.php" 2>/dev/null || true
 WASP_SECRETS_DIR=/home/wpuser/wp/secrets WASP_WP_HTML=/home/wpuser/wp/html \
   sh "${PAYLOAD_DIR}/bin/wasp-site.sh" defaults --comments "${SITE_COMMENTS:-off}" --webp "${SITE_WEBP:-on}" \
   || warn "  Site options not written; later: doas wasp-site.sh defaults"
@@ -758,7 +764,7 @@ fi
 # Relying on a later tool to repair this is not a design, it is a coincidence
 # that happened to work. Re-install here, idempotently, at the first moment the
 # docroot is settled.
-for _mu in 01-wpvm-smtp.php 03-wpvm-mfa-enforce.php 05-wasp-contact.php 06-wasp-username-privacy.php 10-wasp-site.php 11-wasp-seo.php 12-wasp-staging.php; do
+for _mu in 01-wpvm-smtp.php 03-wpvm-mfa-enforce.php 05-wasp-contact.php 06-wasp-username-privacy.php 10-wasp-site.php 11-wasp-seo.php 12-wasp-staging.php 13-wasp-starter.php; do
   [ -f "${PAYLOAD_DIR}/mu-plugins/${_mu}" ] || continue
   if [ ! -f "${SMTP_MU_DIR}/${_mu}" ]; then
     install -m 0644 "${PAYLOAD_DIR}/mu-plugins/${_mu}" "${SMTP_MU_DIR}/${_mu}"
@@ -775,6 +781,32 @@ for _mu in 01-wpvm-smtp.php 03-wpvm-mfa-enforce.php 05-wasp-contact.php 06-wasp-
 done
 mkdir -p "${SMTP_MU_DIR}" 2>/dev/null || true
 chown 33:33 "${SMTP_MU_DIR}" 2>/dev/null || true
+
+# ── The starter theme, in place of the themes WordPress ships (10.86) ────────
+# Every theme on disk is code to keep up to date, used or not, and WordPress
+# ships several. Placed here, not earlier: the container's first run unpacks
+# WordPress and has removed files put there before it. WordPress is not set up
+# yet at this point, so its installer finds WASP Starter as the default
+# (13-wasp-starter.php) and makes the welcome page. The shipped themes go only
+# when WASP Starter is really there: a site without any theme shows nothing.
+_themes=/home/wpuser/wp/html/wp-content/themes
+mkdir -p "$_themes"
+if cp -a "${PAYLOAD_DIR}/themes/wasp-starter" "$_themes/" && [ -s "$_themes/wasp-starter/style.css" ] \
+   && [ -s "$_themes/wasp-starter/templates/index.html" ]; then
+  chown -R 33:33 "$_themes/wasp-starter"
+  find "$_themes/wasp-starter" -type d -exec chmod 0755 {} + ; find "$_themes/wasp-starter" -type f -exec chmod 0644 {} +
+  ok "WASP Starter installed: the theme a new site begins with, and its fallback"
+  # Only while there is no site yet. This stage can be run again on a VM whose
+  # site uses one of them; wp-plugins.sh shipped-themes looks first, then asks.
+  _tables=$(PRUN exec mariadb sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE \"%options\" AND table_schema NOT IN (\"mysql\",\"sys\",\"information_schema\",\"performance_schema\")"' 2>/dev/null | tr -d '\r ') || _tables=""
+  [ "$_tables" = 0 ] || ok "  A site is here already: its other themes are left alone (wp-plugins.sh shipped-themes)"
+  for _st in $([ "$_tables" = 0 ] && PRUN exec wordpress ls -1 /usr/src/wordpress/wp-content/themes 2>/dev/null); do
+    case "$_st" in ''|index.php|wasp-starter|*[!a-z0-9-]*) continue ;; esac
+    if [ -d "${_themes:?}/${_st}" ]; then rm -rf "${_themes:?}/${_st}"; ok "  Removed the unused theme ${_st}"; fi
+  done
+else
+  warn "WASP Starter could not be installed — the themes WordPress ships stay"
+fi
 
 # Now that a WordPress container exists, it can parse the mu-plugin. This was
 # attempted far too early in an earlier version and always failed.

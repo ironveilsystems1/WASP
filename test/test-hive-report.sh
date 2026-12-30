@@ -277,6 +277,12 @@ printf '%s' "$J3" | jq -e '.links | has("domains") | not' >/dev/null \
   && _p "links: the next report carries only the summary" || _f "links resent" "$(printf '%s' "$J3" | jq -c .links)"
 
 # 10.39: the daily search-engine check, summarised; nothing invented without it.
+mkdir -p "$T/out"; printf '{"at":%s,"host":"site.example","zone":"site.example","extra":1,"items":[{"group":"mail","id":"dmarc","state":"fix","what":"no DMARC","do":"add it"}]}' "$NOW" > "$T/out/last.json"
+_js=$(WASP_OUTSIDE_STATE="$T/out" _rep show | jq -c '[.outside.host, .outside.items[0].id, .outside.extra]')
+[ "$_js" = '["site.example","dmarc",null]' ] && _p "outside: the daily outside check reaches the report" || _f "outside report" "$_js"
+printf '{"at":' > "$T/out/last.json"
+_js=$(WASP_OUTSIDE_STATE="$T/out" _rep show | jq -c '[.outside, .schema]')
+[ "$_js" = '[{"at":0,"items":[]},1]' ] && _p "outside: a damaged file costs that part, not the report" || _f "outside damaged" "$_js"
 mkdir -p "$T/seo"
 printf 'at=%s\nindexing=discouraged\nplugin=Yoast SEO\npages=40\nmissing_desc=12\ndup_titles=2\nnoindex=3\nsitemap=200\nbusiness=unset\nold_redirects=14\nredirects=0\n' "$NOW" > "$T/seo/last-check"
 _js=$(WASP_SEO_STATE="$T/seo" _rep show | jq -c '.seo')

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "wasp/contact-form",
+  "version": "1.0.0",
+  "title": "WASP contact form",
+  "category": "wasp",
+  "icon": "email",
+  "description": "A contact form that emails the site owner. Nothing is stored, and no form plugin is needed.",
+  "keywords": [
+    "contact",
+    "form",
+    "email",
+    "message",
+    "enquiry"
+  ],
+  "textdomain": "wasp-starter",
+  "attributes": {
+    "showPhone": {
+      "type": "boolean",
+      "default": false
+    },
+    "messageLabel": {
+      "type": "string",
+      "default": "What do you need?"
+    },
+    "buttonText": {
+      "type": "string",
+      "default": "Send message"
+    },
+    "thanksText": {
+      "type": "string",
+      "default": "Thank you. Your message was sent, and we will reply by email."
+    }
+  },
+  "supports": {
+    "html": false,
+    "multiple": false,
+    "align": [
+      "wide"
+    ],
+    "spacing": {
+      "margin": true
+    }
+  },
+  "example": {},
+  "render": "file:./render.php"
+}

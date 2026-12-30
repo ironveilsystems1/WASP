@@ -17,10 +17,12 @@ with `help` or with nothing.
 | See what is in quarantine, why, and undo it | `doas wp-malware-scan.sh quarantined` |
 | Try a WordPress update on a copy first | `doas update.sh wp <version> --rehearse` |
 | Turn a clone into a staging copy | `doas wasp-staging.sh make <name> <address/bits> <gateway>` |
+| See what outside checkers say about the site | `doas wasp-outside.sh check` |
 | See known flaws in plugins | `doas wp-plugins.sh vulns` |
 | See where the list of flaws comes from | `doas wp-plugins.sh vuln-sources` |
 | Add a Wordfence token, or the optional second | `doas wp-plugins.sh set-key wordfence <token>`, `doas wp-plugins.sh set-key wordfence2 <token>` |
 | Update a plugin | `doas wp-plugins.sh update-plugins <slug>` |
+| Remove WordPress's own themes nobody uses | `doas wp-plugins.sh shipped-themes --remove` |
 | Install a plugin or theme I bought | `doas wp-plugins.sh install-file <file.zip> --activate` |
 | Install one the Hive keeps for all sites | `doas wasp-library.sh list`, then `install NAME` |
 | See what images are out of date | `doas update.sh check` |

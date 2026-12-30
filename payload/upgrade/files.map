@@ -36,5 +36,18 @@ file  lib/wasp-wpress-reader.php      /usr/local/lib/wasp/wasp-wpress-reader.php
 file  lib/wasp-transfer.zip           /usr/local/lib/wasp/wasp-transfer.zip         0644  0:0
 file  etc/logrotate.d/wordpress-vm    /etc/logrotate.d/wordpress-vm                 0644  0:0
 mu    mu-plugins/*.php                /home/wpuser/wp/html/wp-content/mu-plugins/   0644  33:33
+# WASP Starter (10.86): installed where it is missing, as the fallback theme. A
+# file changed on this VM is kept. Which theme a site uses never changes here.
+file  themes/wasp-starter/*.*                            /home/wpuser/wp/html/wp-content/themes/wasp-starter/                       0644 33:33
+file  themes/wasp-starter/assets/*.*                     /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/                0644 33:33
+file  themes/wasp-starter/assets/fonts/*.*               /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/fonts/          0644 33:33
+file  themes/wasp-starter/assets/images/*.*              /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/images/         0644 33:33
+file  themes/wasp-starter/assets/designs/*.*             /home/wpuser/wp/html/wp-content/themes/wasp-starter/assets/designs/        0644 33:33
+file  themes/wasp-starter/blocks/contact-form/*.*        /home/wpuser/wp/html/wp-content/themes/wasp-starter/blocks/contact-form/   0644 33:33
+file  themes/wasp-starter/inc/*.*                        /home/wpuser/wp/html/wp-content/themes/wasp-starter/inc/                   0644 33:33
+file  themes/wasp-starter/parts/*.*                      /home/wpuser/wp/html/wp-content/themes/wasp-starter/parts/                 0644 33:33
+file  themes/wasp-starter/patterns/*.*                   /home/wpuser/wp/html/wp-content/themes/wasp-starter/patterns/              0644 33:33
+file  themes/wasp-starter/styles/*.*                     /home/wpuser/wp/html/wp-content/themes/wasp-starter/styles/                0644 33:33
+file  themes/wasp-starter/templates/*.*                  /home/wpuser/wp/html/wp-content/themes/wasp-starter/templates/             0644 33:33
 cron  cron/wordpress-vm.cron          always
 cron  cron/lynis-audit.cron           if-present

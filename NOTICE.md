@@ -32,6 +32,14 @@ Jeff Starr publishes the ruleset freely for use on any site. WASP uses
 it with two address rules narrowed to whole names (10.76); the file carries a header pointing at the original.
 If you find this useful, the author's work is worth supporting directly.
 
+### Archivo, Source Serif 4, Public Sans
+
+- Sources: https://github.com/Omnibus-Type/Archivo, https://github.com/adobe-fonts/source-serif, https://github.com/uswds/public-sans (files from the Fontsource packages)
+- Used in: `payload/themes/wasp-starter/assets/fonts/`
+
+SIL Open Font License 1.1; the text is beside the fonts, in `OFL.txt`. The theme around
+them is GPL-2.0-or-later, as WordPress themes are.
+
 ### Natural Earth
 
 - Source: https://www.naturalearthdata.com/ (through the `world-atlas` package)

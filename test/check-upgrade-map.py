@@ -62,6 +62,14 @@ for st in sorted(glob.glob(os.path.join(P, "stages", "*.sh"))):
             if "${" in rel:       # a loop variable: the loop's own list is checked by its directory
                 rel = re.sub(r"\$\{[^}]+\}.*", "*", rel)
             installed.add(rel)
+            whole = os.path.join(P, rel)
+            if os.path.isdir(whole):   # a folder copied as a whole: every file in it
+                for r, _, fs in os.walk(whole):
+                    for f in fs:
+                        q = os.path.relpath(os.path.join(r, f), P)
+                        if not any(fnmatch.fnmatch(f, os.path.basename(e[1])) and os.path.dirname(q) == os.path.dirname(e[1]) for e in entries):
+                            errors.append(f"payload/{q}: copied with its folder by {os.path.relpath(st, ROOT)}:{n}, in no files.map line")
+                continue
             probe = rel if "*" not in rel else rel.replace("*", "x")
             if not covered(probe) and not any(fnmatch.fnmatch(x, rel) and covered(x)
                                               for x in (os.path.relpath(q, P) for q in glob.glob(os.path.join(P, rel)))):

@@ -103,7 +103,7 @@ show_status() {
   echo "          egress-list | egress-allow <port> [tcp|udp] | egress-deny <port>"
   echo "          geoip-test [ip] | proxy-check | remoteip-fix [--check] | nginx-snippet"
   echo "          exceptions | exceptions-check"
-  echo "          admin-rule [show|strict|simple] | security-txt <contact>"
+  echo "          admin-rule [show|strict|simple] | security-txt <contact>|renew"
   echo "          web-list | web-allow <ip> | web-deny <ip>"
   echo "          cti [ip|--status] | cti-key <key> [budget] | cti-watch"
   echo "          lynis [run] | disk | disk-check | tls [domain]"
@@ -651,6 +651,10 @@ _embeds() {
 #     handle on it, so it cannot navigate it or read anything about it. Popups
 #     this site opens itself keep theirs: a PayPal checkout or a "sign in with
 #     Google" window still reports back. `same-origin` would break those.
+#     With it, since 10.86: Cross-Origin-Resource-Policy: same-origin on pages
+#     (text/html) only. Another site's script cannot pull a page of this site
+#     into its own memory as an "image". Pictures, fonts, files and the REST API
+#     do not carry it, so newsletters, link previews and embeds keep working.
 #   Cross-Origin-Resource-Policy: same-site, on /wp-content/uploads/   (hotlink, off by default)
 #     Browsers refuse to show the site's uploaded images and files on another
 #     site's pages. Its own www and bare names are the same site. Search
@@ -673,7 +677,10 @@ _hdr_set() {  # key on|off
 }
 _hdr_block() {
   echo "$_HDR_BEGIN"
-  [ "$(_hdr_get coop on)" = on ] && echo 'Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"'
+  if [ "$(_hdr_get coop on)" = on ]; then
+    echo 'Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"'
+    echo 'Header always set Cross-Origin-Resource-Policy "same-origin" "expr=%{CONTENT_TYPE} =~ m#^text/html#"'
+  fi
   if [ "$(_hdr_get hotlink off)" = on ]; then
     echo '<LocationMatch "^/wp-content/uploads/">'
     echo '    Header always set Cross-Origin-Resource-Policy "same-site"'
@@ -700,15 +707,17 @@ _hdr_match() {
   _ok=0
   if [ "$(_hdr_get coop on)" = on ]; then
     printf '%s\n' "$_lr" | grep -qi '^Cross-Origin-Opener-Policy: same-origin-allow-popups' || _ok=1
+    # Read only where the answer is a page: a redirect from / carries no type.
+    ! printf '%s\n' "$_lr" | grep -q '^HTTP/[0-9.]* 200' || printf '%s\n' "$_lr" | grep -qi '^Cross-Origin-Resource-Policy: same-origin' || _ok=1
   else
-    printf '%s\n' "$_lr" | grep -qi '^Cross-Origin-Opener-Policy:' && _ok=1
+    printf '%s\n' "$_lr" | grep -qiE '^Cross-Origin-(Opener|Resource)-Policy:' && _ok=1
   fi
   if [ "$(_hdr_get hotlink off)" = on ]; then
     printf '%s\n' "$_lu" | grep -qi '^Cross-Origin-Resource-Policy: same-site' || _ok=1
   else
-    printf '%s\n' "$_lu" | grep -qi '^Cross-Origin-Resource-Policy:' && _ok=1
+    printf '%s\n' "$_lu" | grep -qi '^Cross-Origin-Resource-Policy: same-site' && _ok=1
   fi
-  printf '%s\n' "$_lr" | grep -qi '^Cross-Origin-Resource-Policy:' && _ok=1   # only uploads, never pages
+  printf '%s\n' "$_lr" | grep -qi '^Cross-Origin-Resource-Policy: same-site' && _ok=1   # only uploads, never pages
   return "$_ok"
 }
 _hdr_apply() {
@@ -1381,13 +1390,24 @@ case "${1:-status}" in
     # vulnerability in a client's site.
     #
     # Flagged as missing by an external scan of a live deployment.
-    . /etc/wp-install/vars.sh 2>/dev/null || true
-    _c="${2:-${WP_ADMIN_EMAIL:-}}"
+    . "${WASP_VARS:-/etc/wp-install/vars.sh}" 2>/dev/null || true
+    _dir="${WASP_WP_HTML:-/home/wpuser/wp/html}/.well-known"; _c="${2:-}"
+    # renew (cron, weekly; 10.86): the same contact, another year, once less than
+    # 60 days are left. Silent, and never makes a file that was not asked for.
+    if [ "$_c" = renew ]; then
+      [ -f "$_dir/security.txt" ] || exit 0
+      _e=$(sed -n 's/^[Ee]xpires: *\([0-9-]*\)T.*/\1/p' "$_dir/security.txt" | head -1 | tr -d -)
+      [ "${_e:-0}" -lt "$(date -u -d "@$(( $(date +%s) + 60 * 86400 ))" +%Y%m%d)" ] || exit 0
+      _c=$(tr -d '\r' < "$_dir/security.txt" | sed -n 's/^[Cc]ontact: *//p' | head -1)
+    fi
+    # Published: never an address nobody chose to publish.
     if [ -z "$_c" ]; then
-      echo "Usage: wp-hardening.sh security-txt <contact-email-or-url>" >&2
+      echo "Usage: wp-hardening.sh security-txt <contact-email-or-url>   (it will be PUBLIC)" >&2
+      echo "       wp-hardening.sh security-txt renew" >&2
       echo "  e.g. wp-hardening.sh security-txt security@example.com" >&2
       exit 1
     fi
+    case "$_c" in *[[:space:]]*) echo "✗ One address, without spaces" >&2; exit 1 ;; esac
     case "$_c" in
       https://*|mailto:*) _uri="$_c" ;;
       *@*)                _uri="mailto:${_c}" ;;
@@ -1400,7 +1420,6 @@ case "${1:-status}" in
     # fallback wrote NOW -- a security.txt expired the moment it was written.
     _exp=$(date -u -d "@$(( $(date +%s) + 365 * 86400 ))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || \
       { echo "✗ Could not work out the Expires date; security.txt not written" >&2; exit 1; }
-    _dir=/home/wpuser/wp/html/.well-known
     mkdir -p "$_dir"
     {
       printf 'Contact: %s\n' "$_uri"
@@ -1412,7 +1431,7 @@ case "${1:-status}" in
     chmod 644 "$_dir/security.txt"
     echo "✔ Written to ${_dir}/security.txt"
     echo "  Contact : ${_uri}"
-    echo "  Expires : ${_exp}  (RFC 9116 requires this; re-run before it lapses)"
+    echo "  Expires : ${_exp}  (renewed by itself each year)"
     echo ""
     echo "  Confirm it is reachable:"
     echo "    curl -s https://${WP_DOMAIN:-your-domain}/.well-known/security.txt"

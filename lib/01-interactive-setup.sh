@@ -2053,6 +2053,29 @@ if [[ -n "$WP_DOMAIN" ]]; then
   done
 fi
 
+# security.txt (RFC 9116). Asked, never assumed: the address ends up on a public
+# page, where spammers read it too.
+SECURITY_CONTACT=""
+if [[ -n "$WP_DOMAIN" ]]; then
+  echo ""
+  echo -e "  ${BLD}Who should people warn when they find a flaw in this site?${CL}"
+  echo -e "  ${YW}The answer goes on a PUBLIC page, /.well-known/security.txt, where${CL}"
+  echo -e "  ${YW}researchers and site checkers look for it. Use a shared mailbox, or a${CL}"
+  echo -e "  ${YW}page that starts with https://.${CL}"
+  while :; do
+    if [[ -n "$WP_ADMIN_EMAIL" ]]; then
+      read -rp "  Public security contact [${WP_ADMIN_EMAIL}; none = no page] : " SECURITY_CONTACT
+      SECURITY_CONTACT="${SECURITY_CONTACT:-$WP_ADMIN_EMAIL}"
+    else
+      read -rp "  Public security contact (blank = no page) : " SECURITY_CONTACT
+    fi
+    [[ "$SECURITY_CONTACT" == none ]] && SECURITY_CONTACT=""
+    [[ -z "$SECURITY_CONTACT" ]] && break
+    if printf '%s' "$SECURITY_CONTACT" | grep -qE '^(https://[^[:space:]]+|[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+)$'; then break; fi
+    msg_warn "  An email address, or a page that starts with https://"
+  done
+fi
+
 echo ""
 echo -e "  ${BLD}Security features${CL}"
 echo -e "  ${YW}Custom wp-admin slug: moves the login page to a secret URL and blocks${CL}"
@@ -3181,6 +3204,7 @@ printf  "  %-18s %s\n"  "Proxy IP:"    "${PROXY_IP:-direct (no proxy)}"
 # used to go to the relay login -- on the first 10.44 install an address on
 # the client's own domain.
 printf  "  %-18s %s\n"  "Alerts to:"   "${WP_ADMIN_EMAIL:-NOBODY — security alerts are only logged (wasp-alerts.sh to <you>, later)}"
+printf  "  %-18s %s\n"  "security.txt:" "${SECURITY_CONTACT:-none (later: wp-hardening.sh security-txt <address>)}"
 # Printed whenever a proxy is configured, because "CrowdSec: yes" on its own is
 # the misleading half of the truth -- the question that decides whether an
 # attacker is actually stopped is WHERE the ban is enforced, not whether the

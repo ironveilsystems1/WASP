@@ -1,0 +1,255 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/theme.json",
+  "version": 3,
+  "settings": {
+    "appearanceTools": true,
+    "useRootPaddingAwareAlignments": true,
+    "layout": {
+      "contentSize": "720px",
+      "wideSize": "1200px"
+    },
+    "color": {
+      "defaultPalette": false,
+      "defaultGradients": false,
+      "defaultDuotone": false,
+      "palette": [
+        {
+          "slug": "base",
+          "name": "Background",
+          "color": "#ffffff"
+        },
+        {
+          "slug": "ink",
+          "name": "Text",
+          "color": "#000000"
+        },
+        {
+          "slug": "field",
+          "name": "Brand colour",
+          "color": "#ffcf0d"
+        },
+        {
+          "slug": "on-field",
+          "name": "Text on brand colour",
+          "color": "#000000"
+        },
+        {
+          "slug": "accent",
+          "name": "Accent",
+          "color": "#c0200f"
+        },
+        {
+          "slug": "quiet",
+          "name": "Quiet background",
+          "color": "#efefed"
+        }
+      ]
+    },
+    "typography": {
+      "defaultFontSizes": false,
+      "fluid": true,
+      "fontFamilies": [
+        {
+          "slug": "archivo",
+          "name": "Archivo",
+          "fontFamily": "Archivo, Arial, sans-serif",
+          "fontFace": [
+            {
+              "fontFamily": "Archivo",
+              "fontWeight": "100 900",
+              "fontStyle": "normal",
+              "fontDisplay": "swap",
+              "src": [
+                "file:./assets/fonts/archivo.woff2"
+              ],
+              "fontStretch": "62% 125%"
+            }
+          ]
+        },
+        {
+          "slug": "source-serif",
+          "name": "Source Serif",
+          "fontFamily": "'Source Serif 4', Georgia, serif",
+          "fontFace": [
+            {
+              "fontFamily": "Source Serif 4",
+              "fontWeight": "200 900",
+              "fontStyle": "normal",
+              "fontDisplay": "swap",
+              "src": [
+                "file:./assets/fonts/source-serif-4.woff2"
+              ]
+            }
+          ]
+        },
+        {
+          "slug": "public-sans",
+          "name": "Public Sans",
+          "fontFamily": "'Public Sans', Arial, sans-serif",
+          "fontFace": [
+            {
+              "fontFamily": "Public Sans",
+              "fontWeight": "100 900",
+              "fontStyle": "normal",
+              "fontDisplay": "swap",
+              "src": [
+                "file:./assets/fonts/public-sans.woff2"
+              ]
+            }
+          ]
+        }
+      ],
+      "fontSizes": [
+        {
+          "slug": "small",
+          "name": "Small",
+          "size": "0.9375rem",
+          "fluid": false
+        },
+        {
+          "slug": "medium",
+          "name": "Normal",
+          "size": "1.0625rem",
+          "fluid": false
+        },
+        {
+          "slug": "large",
+          "name": "Large",
+          "size": "1.375rem",
+          "fluid": {
+            "min": "1.1875rem",
+            "max": "1.375rem"
+          }
+        },
+        {
+          "slug": "x-large",
+          "name": "Heading",
+          "size": "3.1rem",
+          "fluid": {
+            "min": "2.1rem",
+            "max": "3.1rem"
+          }
+        },
+        {
+          "slug": "huge",
+          "name": "Hero",
+          "size": "6.75rem",
+          "fluid": {
+            "min": "3.5rem",
+            "max": "6.75rem"
+          }
+        }
+      ]
+    },
+    "spacing": {
+      "defaultSpacingSizes": false,
+      "spacingSizes": [
+        {
+          "slug": "20",
+          "name": "Small",
+          "size": "0.75rem"
+        },
+        {
+          "slug": "40",
+          "name": "Medium",
+          "size": "1.5rem"
+        },
+        {
+          "slug": "60",
+          "name": "Large",
+          "size": "clamp(2rem, 4vw, 3.5rem)"
+        },
+        {
+          "slug": "80",
+          "name": "Section",
+          "size": "clamp(3.5rem, 8vw, 7rem)"
+        }
+      ]
+    },
+    "custom": {
+      "heading": {
+        "stretch": "72%"
+      }
+    }
+  },
+  "styles": {
+    "color": {
+      "background": "var:preset|color|base",
+      "text": "var:preset|color|ink"
+    },
+    "typography": {
+      "fontFamily": "var:preset|font-family|archivo",
+      "fontSize": "var:preset|font-size|medium",
+      "lineHeight": "1.55"
+    },
+    "spacing": {
+      "blockGap": "1.25rem",
+      "padding": {
+        "left": "clamp(1.25rem, 4vw, 3rem)",
+        "right": "clamp(1.25rem, 4vw, 3rem)"
+      }
+    },
+    "elements": {
+      "link": {
+        "color": {
+          "text": "inherit"
+        }
+      },
+      "heading": {
+        "typography": {
+          "fontWeight": "800",
+          "lineHeight": "1"
+        }
+      },
+      "h1": {
+        "typography": {
+          "fontSize": "var:preset|font-size|x-large"
+        }
+      },
+      "h2": {
+        "typography": {
+          "fontSize": "var:preset|font-size|x-large"
+        }
+      },
+      "h3": {
+        "typography": {
+          "fontSize": "var:preset|font-size|large",
+          "lineHeight": "1.2"
+        }
+      },
+      "button": {
+        "color": {
+          "background": "var:preset|color|ink",
+          "text": "var:preset|color|base"
+        },
+        "border": {
+          "radius": "0"
+        },
+        "typography": {
+          "fontSize": "var:preset|font-size|medium",
+          "fontWeight": "700"
+        },
+        "spacing": {
+          "padding": {
+            "top": "0.85rem",
+            "bottom": "0.85rem",
+            "left": "1.4rem",
+            "right": "1.4rem"
+          }
+        }
+      }
+    }
+  },
+  "templateParts": [
+    {
+      "name": "header",
+      "title": "Header",
+      "area": "header"
+    },
+    {
+      "name": "footer",
+      "title": "Footer",
+      "area": "footer"
+    }
+  ]
+}

@@ -575,7 +575,7 @@ doas wp-hardening.sh headers coop on|off
 doas wp-hardening.sh headers apply           # rewrite the block from the settings
 ```
 
-Each change rewrites only that block, in place, and keeps the previous file. Apache must accept it or the old file goes back. Then WordPress restarts and the live headers are read back. `embeds` leaves the block alone, and `headers` leaves the CSP lines alone. New builds have the block with opener isolation on; the 10.29 upgrade step adds it to older VMs. `validate-wordpress.sh` checks the live headers against the settings. Menu: Security, 40 and 41.
+Each change rewrites only that block, in place, and keeps the previous file. Apache must accept it or the old file goes back. Then WordPress restarts and the live headers are read back. `embeds` leaves the block alone, and `headers` leaves the CSP lines alone. New builds have the block with opener isolation on; the 10.29 upgrade step adds it to older VMs. With opener isolation, pages (not pictures, files or the REST API) also carry `Cross-Origin-Resource-Policy: same-origin` (10.86), so another site cannot pull them into its own memory. `validate-wordpress.sh` checks the live headers against the settings. Menu: Security, 40 and 41.
 
 #### `security.txt`
 
@@ -585,4 +585,4 @@ wp-hardening.sh security-txt security@yourdomain.com
 
 [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116). One small file telling a researcher who finds something where to send it. Without one they give up, post publicly, or email WHOIS — none of which is how you want to learn about a vulnerability in a client's site.
 
-It writes `Expires:`, which the RFC requires and everyone forgets. A stale `security.txt` is worse than none: it tells a researcher the contact is current when it may not be. Re-run it annually.
+It writes `Expires:`, which the RFC requires and everyone forgets. A stale `security.txt` is worse than none: it tells a researcher the contact is current when it may not be. A weekly job gives it another year when less than 60 days are left (10.86). The installer asks for the address; it is **public**, so WASP never fills in one by itself.

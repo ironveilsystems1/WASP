@@ -154,6 +154,11 @@ which does what:
   import, and the check. `test/test-seo-tool.sh` covers `wasp-seo.sh` under
   the host shell and BusyBox and, where apache2 is installed, serves the
   generated redirect block through a real Apache inside a virtual host.
+  `test/test-starter-wordpress.sh` (10.86) installs WordPress the way a new VM
+  does, with only WASP Starter there, and checks the welcome page, all ten
+  designs, who may preview and choose one, what stays out of search engines,
+  the contact form block with this and another theme, the fallback, and
+  `wp-plugins.sh shipped-themes`.
   `test/test-site-wordpress.sh` (10.38) runs `10-wasp-site.php` in real
   WordPress, its settings written by the real `wasp-site.sh`: comments off
   (the post, the form, `wp-comments-post.php`, the comment feed, pingbacks,

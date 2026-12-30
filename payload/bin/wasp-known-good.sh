@@ -32,6 +32,7 @@
 #   a wordpress.org plugin           wordpress.org's SHA-256 list for that version;
 #                                    its zip when the list omits a file
 #   a wordpress.org theme            its zip: there is no list for themes
+#   WASP Starter                     the WASP release on this VM
 #   a paid or bespoke one            the vendor's zip, if you gave it one. Else
 #                                    the files as WASP first saw them: that
 #                                    shows a later change, and says nothing about
@@ -156,7 +157,10 @@ _components() {
       if [ -z "$_m" ]; then printf '%s\t%s\t-\torphan\n' "$_t" "$_s"; continue; fi
       _v=$(_ver "$_m")
       if ! _safe "$_s" || ! _safe "$_v"; then printf '%s\t%s\t-\tnone\n' "$_t" "$_s"; continue; fi
-      if [ -s "$KG/vendor/${_t}_${_s}_${_v}.tsv" ]; then _w="$KG/vendor/${_t}_${_s}_${_v}.tsv"
+      # WASP's own theme is compared with the signed release on this VM (10.86).
+      if [ "$_t/$_s" = themes/wasp-starter ] && [ -d "$STAGED/themes/wasp-starter" ]; then
+        (cd "$STAGED/themes/wasp-starter" && find . -type f -exec sha256sum {} +) | sed 's/^\([0-9a-f]*\) [ *]\.\//\1\t/' > "$W/starter.tsv"; _w="$W/starter.tsv"
+      elif [ -s "$KG/vendor/${_t}_${_s}_${_v}.tsv" ]; then _w="$KG/vendor/${_t}_${_s}_${_v}.tsv"
       else _w=$(_published "$_t" "$_s" "$_v"); fi
       printf '%s\t%s\t%s\t%s\n' "$_t" "$_s" "$_v" "$_w"
     done
@@ -300,6 +304,7 @@ status)
   ROOT="$WP_ROOT"; _components "$ROOT" | while IFS="$TAB" read -r _t _s _v _w; do
     case "$_w" in
       "$KG/vendor/"*) _x="the vendor's zip, or the files, you approved" ;;
+      "$W/starter.tsv") _x="the copy in the WASP release on this VM" ;;
       /*) _x="wordpress.org's published copy" ;;
       none) _x="no published copy: the files as first seen$( [ -e "$KG/seen/${_t}_${_s}_${_v}.tsv" ] && printf ' on %s' "$(date -r "$KG/seen/${_t}_${_s}_${_v}.tsv" +%Y-%m-%d 2>/dev/null)")" ;;
       unpublished) _x="on wordpress.org, but not this version: the files as first seen" ;;

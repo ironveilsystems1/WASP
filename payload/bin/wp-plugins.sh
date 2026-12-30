@@ -1914,6 +1914,48 @@ do_unlock_user() {
   echo "      they reset it from the login page, which now mails ${_mail}."
 }
 
+# ── Themes WordPress ships and nobody uses (10.86) ───────────────────────────
+# Lists them; with --remove deletes them, after a yes. Kept: the active theme,
+# the parent of any theme that is here, and everything WordPress did not ship.
+# Refuses while WASP Starter is not on the site: it is what WordPress falls back
+# to when the active theme goes missing.
+do_shipped_themes() {
+  _st_rm=0; _st_yes=0
+  for _a in "$@"; do case "$_a" in --remove) _st_rm=1 ;; --yes) _st_yes=1 ;; *) echo "Usage: wp-plugins.sh shipped-themes [--remove [--yes]]" >&2; return 2 ;; esac; done
+  _td="${WP_HTML_DIR}/wp-content/themes"
+  _act=$(_wp option get stylesheet --skip-plugins --skip-themes 2>/dev/null | tr -d '\r' | tail -1)
+  _par=$(_wp option get template --skip-plugins --skip-themes 2>/dev/null | tr -d '\r' | tail -1)
+  [ -n "$_act" ] && [ -d "$_td/$_act" ] || { echo "✗  Could not tell which theme this site uses. Nothing was changed." >&2; return 1; }
+  _img=$(podman exec wordpress ls -1 /usr/src/wordpress/wp-content/themes 2>/dev/null | tr -d '\r')
+  _go=""
+  echo "Theme in use: ${_act}$( [ "$_par" != "$_act" ] && [ -n "$_par" ] && echo " (a child of ${_par})")"
+  for _d in "$_td"/*/; do
+    _s=${_d%/}; _s=${_s##*/}
+    case "$_s" in wasp-starter|'*'|*[!a-z0-9-]*) continue ;; esac
+    # Shipped with this WordPress, or with an earlier one.
+    printf '%s\n' "$_img" | grep -qxF "$_s" || case "$_s" in twentyten|twenty[e-t]*) : ;; *) continue ;; esac
+    if [ "$_s" = "$_act" ]; then echo "  keep    ${_s}   in use"; continue; fi
+    _kid=$(grep -lE "^[[:space:]*]*Template:[[:space:]]*${_s}[[:space:]]*\$" "$_td"/*/style.css 2>/dev/null | head -1)
+    if [ "$_s" = "$_par" ] || [ -n "$_kid" ]; then echo "  keep    ${_s}   another theme here is built on it"; continue; fi
+    echo "  unused  ${_s}   $(du -sh "$_td/$_s" 2>/dev/null | cut -f1)"; _go="${_go} ${_s}"
+  done
+  [ -n "$_go" ] || { echo "✔  No unused WordPress theme here."; return 0; }
+  if [ ! -s "$_td/wasp-starter/style.css" ]; then
+    echo "✗  WASP Starter is not on this site, so WordPress would have nothing to fall back to."
+    echo "   Bring it first:  wasp-upgrade.sh apply"; return 1
+  fi
+  if [ "$_st_rm" = 0 ]; then echo ""; echo "   Remove the unused ones:  wp-plugins.sh shipped-themes --remove"; return 0; fi
+  if [ "$_st_yes" = 0 ]; then
+    printf '\n   Delete%s for good? Type yes: ' "$_go"; read -r _ans || _ans=""
+    [ "$_ans" = yes ] || { echo "   Nothing was deleted."; return 0; }
+  fi
+  # shellcheck disable=SC2086
+  _wp theme delete $_go >/dev/null 2>&1 || true
+  _left=""; for _s in $_go; do [ -d "$_td/$_s" ] && _left="${_left} ${_s}"; done
+  [ -z "$_left" ] || { echo "✗  Still there:${_left}"; return 1; }
+  _ev update info "Unused WordPress themes removed:${_go}" phase=end component=theme result=ok changed="removed:${_go# }"
+  echo "✔  Removed:${_go}. If the active theme ever goes missing, WordPress uses WASP Starter."
+}
 
 case "${1:-status}" in
   status) show_status ;;
@@ -1970,6 +2012,7 @@ case "${1:-status}" in
   install-file|add-file) shift; do_install_file "$@" ;;
   verify|verify-checksums|checksums) shift; do_verify "$@" ;;
   repair-modified) shift; do_repair_modified "$@" ;;
+  shipped-themes) shift; do_shipped_themes "$@"; exit $? ;;
   lock-user)       shift; do_lock_user "$@" ;;
   unlock-user)     shift; do_unlock_user "$@" ;;
   # Cheap yes/no used by the deferred MFA installer: has the WordPress setup
@@ -2161,6 +2204,7 @@ case "${1:-status}" in
     echo "       wp-plugins.sh update-plugins [slug ...]"
     echo "       wp-plugins.sh update-themes  [slug ...]"
     echo "       wp-plugins.sh update-core"
+    echo "       wp-plugins.sh shipped-themes [--remove]  WordPress's own themes that nobody uses"
     echo ""
     echo "  Vulnerability scanning:"
     echo "       wp-plugins.sh vulns                 scan against known-vulnerable versions"

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/theme.json",
+  "version": 3,
+  "title": "IT provider / MSP",
+  "settings": {
+    "color": {
+      "palette": [
+        {
+          "slug": "base",
+          "name": "Background",
+          "color": "#ffffff"
+        },
+        {
+          "slug": "ink",
+          "name": "Text",
+          "color": "#0b2b2c"
+        },
+        {
+          "slug": "field",
+          "name": "Brand colour",
+          "color": "#0e3b3d"
+        },
+        {
+          "slug": "on-field",
+          "name": "Text on brand colour",
+          "color": "#ffffff"
+        },
+        {
+          "slug": "accent",
+          "name": "Accent",
+          "color": "#b8430f"
+        },
+        {
+          "slug": "quiet",
+          "name": "Quiet background",
+          "color": "#ebf2f0"
+        }
+      ]
+    },
+    "typography": {
+      "fontSizes": [
+        {
+          "slug": "small",
+          "name": "Small",
+          "size": "0.9375rem",
+          "fluid": false
+        },
+        {
+          "slug": "medium",
+          "name": "Normal",
+          "size": "1.0625rem",
+          "fluid": false
+        },
+        {
+          "slug": "large",
+          "name": "Large",
+          "size": "1.375rem",
+          "fluid": {
+            "min": "1.1875rem",
+            "max": "1.375rem"
+          }
+        },
+        {
+          "slug": "x-large",
+          "name": "Heading",
+          "size": "3.1rem",
+          "fluid": {
+            "min": "2.1rem",
+            "max": "3.1rem"
+          }
+        },
+        {
+          "slug": "huge",
+          "name": "Hero",
+          "size": "4.3rem",
+          "fluid": {
+            "min": "2.5rem",
+            "max": "4.3rem"
+          }
+        }
+      ]
+    },
+    "custom": {
+      "heading": {
+        "stretch": "100%"
+      }
+    }
+  },
+  "styles": {
+    "typography": {
+      "fontFamily": "var:preset|font-family|public-sans"
+    },
+    "elements": {
+      "heading": {
+        "typography": {
+          "fontFamily": "var:preset|font-family|public-sans",
+          "fontWeight": "800",
+          "lineHeight": "1.02"
+        }
+      }
+    }
+  }
+}

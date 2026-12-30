@@ -1,5 +1,12 @@
 # 7. Plugins, themes and content
 
+## A site without a designer
+
+A new site begins with **WASP Starter**: ten complete designs, from a CPA firm to a
+resume, made only of WordPress's own blocks. In wp-admin: **Appearance, WASP designs**.
+It is also what WordPress falls back to if another theme goes missing, so keep it.
+[More](../reference/starter-theme.md)
+
 ## Why "Add New" is missing
 
 Nobody can install or update a plugin from wp-admin, so nobody who steals a session
@@ -25,7 +32,8 @@ somebody else's code with full access to the site.
 
 | Instead of | Use |
 |---|---|
-| A contact form plugin | WASP's handler, with any HTML form |
+| A contact form plugin | The block **WASP contact form**, or any HTML form |
+| An image compression plugin | Nothing to do: uploads become WebP |
 | Gravity Forms, for a brochure | `doas wp-downloads.sh add <file>` and `form` |
 | Yoast, Rank Math, All in One SEO | `doas wasp-seo.sh switch` brings their settings across |
 | A maintenance page plugin | `doas wasp-site.sh maintenance on` |
