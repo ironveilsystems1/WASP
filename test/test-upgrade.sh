@@ -244,7 +244,8 @@ EOF
   _same=1; for f in "$REL"/payload/bin/*.sh; do cmp -s "$f" "$V/usr/local/bin/$(basename "$f")" || _same=0; done
   [ "$_same" = 1 ] && [ ! -e "$V/usr/local/bin/wp-legacy.sh" ] && [ -x "$V/usr/local/bin/wasp-upgrade.sh" ] \
     && _p "$L: every tool is the release's, the new one included; the removed one is gone" || _f "$L: tools after" ""
-  _o=$(diff -rq "$REL/payload/themes/wasp-starter" "${WS%/patterns}")
+  # Alpine's diff says "Only in DIR: patterns/FILE" where GNU's says "Only in DIR/patterns: FILE" (10.93).
+  _o=$(diff -rq "$REL/payload/themes/wasp-starter" "${WS%/patterns}" | sed 's#^\(Only in .*\): patterns/#\1/patterns: #')
   _t1="Only in $WS: page-old2.php"; [ "$_o" = "$_t1" ] && _p "$L: WASP Starter is the release's in every folder; a dropped page goes, one changed on this VM stays" || _f "$L: theme after" "$_o"
   cmp -s "$REL/payload/malware/wp-malware.yar" "$V/etc/wp-install/malware/wp-malware.yar" \
     && cmp -s "$REL/payload/mu-plugins/07-wasp-alerts.php" "$M/07-wasp-alerts.php" \

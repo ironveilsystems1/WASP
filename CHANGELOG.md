@@ -6,6 +6,12 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.93 — The checks on GitHub pass on Alpine again
+
+- **The upgrade test failed on Alpine since 10.90, the upgrade tool did not**: a page of the starter theme that was changed on the VM stays, as it
+  should, but Alpine's `diff` words that differently from Ubuntu's and the test knew one wording. It knows both. Nothing on a VM changes; there is no
+  need to upgrade from 10.92 for it.
+
 ## 10.92 — The heartbeat looks twice
 
 - **The external heartbeat said "down" after a single missed check**, so a crawler that kept the site busy for some seconds, or the maintenance page during

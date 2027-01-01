@@ -1,6 +1,6 @@
 # WASP — status and open work
 
-*As of 10.92 (2026-12-30).*
+*As of 10.93 (2026-12-30).*
 
 Everything WASP claims sits in one of three evidence categories. They are kept
 apart because they are different promises: a mechanism proven once on hardware
