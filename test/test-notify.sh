@@ -74,5 +74,25 @@ printf "<?php return array(\n  'host' => 'smtp.example.com',\n  'port' => 587,\n
 [ "$(cat "$T/password")" = "legacy-secret" ] && _p "a VM still on smtp.php gets its password too" || _f "legacy" "'$(cat "$T/password")'"
 
 echo ""
+echo "The heartbeat (10.92: a second look before it says down)"
+echo ""
+cat > "$T/bin/podman" <<STUB
+#!/bin/sh
+case "\$*" in
+  *mariadb*) [ ! -e "$T/db-down" ] ;;
+  *) n=\$(( \$(cat "$T/n" 2>/dev/null || echo 0) + 1 )); echo \$n > "$T/n"; [ \$n -gt "\$(cat "$T/bad")" ] ;;
+esac
+STUB
+printf '#!/bin/sh\nfor a; do u="$a"; done\necho "$u" >> "%s/pings"\n' "$T" > "$T/bin/curl"
+chmod +x "$T/bin/"*
+_hb() { rm -f "$T/n" "$T/pings" "$T/db-down"; echo "$1" > "$T/bad"; [ "${2:-}" = db ] && : > "$T/db-down"
+        HEARTBEAT_RETRY_S=0 HEARTBEAT_URL=https://hc.example/x _n --heartbeat >/dev/null; _r=$?; _got="$_r $(tr '\n' ' ' < "$T/pings")looks $(cat "$T/n")"; }
+grep -q 'sleep "${HEARTBEAT_RETRY_S:-20}"' "$T/notify.sh" && _p "20 seconds apart" || _f "wait" ""
+_hb 0;    [ "$_got" = "0 https://hc.example/x looks 1" ] && _p "a healthy site is reported at once" || _f "healthy" "$_got"
+_hb 1;    [ "$_got" = "0 https://hc.example/x looks 2" ] && _p "one missed check is looked at again after 20 seconds, and is no outage" || _f "one miss" "$_got"
+_hb 9;    [ "$_got" = "1 https://hc.example/x/fail looks 2" ] && _p "two missed checks are reported as down" || _f "two misses" "$_got"
+_hb 0 db; [ "$_got" = "1 https://hc.example/x/fail looks 2" ] && _p "a dead database is reported as down" || _f "database" "$_got"
+
+echo ""
 printf '  passed %d   failed %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

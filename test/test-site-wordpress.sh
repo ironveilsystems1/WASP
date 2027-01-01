@@ -175,6 +175,7 @@ _get "$SITE/" >/dev/null; ! grep -q 'recorder.js\|wasp-replay' "$T/body" && _p "
 S analytics replay on; _get "$SITE/" >/dev/null
 { grep -q 'id="wasp-replay-ask"[^>]* hidden' "$T/body" && grep -q 'bakery.example\\/recorder.js' "$T/body" && ! grep -q '<script[^>]*recorder' "$T/body"; } \
   && _p "replay on: the page asks, and does not load the recorder by itself" || _f "replay on" "$(grep -o '.\{60\}recorder.\{40\}' "$T/body")"
+_get "$SITE/" >/dev/null; grep -q '#wasp-replay-ask p,#wasp-replay-ask a{color:#1c1c1c!important}' "$T/body" && _p "replay: a theme's white text does not reach the question (10.91)" || _f "replay question colour" ""
 _get -b "$T/jar" "$SITE/" >/dev/null; ! grep -q 'wasp-replay-ask' "$T/body" && _p "replay: nobody who is signed in is asked or recorded" || _f "replay signed in" ""
 S analytics replay off; _get "$SITE/" >/dev/null; ! grep -q 'wasp-replay' "$T/body" && _p "replay off: the question is gone" || _f "replay off" ""
 S analytics off

@@ -1,4 +1,4 @@
-e764f1047172316f0c2770bdf01d5400a91f46df4ba53d1cf9770a41f4c637d4  install.sh
+03886e0807f98686608047d689b3c5242e2b062e0223dabd83d6f53a1a075132  install.sh
 af9345326a4e3f92378317e2c0e5c64c84520b718093158e1080bddb1e656f7f  lib/00-preflight.sh
 76d1d3fe2169bdcbafe1a29ea70eb974356154bb33962bfd76c1ddb8d5d83fcd  lib/01-interactive-setup.sh
 3e83771c12b996d502b7c233e7ed15a3f0aa8424ecc3fe67eef9b0ffcc09de09  lib/02-image-and-disk.sh
@@ -67,7 +67,7 @@ d6b18bd673cd6e1d2cfefc0a1840fc3e61862d54bb20a78057e22c29db9d9ea5  payload/bin/wp
 3ff2a34213473d5904e847e3c8203e4bbd90b696ffe41857624e1411587da359  payload/bin/wp-links.sh
 af7b599748bb8bf34883855331f65c05344501d5e16813485fb826cdc769ed0f  payload/bin/wp-mail.sh
 4a99ecb4030f256b75732c24b45bc9d980e4cbbb02fc40ef644447de77be0e52  payload/bin/wp-malware-scan.sh
-5f739c5b210692f8543f77e6831c085608dc60ce9c0ea37ca4ddc660781b9fd8  payload/bin/wp-notify.sh
+a2baa2e770636c602b871d350801cc1ccfc4043c56a85d931e579e1a1320c7a6  payload/bin/wp-notify.sh
 dda55d0b6700897144fe75beb8d09ad97758fda8450490ff41f79736c95c7a59  payload/bin/wp-plugins.sh
 865b2c8fdffc24faa040b1c6db626333e0203dcde08edabed8dda15d81a7222e  payload/bin/wp-rotate-secrets.sh
 ca6cc6ef4dd687465604d245fd8be8491c4abd63fab08fa88819b33eeffc4624  payload/bin/wp-vuln-cron.sh
@@ -107,7 +107,7 @@ c1fa7ed6f18495c918a25414778a11227d26ceed4aa6cdaadd1da7a2b43d9e4f  payload/mu-plu
 b337e0dc30d04eeb3fc0b3d52f5a0a5244a297734e5e92f5eebd7408fa0102c1  payload/mu-plugins/07-wasp-alerts.php
 62e0b2c15c37ce172d830e36eff205fe523117a14972a2da95667b1b551b6494  payload/mu-plugins/08-wasp-csp-report.php
 f00627a8689cd2cd99ab39feb25c711821282bd0e382ee1e099f0b989c1225d4  payload/mu-plugins/09-wasp-events.php
-23c0c278ed697e34462b174877a972016d211d529e9c0a190de471a144f1058d  payload/mu-plugins/10-wasp-site.php
+946c09359cc42b23fd6e233d8697952766fb3c539d32fc633cc63fbffeecdc29  payload/mu-plugins/10-wasp-site.php
 781b01ab0d185f902332401b917b0ae61abf26f58300ab5533d875cbd66d793e  payload/mu-plugins/11-wasp-seo.php
 d4f8063affc0f7d6705f7e749833c104d46128588b5aa2c2c43c6d0a64e3374f  payload/mu-plugins/12-wasp-staging.php
 03d811a3698004d4f5683b68f691c6b527367673e80957bd7a5c5e248d5f1683  payload/mu-plugins/13-wasp-starter.php

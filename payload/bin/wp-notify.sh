@@ -239,16 +239,25 @@ case "${1:-}" in
       echo "  then:  wp-notify.sh --heartbeat-url <url>" >&2
       exit 1
     fi
+    _serves() {
+      podman exec wordpress php -r '
+        $c=stream_context_create(["http"=>["timeout"=>8,"ignore_errors"=>true,
+          "header"=>"User-Agent: wasp-heartbeat/1.0\r\n"]]);
+        @file_get_contents("http://127.0.0.1/",false,$c);
+        $hdr=function_exists("http_get_last_response_headers")?(http_get_last_response_headers()?:[]):($http_response_header??[]);
+        preg_match("#HTTP/[0-9.]+ ([0-9]{3})#",$hdr[0]??"",$m);
+        exit((($m[1]??0)>=200 && ($m[1]??0)<400)?0:1);' 2>/dev/null || return 1
+      podman exec mariadb sh -c \
+        'mariadb-admin ping --silent -uroot -p"$MARIADB_ROOT_PASSWORD" 2>/dev/null' >/dev/null 2>&1
+    }
+    # Once more after 20 seconds before saying "down" (10.92). A crawler that holds every
+    # worker, or the maintenance page during one plugin update, is over by then, and an
+    # outage is not. Both woke somebody up.
     _ok=1
-    podman exec wordpress php -r '
-      $c=stream_context_create(["http"=>["timeout"=>8,"ignore_errors"=>true,
-        "header"=>"User-Agent: wasp-heartbeat/1.0\r\n"]]);
-      @file_get_contents("http://127.0.0.1/",false,$c);
-      $hdr=function_exists("http_get_last_response_headers")?(http_get_last_response_headers()?:[]):($http_response_header??[]);
-      preg_match("#HTTP/[0-9.]+ ([0-9]{3})#",$hdr[0]??"",$m);
-      exit((($m[1]??0)>=200 && ($m[1]??0)<400)?0:1);' 2>/dev/null || _ok=0
-    podman exec mariadb sh -c \
-      'mariadb-admin ping --silent -uroot -p"$MARIADB_ROOT_PASSWORD" 2>/dev/null' >/dev/null 2>&1 || _ok=0
+    if ! _serves; then
+      sleep "${HEARTBEAT_RETRY_S:-20}"
+      if _serves; then logger -t wasp-heartbeat "the first check failed, the second passed: busy, or an update"; else _ok=0; fi
+    fi
 
     if [ "$_ok" = "1" ]; then
       curl -fsS -m 15 "$_url" >/dev/null 2>&1 && exit 0
@@ -258,7 +267,7 @@ case "${1:-}" in
     # Signal failure explicitly where the endpoint supports it; otherwise stay
     # silent and let the missed ping speak.
     curl -fsS -m 15 "${_url}/fail" >/dev/null 2>&1 || true
-    logger -t wasp-heartbeat "health check FAILED — heartbeat withheld"
+    logger -t wasp-heartbeat "health check FAILED twice — heartbeat withheld"
     exit 1 ;;
 
   --heartbeat-url)

@@ -6,6 +6,16 @@ this restructuring keeps that scheme rather than switching to SemVer, so
 existing references in the field (support tickets, internal docs) still
 resolve.
 
+## 10.92 — The heartbeat looks twice
+
+- **The external heartbeat said "down" after a single missed check**, so a crawler that kept the site busy for some seconds, or the maintenance page during
+  one plugin update, sent an alarm. It looks again after 20 seconds now and reports only what is still wrong. A real outage is reported in the same run.
+
+## 10.91 — The question can be read on every theme
+
+- **On a theme with white text the question about recordings was white on white**: a visitor saw two buttons and no question. Its text, link and buttons
+  keep their own colours now, whatever the theme says. If replay is on and your theme is dark, look at your site once after the update.
+
 ## 10.90 — Recordings, for visitors who agree
 
 - **Session replay and heatmaps with an Umami of your own**: `wasp-site.sh analytics replay on`. Visitors see a small question with *No* and *Yes* of the

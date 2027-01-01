@@ -180,12 +180,12 @@ fi
 # that is silently wrong is worse than one that carries less information.
 #
 # If a build stamp is wanted again later, generate it rather than typing it.
-WASP_RELEASE="10.90"
-WASP_VERSION="10.90"
+WASP_RELEASE="10.92"
+WASP_VERSION="10.92"
 # One line, this release only (10.45): validate-wordpress.sh prints it under
 # its header, and it used to carry every release back to 10.12. CHANGELOG.md
 # holds the history.
-WASP_VERSION_NOTE="10.90: session replay with your own Umami, for visitors who agree; the installer no longer hangs where IPv6 leads nowhere"
+WASP_VERSION_NOTE="10.92: the heartbeat looks twice before it says down"
 
 # Persist a durable record that this install skipped signature verification.
 # validate-wordpress.sh and wasp-testreport.sh surface it, so an unverified

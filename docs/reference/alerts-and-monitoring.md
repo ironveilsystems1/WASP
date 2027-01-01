@@ -131,7 +131,7 @@ wp-notify.sh --heartbeat        # test it now
 
 Pings an external dead-man's-switch every 10 minutes — [healthchecks.io](https://healthchecks.io) is free, Uptime Kuma works, anything that alerts on **absence** does. The absence of a ping is the signal, which is precisely what an on-box check cannot produce.
 
-It verifies WordPress actually serves and MariaDB answers **before** pinging. A heartbeat that only proved cron was running would report healthy through a completely broken site — worse than none, because it converts a real outage into a false assurance.
+It verifies WordPress actually serves and MariaDB answers **before** pinging. A heartbeat that only proved cron was running would report healthy through a completely broken site — worse than none, because it converts a real outage into a false assurance. After a miss it looks again 20 seconds later, and only a second miss is reported as down: a busy moment or one plugin update is not an outage.
 
 Set the check's period to 15 minutes with a 30-minute grace, so two consecutive misses alert rather than one slow run.
 
